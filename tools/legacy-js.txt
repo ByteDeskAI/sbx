@@ -1,4 +1,3 @@
-test/control.test.js
 test/engine-options.test.js
 test/examples.test.js
 test/fixtures/procfile-app/server.js
