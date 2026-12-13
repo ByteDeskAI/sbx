@@ -4,7 +4,7 @@ import { basename, dirname, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { isWithin } from '../files.ts';
-import { projectPath } from '../plan/config.js';
+import { projectPath } from '../plan/config.ts';
 import { ownedDirectory } from '../trust/identity.js';
 import { RunError } from './errors.ts';
 

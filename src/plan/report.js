@@ -1,4 +1,4 @@
-import { entries } from './config.js';
+import { entries } from './config.ts';
 import { walkPlan } from './walk.js';
 
 const redacted = '[redacted]';

@@ -73,7 +73,7 @@ jobs:
       - name: Verify zero-port startup and persistent recovery
         shell: bash
         run: |
-          node --test --test-reporter=tap test/zero-port.test.js test/jetstream.test.js | tee "$RUNNER_TEMP/live.tap"
+          node --test --test-reporter=tap test/zero-port.test.mts test/jetstream.test.mts | tee "$RUNNER_TEMP/live.tap"
           grep -qx '# pass 2' "$RUNNER_TEMP/live.tap"
           grep -qx '# skipped 0' "$RUNNER_TEMP/live.tap"
 
@@ -111,7 +111,7 @@ jobs:
       - run: >
           docker exec -w /work -e SBX_TEST_PODMAN=1 -e SBX_TEST_PODMAN_SOCKET=/run/podman/podman.sock
           -e PATH=/opt/node/bin:/usr/sbin:/usr/bin sbx-podman
-          node --test test/podman.test.js test/conformance.test.js
+          node --test test/podman.test.mts test/conformance.test.js
 
   kubernetes:
     runs-on: ubuntu-latest

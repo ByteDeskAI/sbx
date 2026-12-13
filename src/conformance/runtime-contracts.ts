@@ -74,6 +74,8 @@ export interface ContainerOptions extends Options<Engine> {
 }
 export interface NativeOptions extends Options<Native> { workloads: 'native'; command?: Launch }
 export type RuntimeOptions = ContainerOptions | NativeOptions;
-export interface PluginOptions { open(): Engine; offers(method: string): Promise<boolean> }
+export type PluginEngine = Pick<Engine, 'type' | 'capabilities' | 'close' | 'identify' | 'plan' | 'find' |
+  'create' | 'inspect' | 'remove'>;
+export interface PluginOptions { open(): PluginEngine; offers(method: string): Promise<boolean> }
 export type Settings = Partial<Omit<WorkloadRequest, 'endpoints' | 'network'>> & { endpoints?: Port[] };
 export interface StartOptions extends Settings { volume?: boolean; start?: boolean }

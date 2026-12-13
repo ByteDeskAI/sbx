@@ -1,5 +1,5 @@
 import { checkCycles, runnable } from './graph.js';
-import { detectedVersion, entries, fail, own } from './config.js';
+import { detectedVersion, entries, fail, own } from './config.ts';
 
 const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const selfIdPattern = /\$\{self\.id\}/g;

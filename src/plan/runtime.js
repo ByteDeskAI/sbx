@@ -1,4 +1,4 @@
-import { detectedVersion, entries, fail, own, projectPath } from './config.js';
+import { detectedVersion, entries, fail, own, projectPath } from './config.ts';
 import { checkCycles, runnable } from './graph.js';
 import { hasPlugin, selectPlugin } from '../plugins/provider.ts';
 import { seeders } from '../seed/index.ts';

@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { commands, dispatch } from '../src/commands/index.ts';
-import { runTool } from '../src/frontends/host.js';
-import { frontendFor, frontends } from '../src/frontends/index.js';
-import { renderReport } from '../src/frontends/report.js';
+import { runTool } from '../src/frontends/host.ts';
+import { frontendFor, frontends } from '../src/frontends/index.ts';
+import { renderReport } from '../src/frontends/report.ts';
 import { compilePlan } from '../src/plan/compiler.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 
@@ -414,7 +414,7 @@ for (const type of types) {
     assert.equal(plan.frontend.type, type);
     assert.equal(plan.frontend.tool.path, await realpath(real[type]));
 
-    const { renderConfig } = await import('../src/frontends/index.js');
+    const { renderConfig } = await import('../src/frontends/index.ts');
     const render = () => renderConfig({ root: env.tree, path: join(env.tree, plan.overlay), maxBytes: 512 * 1024 });
     const [first, second] = [await render(), await render()];
     assert.equal(first.text, second.text);

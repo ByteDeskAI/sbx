@@ -1,4 +1,4 @@
-import { entries, fail, own } from './config.js';
+import { entries, fail, own } from './config.ts';
 
 const ignored = (type) => `No runtime provider of type "${type}" is registered. Its engine options are not checked or used.`;
 
