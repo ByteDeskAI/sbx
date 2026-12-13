@@ -4,7 +4,7 @@ import type { HostOptions } from './host.ts';
 import type { CallLimits, Session } from './methods.ts';
 import type { Method, PluginKind } from './protocol.ts';
 import type { Pin, Installation } from './store.ts';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { fail } from './errors.ts';
 import { startPlugin } from './host.ts';

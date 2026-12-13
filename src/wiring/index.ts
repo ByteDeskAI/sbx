@@ -6,11 +6,11 @@ import type { Catalog } from '../providers/registry.ts';
 import { realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { evidenceRegistry, runtimeRegistry } from '../plugins/runtime.ts';
 import { isLocated, meets, reopenProvider, requireLocal, requiredCapabilities, runtimeProviders } from '../run/providers.js';
 import { executableIdentity } from '../trust/identity.js';
-import { readTree } from '../tree.js';
+import { readTree } from '../tree.ts';
 import { machineSettings, optionErrors, readSettings, schemaLocation } from './settings.ts';
 
 // The composition root. It turns settings into the provider each port uses and remembers where

@@ -21,7 +21,7 @@ import { listRecipes, loadRecipes } from '../src/recipes/index.js';
 import { listenerVerifier } from '../src/run/ownership.js';
 import { marks, objectName } from '../src/run/store.js';
 import { seedDatabase } from '../src/seed/index.js';
-import { readSource } from '../src/sources/index.js';
+import { readSource } from '../src/sources/index.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 import { resolveProviders } from '../src/wiring/index.ts';
 import { listProviders } from '../src/wiring/report.ts';

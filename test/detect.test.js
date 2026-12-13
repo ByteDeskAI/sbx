@@ -11,7 +11,7 @@ import { isIgnored, matcher, parseIgnore } from '../src/detect/ignore.js';
 import { createDetectorRegistry, defaultLimits, detect, detectors, mergeFacts } from '../src/detect/index.js';
 import { secretReason, templateKeys } from '../src/detect/scan.js';
 import { parseToml } from '../src/detect/text.js';
-import { readInventory } from '../src/inventory.js';
+import { readInventory } from '../src/inventory.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.js');
