@@ -23,7 +23,7 @@
     "NOTICE.md"
   ],
   "scripts": {
-    "test": "node --test test/*.test.js test/*.test.mts"
+    "test": "node --test --test-concurrency=4 test/*.test.js test/*.test.mts"
   },
   "dependencies": {
     "ajv": "8.20.0",
