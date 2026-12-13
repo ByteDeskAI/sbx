@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { RunError } from '../src/run/errors.js';
+import { RunError } from '../src/run/errors.ts';
 import { forwarders } from '../src/run/forwards.js';
 import { canonicalImage, distribution, imageOnNodes, loadCommand } from '../src/run/kubernetes/images.js';
 import { kubernetesBackend, kubernetesCapabilities } from '../src/run/kubernetes/index.js';

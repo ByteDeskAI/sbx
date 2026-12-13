@@ -1,5 +1,5 @@
 import { join, resolve } from 'node:path';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { isWithin } from '../files.js';
 import { validateContainer } from './containers.js';
 import { fixtureFields } from './exports.js';

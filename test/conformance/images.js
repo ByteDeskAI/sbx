@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { checkImageCapabilities, imageCapabilities, requireImageCapability } from '../../src/images/index.js';
-import { RunError } from '../../src/run/errors.js';
+import { RunError } from '../../src/run/errors.ts';
 import { withTripwires } from './fakes.js';
 
 const idOf = (reference) => 'sha256:' + createHash('sha256').update(reference).digest('hex');

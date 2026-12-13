@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { createRegistry } from '../providers/registry.js';
 
 /**

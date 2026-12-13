@@ -3,7 +3,7 @@ import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { readText } from '../files.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { loopback, openLoopback } from './gateway.js';
 import { runVersion } from './store.js';
 

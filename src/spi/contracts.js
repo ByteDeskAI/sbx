@@ -1,6 +1,6 @@
 import { redact as redactString } from '../detect/facts.js';
-import { DiscoveryError } from '../errors.js';
-import { RunError } from '../run/errors.js';
+import { DiscoveryError } from '../errors.ts';
+import { RunError } from '../run/errors.ts';
 import { listRuns } from '../run/runtime.js';
 import { runVersion, scopedTree } from '../run/store.js';
 import { defaultRunStore } from '../stores.js';

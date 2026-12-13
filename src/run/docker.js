@@ -2,9 +2,9 @@ import { Agent, request } from 'node:http';
 import { createConnection } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute } from 'node:path';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { checkIntent, fullId, objectName as volumeId, planIntent } from './docker-intents.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 
 const maxResponse = 2 * 1024 * 1024;
 const routes = { container: 'containers', volume: 'volumes', network: 'networks' };

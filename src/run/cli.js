@@ -1,10 +1,10 @@
 import { lstat } from 'node:fs/promises';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { readOverlay } from '../plan/config.js';
 import { defaultGrantStore, defaultRunStore } from '../stores.js';
 import { engineFlags, instanceOptions, loadWiring, openInstance, resolvePort, resolveProviders } from '../wiring/index.js';
 import { checkRun } from './checks.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { readRunLogins } from './logins.js';
 import { readRunLog } from './logs.js';
 import { listRuns, runWorkloads } from './runtime.js';

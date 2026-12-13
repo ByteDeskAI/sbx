@@ -1,5 +1,5 @@
 import { createRegistry } from '../providers/registry.js';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { mysqlSeeder } from './mysql.js';
 import { postgresSeeder } from './postgres.js';
 import { sqliteSeeder } from './sqlite.js';

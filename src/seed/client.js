@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { GenerationError } from './generate.js';
 
 export const maxStatement = 96 * 1024; // One argv element must also fit the Linux exec limit.

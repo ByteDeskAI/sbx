@@ -1,6 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, relative, resolve } from 'node:path';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { confinedPath, readText } from '../files.js';
 import { mounts, ports, volumes } from './attachments.js';
 import { environment, environmentFiles } from './environment.js';

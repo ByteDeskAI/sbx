@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { RunError } from '../../src/run/errors.js';
+import { RunError } from '../../src/run/errors.ts';
 
 const mismatch = () => new RunError('OWNERSHIP_MISMATCH', 'The exact ID or the ownership marks differ.');
 const refused = (message) => new RunError('ENGINE_OPERATION', message, { refused: true });

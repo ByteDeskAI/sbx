@@ -3,9 +3,9 @@ import { constants } from 'node:fs';
 import { access, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.js';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { readTree } from '../tree.js';
 import { repository } from './hints.js';
 

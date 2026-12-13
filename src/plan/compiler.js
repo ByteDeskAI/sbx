@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { inventoryVersion } from '../inventory.js';
 import { selectPlugin } from '../plugins/provider.js';
 import { loadRecipes } from '../recipes/index.js';

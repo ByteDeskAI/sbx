@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 
 export const runnerLimits = Object.freeze({ bodyBytes: 256 * 1024 });
 export const runnerFailure = 'CHECK_RUNNER';

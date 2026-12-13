@@ -5,7 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { isWithin } from '../files.js';
 import { deny } from './identity.js';
 
-const contents = ['README.md', 'LICENSE', 'NOTICE.md', 'package.json', 'bin', 'src', 'schema', 'node_modules'];
+const contents = ['README.md', 'LICENSE', 'NOTICE.md', 'package.json', 'capabilities.json', 'bin', 'src', 'schema', 'node_modules'];
 const stable = (a, b) => a.dev === b.dev && a.ino === b.ino && a.ctimeNs === b.ctimeNs;
 const changed = () => deny('TRUST_LAUNCHER', 'The launcher package is incomplete or changed during verification.');
 

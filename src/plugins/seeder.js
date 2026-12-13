@@ -1,5 +1,5 @@
-import { DiscoveryError } from '../errors.js';
-import { RunError } from '../run/errors.js';
+import { DiscoveryError } from '../errors.ts';
+import { RunError } from '../run/errors.ts';
 import { boundedExecute, maxStatement } from '../seed/client.js';
 import { GenerationError } from '../seed/generate.js';
 import { seedWith } from '../seed/steps.js';

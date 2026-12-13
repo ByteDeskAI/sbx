@@ -2,17 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { isWithin, readText } from '../files.js';
 import { ownedDirectory, sameIdentity } from '../trust/identity.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
+import { runId, uuidPattern } from '../domain/identity.ts';
 import { validateVolume } from './volume-registry.js';
 
 export const runVersion = 1;
-export const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+export { uuidPattern };
 export const kinds = ['network', 'volume', 'container'];
 export const states = ['starting', 'ready', 'degraded', 'unknown', 'stopping', 'stopped', 'failed'];
-export const validId = (id) => typeof id === 'string' && uuidPattern.test(id);
+export const validId = runId.accepts;
 
 const stem = 'workbench-run';
 export const objectName = (run, resource) => `${stem}-${run.id}-${resource.token}`;

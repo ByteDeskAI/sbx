@@ -3,7 +3,7 @@ import { defaultRunStore } from '../stores.js';
 import { openRunStore } from '../store/index.js';
 import { engineFlags, resolveProviders } from '../wiring/index.js';
 import { readOverlay } from '../plan/config.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { scopedTree } from './store.js';
 import { volumeIntent, verifyVolume, volumeKey } from './volume-registry.js';
 

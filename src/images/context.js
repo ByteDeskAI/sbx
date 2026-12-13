@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { defaultLimits, scanTree } from '../detect/scan.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 
 export const contextLimits = Object.freeze({ files: 4096, fileBytes: 16 * 1024 * 1024, bytes: 128 * 1024 * 1024 });
 

@@ -6,7 +6,7 @@ import { recipeChecks } from '../conformance/recipes.js';
 import { pluginRuntimeChecks } from '../conformance/runtime.js';
 import { pluginSeederChecks } from '../conformance/seeder.js';
 import { checkLocations, checkRows } from '../conformance/source.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { loadRecipes, packSource } from '../recipes/index.js';
 import { maxStatement } from '../seed/client.js';
 import { runnerLimits } from './check-runner.js';

@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 import { distribution, imageOnNodes, missingImage } from './images.js';
 import { openKubectl, serverReason, unexpected } from './kubectl.js';
 import {

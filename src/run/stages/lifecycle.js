@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { withApprovedPlan } from '../../trust/index.js';
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 import { comparable } from './context.js';
 
 // Cancels the run on a stop request, at its expiry, or when its tree vanishes. The returned promise

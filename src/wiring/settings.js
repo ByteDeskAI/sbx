@@ -4,9 +4,9 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import Ajv from 'ajv';
 import schema from '../../schema/config-v1alpha1.json' with { type: 'json' };
-import { commandName } from '../branding.js';
+import { commandName } from '../branding.ts';
 import { decodeYaml, toData } from '../compose/yaml.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { isWithin, readText } from '../files.js';
 
 export const settingsVersion = schema.properties.apiVersion.const;

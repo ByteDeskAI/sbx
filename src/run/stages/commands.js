@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { enforceCommandPolicy } from '../../spi/contracts.js';
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 import { redactLogStream } from '../logs.js';
 
 export async function startProcess(ctx, workload, phase, args, settings, optionSignal) {

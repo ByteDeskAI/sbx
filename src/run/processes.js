@@ -4,7 +4,7 @@ import { lstat, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readText } from '../files.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { validId } from './store.js';
 
 const monitor = fileURLToPath(new URL('./child-monitor.js', import.meta.url));

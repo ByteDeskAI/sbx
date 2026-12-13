@@ -1,4 +1,4 @@
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 import { listenerTLS, privateOutput } from '../exports.js';
 import { startGateway } from '../gateway.js';
 import { startProcess, waitCommand } from './commands.js';

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { seedDatabase } from '../../seed/index.js';
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 import { problem } from '../probes.js';
 import { startProcess, waitCommand } from './commands.js';
 import { timeout } from './context.js';

@@ -1,5 +1,5 @@
 import { decodeYaml } from '../compose/yaml.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 
 export const invalidFile = (file, line, message) =>
   new DiscoveryError('DETECT_INVALID_FILE', message, { file: file.path, line, column: 1 });

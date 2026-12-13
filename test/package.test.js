@@ -1,3 +1,4 @@
+import { stagePackage } from '../tools/build.mts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -28,7 +29,8 @@ before(async () => {
     return;
   }
   const npm = await localNpm(join(base, 'pack-env'), join(base, 'pack-prefix'));
-  const packed = npm(['pack', '--json', '--pack-destination', base, '.'], root);
+  const stage = await stagePackage({ parent: base });
+  const packed = npm(['pack', '--json', '--pack-destination', base, '.'], stage);
   assert.ifError(packed.error);
   assert.equal(packed.status, 0, packed.stderr);
   const [report] = JSON.parse(packed.stdout);
@@ -44,17 +46,18 @@ test('packed archive contains the CLI, docs, schema and all locked dependency li
   assert.equal(result.status, 0, result.stderr);
   const files = result.stdout.trim().split('\n').map((path) => path.replace(/^package\//, ''));
   for (const file of [manifest.bin[name].replace(/^\.\//, ''), 'package.json',
-    'README.md', 'schema/sandbox-v1alpha1.json', 'src/trust/index.js']) assert.ok(files.includes(file), file);
+    'README.md', 'capabilities.json', 'schema/sandbox-v1alpha1.json', 'src/trust/index.js']) assert.ok(files.includes(file), file);
   for (const [path, { license }] of Object.entries(lock.packages).slice(1)) {
     assert.ok(files.includes(path + '/package.json'), 'missing bundled ' + path);
     assert.ok(files.some((file) => file.startsWith(path + '/') &&
       /^licen[cs]e(?:\.[a-z]+)?$/i.test(basename(file))), path + ' ' + license);
   }
+  assert.ok(!files.some((file) => /^(?:src|bin)\/.*\.[cm]?ts$/.test(file)));
   assert.ok(files.includes('NOTICE.md'));
   assert.ok(files.includes('LICENSE'));
   assert.equal(basename(tarball), 'ryanhelms-sbx-' + manifest.version + '.tgz');
   for (const file of files) {
-    assert.match(file, /^(?:(?:bin|src|schema|node_modules)\/|README\.md$|LICENSE$|NOTICE\.md$|package\.json$)/);
+    assert.match(file, /^(?:(?:bin|src|schema|node_modules)\/|README\.md$|LICENSE$|NOTICE\.md$|capabilities\.json$|package\.json$)/);
   }
 });
 

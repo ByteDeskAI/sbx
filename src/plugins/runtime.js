@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { checkRunners } from '../checks/index.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { createRegistry } from '../providers/registry.js';
 import { httpAssertion } from '../run/checks.js';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
 import { runtimeProviders } from '../run/providers.js';
 import { checkRunner } from './check-runner.js';

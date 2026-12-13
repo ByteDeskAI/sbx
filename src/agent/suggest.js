@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { fact, isFact, kinds, redact } from '../detect/facts.js';
 import { matcher } from '../detect/ignore.js';
 import { sanitizeForAi } from '../spi/contracts.js';

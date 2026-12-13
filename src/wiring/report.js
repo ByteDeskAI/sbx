@@ -1,8 +1,8 @@
 import { checkRunners } from '../checks/index.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { imageSources } from '../images/index.js';
 import { recipeProviders } from '../recipes/index.js';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
 import { secretSources } from '../secrets/index.js';
 import { seeders } from '../seed/index.js';

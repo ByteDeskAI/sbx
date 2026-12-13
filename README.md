@@ -107,6 +107,8 @@ Use Node.js 24. With the locked dependencies installed in the product checkout,
 run the packaging command from that checkout.
 
 ```sh
+npm ci --ignore-scripts
+npm ci --prefix tools --ignore-scripts
 node scripts/package-alpha.js "$release_dir"
 ```
 
@@ -3040,6 +3042,8 @@ dependency tarballs, then run the tests and compile the fixtures.
 
 ```sh
 npm ci --offline --ignore-scripts --no-audit --no-fund
+npm ci --prefix tools --offline --ignore-scripts --no-audit --no-fund
+npm run build
 npm test
 ./bin/sbx.js inventory --tree test/fixtures/observatory
 ./bin/sbx.js plan --explain --tree test/fixtures/kiln
@@ -3047,11 +3051,18 @@ npm test
 ./bin/sbx.js plan --explain --tree test/fixtures/sundial
 ```
 
-`npm test` runs `node --test test/*.test.js`. It needs no engine, no network
+The compiler has a separate lockfile under `tools/` so it stays outside the
+runtime dependency tree and package identity. Use explicit relative extensions
+for source imports. Node 24 runs erasable TypeScript in the checkout. The
+staged build rewrites imports to JavaScript, preserves the launcher layout
+and prints its fresh output directory under `dist/`. Remove each converted
+JavaScript path from `tools/legacy-js.txt`. Run `npm run typecheck` to check
+typed modules and fixtures without emitting files.
+
+`npm test` runs the JavaScript and TypeScript test suites. It needs no engine, no network
 and no evaluator: engines, plug-ins, agents and evaluators are fakes. The
 gateway tests run `/usr/bin/openssl` to make a temporary CA and key, and pass
-the CA explicitly to test clients. CI runs `npm ci --ignore-scripts` and
-`npm test`, and nothing else.
+the CA explicitly to test clients. CI also runs separate engine and frontend jobs.
 
 ### Gated tests
 
@@ -3111,7 +3122,7 @@ suite.
 `node scripts/package-alpha.js "$release_dir"` builds and verifies the tarball.
 See [Build and install the tarball](#build-and-install-the-tarball). The
 package is named `@ryanhelms/sbx`, and its tarball is
-`ryanhelms-sbx-<version>.tgz`. It holds `bin/`, `src/`, `schema/`, `README.md`,
+`ryanhelms-sbx-<version>.tgz`. It holds compiled `bin/`, `src/`, `schema/`, `capabilities.json`, `README.md`,
 `LICENSE` and `NOTICE.md`, with `ajv` and `yaml` bundled. `plugins/`, `test/` and `scripts/` are in the repo and not
 in the package. `test/package.test.js` checks the file list, an offline install
 and the help text. It also checks

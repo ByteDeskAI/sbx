@@ -1,5 +1,5 @@
 import { readCompose } from '../compose/reader.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { pluginSourceReader } from '../plugins/reader.js';
 import { createRegistry } from '../providers/registry.js';
 

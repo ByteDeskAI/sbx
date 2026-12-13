@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import Ajv from 'ajv';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 
 // Docker's words live here and in docker.js. The core asks for neutral resources. This module turns
 // one request into an intent: the exact Docker API request that `create` will send. An engine that

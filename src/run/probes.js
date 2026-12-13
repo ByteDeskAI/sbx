@@ -2,7 +2,7 @@ import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
 import { createConnection, createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { ownershipCode } from './ownership.js';
 import { references, unsupported } from './values.js';
 

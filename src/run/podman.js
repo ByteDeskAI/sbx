@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { dockerDialect, dockerEngineOptions, intentPlanner, objectName } from './docker-intents.js';
 import { apiBackend } from './docker.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 
 // Podman serves the Docker API on its own socket, so this provider is the Docker adapter with a
 // dialect. Everything Podman does differently is in this file. Each entry was found by running the

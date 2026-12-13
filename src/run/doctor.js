@@ -1,5 +1,5 @@
 import { compilePlan } from '../plan/compiler.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { missingCapabilities } from './providers.js';
 import { engineFlags, resolveProviders } from '../wiring/index.js';
 
