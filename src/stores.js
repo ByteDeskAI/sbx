@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { commandName } from './branding.ts';
-import { machineSettings } from './wiring/settings.js';
+import { machineSettings } from './wiring/settings.ts';
 
 export const defaultGrantStore = () => join(homedir(), `.${commandName}-grants`);
 export const defaultRunStore = () => join(homedir(), `.${commandName}-runs`);

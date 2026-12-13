@@ -5,7 +5,7 @@ import { confinedPath, readText } from '../files.js';
 import { mounts, ports, volumes } from './attachments.js';
 import { environment, environmentFiles } from './environment.js';
 import { boolean, command, fields, invalid, isExpression, items, string } from './fields.js';
-import { decodeYaml } from './yaml.js';
+import { decodeYaml } from './yaml.ts';
 
 const baseNames = ['compose.yaml', 'compose.yml', 'docker-compose.yaml', 'docker-compose.yml'];
 const overrideNames = baseNames.map((name) => name.replace(/\.ya?ml$/, (extension) => `.override${extension}`));

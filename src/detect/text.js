@@ -1,4 +1,4 @@
-import { decodeYaml } from '../compose/yaml.js';
+import { decodeYaml } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
 
 export const invalidFile = (file, line, message) =>

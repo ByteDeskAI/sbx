@@ -1,4 +1,4 @@
-import { decodeYaml } from '../../compose/yaml.js';
+import { decodeYaml } from '../../compose/yaml.ts';
 import { fact } from '../facts.js';
 import { basename, dirname, eachFile, invalidFile, isObject, jobId, keyLine, parseJson, workloadId, yamlMap } from '../text.js';
 

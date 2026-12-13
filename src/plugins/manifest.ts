@@ -15,7 +15,7 @@ export interface PluginManifest {
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Ajv } from 'ajv';
 import schema from '../../schema/plugin-v1alpha1.json' with { type: 'json' };
-import { decodeYaml, toData } from '../compose/yaml.js';
+import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin, readText } from '../files.js';
 import { fail } from './errors.ts';

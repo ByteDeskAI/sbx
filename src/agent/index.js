@@ -4,7 +4,7 @@ import { isWithin } from '../files.js';
 import { createRegistry } from '../providers/registry.ts';
 import { discoverHarnesses, invokeSpiAgent, listInvocationTargets } from '../spi/contracts.js';
 import { executableIdentity } from '../trust/identity.js';
-import { readSettings } from '../wiring/settings.js';
+import { readSettings } from '../wiring/settings.ts';
 import { promptAgent } from './acp.js';
 
 /**
