@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "noEmit": true },
-  "include": ["./*.mts", "../test/**/*.mts", "../test/**/*.ts"]
+  "include": ["./*.mts", "../test/**/*.mts", "../test/**/*.ts", "../plugins/**/*.mts", "../examples/**/*.mts"]
 }

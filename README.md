@@ -232,14 +232,14 @@ and never names a tool itself.
 | --- | --- | --- | --- | --- | --- |
 | `runtime` | `docker`, `podman`, `kubernetes` | Yes: `bindings.runtime`, or `--docker-socket` | `runtime` | `test/conformance/runtime.ts` | Creates, starts, watches and removes the container workloads of a run. One engine for each run. |
 | `processes` | `native` | Yes: `bindings.processes` | None | `test/conformance/runtime.ts`, with `workloads: 'native'` | Starts, watches and stops native programs. It is the runtime port for native workloads. |
-| `source reader` | `compose`, `overlay` | No. The overlay's `source.kind` selects it. | `reader` | `test/conformance/source.js` | Turns repo files into inventory rows. |
-| `recipe` | `builtin`, `repo` | No. Every source is asked. | `recipe-pack` | `test/conformance/recipes.js` | Supplies safe defaults for known images. |
-| `seeder` | `postgres`, `mysql`, `sqlite` | No. `seed.seeder` on a job or a recipe selects it. | `seeder` | `test/conformance/seeder.js` | Fills an empty database with generated rows. |
-| `evidence` | `linux`, `darwin` | Yes: `bindings.evidence`, by type name | `evidence` | `test/conformance/evidence.js` | Proves that a listener belongs to the run. |
-| `image source` | `preloaded` | No. `imageSource` on a container selects it. | `image` | `test/conformance/images.js` | Resolves an image reference to the exact ID on the engine. `preloaded` never pulls and never builds. |
-| `secret source` | `generated` | No | None | `test/conformance/secrets.js` | Makes the random test values and test logins of one run. |
-| `check runner` | `http`, `command` | No. `runner` on an HTTP check selects a plug-in. | `check` | `test/conformance/checks.js` | Runs one declared check and answers pass or fail with a code. |
-| `store` | `local-files` | No | None | `test/conformance/store.js` | Keeps run records, locks, private files and grants in private directories. |
+| `source reader` | `compose`, `overlay` | No. The overlay's `source.kind` selects it. | `reader` | `test/conformance/source.ts` | Turns repo files into inventory rows. |
+| `recipe` | `builtin`, `repo` | No. Every source is asked. | `recipe-pack` | `test/conformance/recipes.ts` | Supplies safe defaults for known images. |
+| `seeder` | `postgres`, `mysql`, `sqlite` | No. `seed.seeder` on a job or a recipe selects it. | `seeder` | `test/conformance/seeder.ts` | Fills an empty database with generated rows. |
+| `evidence` | `linux`, `darwin` | Yes: `bindings.evidence`, by type name | `evidence` | `test/conformance/evidence.ts` | Proves that a listener belongs to the run. |
+| `image source` | `preloaded` | No. `imageSource` on a container selects it. | `image` | `test/conformance/images.ts` | Resolves an image reference to the exact ID on the engine. `preloaded` never pulls and never builds. |
+| `secret source` | `generated` | No | None | `test/conformance/secrets.ts` | Makes the random test values and test logins of one run. |
+| `check runner` | `http`, `command` | No. `runner` on an HTTP check selects a plug-in. | `check` | `test/conformance/checks.ts` | Runs one declared check and answers pass or fail with a code. |
+| `store` | `local-files` | No | None | `test/conformance/store.ts` | Keeps run records, locks, private files and grants in private directories. |
 | `agent` | `none`, `acp`, `spi` | Yes: `ai.agent` / `ai.harnesses`, in machine or private settings only | None | None. `test/agent.test.js` and `test/acp-enhance.test.js` cover it. | Asks an AI agent for suggested facts or schema-validated `--acp` output filtering. Optional and off by default. See [Suggestions from an agent](#suggestions-from-an-agent). |
 
 `sbx providers ls` prints the first ten rows with their registered types. It
@@ -2204,7 +2204,7 @@ apiVersion: sbx.plugin/v1alpha1
 name: procfile-reader
 kind: reader
 version: 0.1.0
-command: [node, main.js]
+command: [node, main.mts]
 reads: [Procfile]
 ```
 
@@ -2223,18 +2223,38 @@ reads: [Procfile]
 The program answers two calls. The core reads each file in `reads` itself and
 sends the text, so a reader never gets a file path.
 
-```js
-// procfile-reader/main.js
+```ts
+// plugins/procfile-reader/main.mts
 import { createInterface } from 'node:readline';
-const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
-createInterface({ input: process.stdin }).on('line', (line) => {
-  const { id, method, params } = JSON.parse(line);
+
+type Id = number | string;
+interface Request { id: Id; method: string; params?: unknown }
+interface Workload { id: string; role: 'service'; argv: string[]; location: { file: 'Procfile'; line: number } }
+interface Init { protocolVersion: 1; name: 'procfile-reader'; methods: ['read'] }
+type Reply = { id: Id; result: Init | { workloads: Workload[] } } | { id: Id; error: { code: number; message: string } };
+function send(msg: Reply): void {
+  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
+}
+function request(value: unknown): value is Request {
+  return !!value && typeof value === 'object' && 'jsonrpc' in value && value.jsonrpc === '2.0' &&
+    'id' in value && (typeof value.id === 'number' || typeof value.id === 'string') &&
+    'method' in value && typeof value.method === 'string';
+}
+
+createInterface({ input: process.stdin }).on('line', (line: string): void => {
+  const message: unknown = JSON.parse(line);
+  if (!request(message)) return;
+  const { id, method, params } = message;
   if (method === 'initialize') {
     return send({ id, result: { protocolVersion: 1, name: 'procfile-reader', methods: ['read'] } });
   }
   if (method === 'read') {
-    const workloads = params.files.Procfile.split('\n').filter(Boolean).map((row, i) => {
-      const [name, ...rest] = row.split(':');
+    if (!params || typeof params !== 'object' || !('files' in params) || !params.files ||
+      typeof params.files !== 'object' || !('Procfile' in params.files) || typeof params.files.Procfile !== 'string') {
+      return send({ id, error: { code: -32602, message: 'Expected Procfile text' } });
+    }
+    const workloads = params.files.Procfile.split('\n').filter(Boolean).map((row, i): Workload => {
+      const [name = '', ...rest] = row.split(':');
       return { id: name.trim(), role: 'service', argv: rest.join(':').trim().split(/\s+/),
         location: { file: 'Procfile', line: i + 1 } };
     });
@@ -3169,7 +3189,7 @@ and Docker socket before running the test.
 
 ```sh
 SBX_TEST_NATS_IMAGE="$server_image" SBX_TEST_NATS_BOX="$client_image" \
-  SBX_TEST_DOCKER_SOCKET="$socket" node --test test/jetstream.test.js
+  SBX_TEST_DOCKER_SOCKET="$socket" node --test test/jetstream.test.mts
 ```
 
 The test creates a temporary checkout and private stores. SBX starts a broker

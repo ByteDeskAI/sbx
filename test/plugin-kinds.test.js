@@ -10,14 +10,14 @@ import Ajv from 'ajv';
 import { checkRunners, runCheck } from '../src/checks/index.ts';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { compilePlan } from '../src/plan/compiler.js';
-import { testPlugin } from '../src/plugins/check.js';
+import { testPlugin } from '../src/plugins/check.ts';
 import { ownedBy, pluginEvidence } from '../src/plugins/evidence.ts';
 import { selectPlugin } from '../src/plugins/provider.ts';
 import { ports } from '../src/plugins/protocol.ts';
 import { checkRegistry, evidenceRegistry, runtimeRegistry } from '../src/plugins/runtime.ts';
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
-import { listRecipes, loadRecipes } from '../src/recipes/index.js';
+import { listRecipes, loadRecipes } from '../src/recipes/index.ts';
 import { listenerVerifier } from '../src/run/ownership.js';
 import { marks, objectName } from '../src/run/store.js';
 import { seedDatabase } from '../src/seed/index.ts';
@@ -139,7 +139,7 @@ test('a plug-in is selectable only after plugin test passed for its current hash
   await writeFile(record, passed);
 
   // A changed file stops the plug-in, and the test of the changed directory fails.
-  const main = join(box.store, 'procfile-reader', 'main.js');
+  const main = join(box.store, 'procfile-reader', 'main.mts');
   const original = await readFile(main, 'utf8');
   await writeFile(main, original + '\n');
   await assert.rejects(readSource(box.tree, request, { plugins }), { code: 'PLUGIN_CHANGED' });
@@ -150,7 +150,7 @@ test('a plug-in is selectable only after plugin test passed for its current hash
   // A changed plug-in that is installed again starts untested.
   const copy = join(box.root, 'procfile-reader');
   await cp(reader, copy, { recursive: true });
-  await writeFile(join(copy, 'main.js'), original + '// changed\n');
+  await writeFile(join(copy, 'main.mts'), original + '// changed\n');
   await cli('plugin', 'remove', 'procfile-reader', ...flags);
   await assert.rejects(readFile(record), { code: 'ENOENT' });
   await addPlugin(box.store, copy);
@@ -186,11 +186,11 @@ test('the reference Procfile reader installs, passes plugin test and compiles a 
   assert.deepEqual(plan.workloads.map(({ id, run }) => [id, run]), [['web', 'native'], ['worker', 'exclude']]);
   // The manifest and the program are the ones the plug-in guide shows.
   const manifest = await readFile(join(reference, 'sbx-plugin.yaml'), 'utf8');
-  for (const line of ['name: procfile-reader', 'kind: reader', 'version: 0.1.0', 'command: [node, main.js]', 'reads: [Procfile]']) {
+  for (const line of ['name: procfile-reader', 'kind: reader', 'version: 0.1.0', 'command: [node, main.mts]', 'reads: [Procfile]']) {
     assert.ok(manifest.includes(line), line);
   }
-  assert.equal((await readFile(join(reference, 'main.js'), 'utf8')).split('\n').slice(1).join('\n'),
-    (await readFile(join(fixtures, 'procfile-reader', 'main.js'), 'utf8')).split('\n').slice(1).join('\n'));
+  assert.equal((await readFile(join(reference, 'main.mts'), 'utf8')).split('\n').slice(1).join('\n'),
+    (await readFile(join(fixtures, 'procfile-reader', 'main.mts'), 'utf8')).split('\n').slice(1).join('\n'));
 });
 
 test('a recipe pack returns data only, between the repo and the built-in recipes', async (t) => {

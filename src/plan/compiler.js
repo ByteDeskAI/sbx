@@ -4,7 +4,7 @@ import { stringify } from 'yaml';
 import { DiscoveryError } from '../errors.ts';
 import { inventoryVersion } from '../inventory.ts';
 import { selectPlugin } from '../plugins/provider.ts';
-import { loadRecipes } from '../recipes/index.js';
+import { loadRecipes } from '../recipes/index.ts';
 import { readTree } from '../tree.ts';
 import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.js';
 import { compileEngineOptions } from './engines.js';
