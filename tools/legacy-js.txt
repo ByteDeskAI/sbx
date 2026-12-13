@@ -96,8 +96,6 @@ src/run/checks.js
 src/run/cli.js
 src/run/containers.js
 src/run/control.js
-src/run/docker-intents.js
-src/run/docker.js
 src/run/doctor.js
 src/run/events.js
 src/run/exports.js
@@ -138,7 +136,6 @@ src/seed/postgres.js
 src/seed/sqlite.js
 src/seed/steps.js
 src/sources/index.js
-src/spi/container.js
 src/spi/contracts.js
 src/store/index.js
 src/stores.js
