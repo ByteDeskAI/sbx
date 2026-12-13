@@ -9,7 +9,7 @@ import { runVersion, scopedTree } from '../run/store.js';
 import { readSettings } from '../wiring/settings.ts';
 import {
   invokeProviderRecord, resolveOrderedProviders, resolveSingletonProvider, resolveSpiHome,
-} from './container.js';
+} from './container.ts';
 
 const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
