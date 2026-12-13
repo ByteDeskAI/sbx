@@ -3,7 +3,7 @@ import type { Execute } from './client.ts';
 
 export type ColumnType = {
   type: string; native?: string; labels?: string[] | null;
-  length?: number | null | undefined; precision?: number | null | undefined; scale?: number | null | undefined;
+  length?: number | null; precision?: number | null; scale?: number | null;
 };
 export type Column = ColumnType & {
   name: string; notNull?: boolean; default?: boolean; identity?: boolean; generated?: boolean;
