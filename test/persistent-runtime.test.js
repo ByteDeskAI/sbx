@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { collectRuns, downRun, startDockerRun } from '../src/run/supervisor.js';
 import { enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { FakeEngine } from './conformance/fakes.js';
+import { FakeEngine } from './conformance/fakes.ts';
 
 test('verified Docker storage survives down and expired GC, refuses concurrent use and missing data', async (t) => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-volumes-')));

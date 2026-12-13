@@ -19,9 +19,7 @@ src/agent/index.js
 src/agent/suggest.js
 src/checks/index.js
 src/conformance/evidence.js
-src/conformance/harness.js
 src/conformance/recipes.js
-src/conformance/runtime.js
 src/conformance/seeder.js
 src/conformance/source.js
 src/conformance/tripwires.js
@@ -120,11 +118,8 @@ test/commands.test.js
 test/conformance.test.js
 test/conformance/checks.js
 test/conformance/evidence.js
-test/conformance/fakes.js
 test/conformance/images.js
 test/conformance/recipes.js
-test/conformance/register.js
-test/conformance/runtime.js
 test/conformance/secrets.js
 test/conformance/seeder.js
 test/conformance/source.js

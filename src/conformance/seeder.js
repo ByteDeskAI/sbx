@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRegistry } from '../providers/registry.ts';
 import { columnTypes } from '../seed/generate.ts';
 import { seedWith } from '../seed/steps.ts';
-import { declare } from './harness.js';
+import { declare } from './harness.ts';
 import { withTripwires } from './tripwires.js';
 
 /** Every method of the seeder contract in src/seed/index.ts. */
