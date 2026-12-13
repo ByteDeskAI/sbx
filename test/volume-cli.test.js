@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { openRunStore } from '../src/run/store.js';
 import { volumeIntent, volumeKey } from '../src/run/volume-registry.ts';
-import { manageVolumes } from '../src/run/volumes.js';
+import { manageVolumes } from '../src/run/volumes.ts';
 
 test('only a matching inactive volume can be removed with its exact confirmation ID', async (t) => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-rm-')));
