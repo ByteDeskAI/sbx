@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { checkRecipe, loadRecipes } from '../recipes/index.js';
-import { declare } from './harness.js';
+import { declare } from './harness.ts';
 
 /** The most recipes one provider may return, and the most bytes one recipe may hold as JSON. */
 export const maxRecipes = 64;

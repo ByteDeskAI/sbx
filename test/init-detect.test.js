@@ -23,7 +23,7 @@ import { RunError } from '../src/run/errors.ts';
 import { prepareRuntime } from '../src/run/preflight.js';
 import { runtimeValues } from '../src/run/values.js';
 import { reviewTrust } from '../src/trust/index.js';
-import { FakeEngine } from './conformance/fakes.js';
+import { FakeEngine } from './conformance/fakes.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.js');

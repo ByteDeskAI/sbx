@@ -25,7 +25,7 @@ import { readSource } from '../src/sources/index.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 import { resolveProviders } from '../src/wiring/index.ts';
 import { listProviders } from '../src/wiring/report.ts';
-import { runtimeConformance } from './conformance/runtime.js';
+import { runtimeConformance } from './conformance/runtime.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.js');
