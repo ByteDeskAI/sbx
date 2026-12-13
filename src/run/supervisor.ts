@@ -18,7 +18,7 @@ import { RunError } from './errors.ts';
 import { eligible, expiryReason, reconcile } from './recovery.ts';
 import { createEvents, runEmitter } from './events.ts';
 import { runVersion, scopedTree, selectRun } from './store.ts';
-import { launchContainers } from './containers.js';
+import { launchContainers } from './containers.ts';
 import { openEventLog, openRunLog } from './logs.ts';
 import { reopenProvider } from './providers.ts';
 
@@ -125,7 +125,7 @@ export async function superviseRun<TIntent extends object, TPrepared, TResult>(o
 }
 
 export function startDockerRun<TIntent extends object>(options: PlanRequest, authority: Authority,
-  runtime: Service<TIntent, never>): Promise<Started<Containers> | Resolution> {
+  runtime: Service<TIntent, never> & {engine: import('./containers.ts').Engine}): Promise<Started<Containers> | Resolution> {
   return superviseRun(options, authority, runtime, ({ plan, run }) => launchContainers(plan, run, runtime.engine));
 }
 

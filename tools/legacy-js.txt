@@ -9,9 +9,7 @@ src/agent/index.js
 src/agent/suggest.js
 src/run/builds.js
 src/run/cli.js
-src/run/containers.js
 src/run/doctor.js
-src/run/preflight.js
 src/run/runtime.js
 src/run/stages/builds.js
 src/run/stages/checks.js

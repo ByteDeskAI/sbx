@@ -44,7 +44,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { containerLauncher } from '../src/run/containers.js';
+import { containerLauncher } from '../src/run/containers.ts';
 import { dockerBackend } from '../src/run/docker.ts';
 import { workloadHealth } from '../src/run/probes.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.ts';

@@ -5,7 +5,7 @@ import { openControl } from './control.ts';
 import { RunError } from './errors.ts';
 import { createEvents } from './events.ts';
 import { listenerVerifier, ownershipCode } from './ownership.ts';
-import { prepareRuntime } from './preflight.js';
+import { prepareRuntime } from './preflight.ts';
 import { runtimeProviders } from './providers.ts';
 import { buildBatch, reload, signatures } from './stages/builds.js';
 import { executeChecks } from './stages/checks.js';

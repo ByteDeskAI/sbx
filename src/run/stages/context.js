@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { containerLauncher } from '../containers.js';
+import { containerLauncher } from '../containers.ts';
 import { forwarders } from '../forwards.ts';
 import { references, runtimeValues } from '../values.ts';
 

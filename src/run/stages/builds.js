@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fingerprint, outputTransaction, withBuildLock } from '../builds.js';
 import { RunError } from '../errors.ts';
-import { edgesOf, targetOf } from '../preflight.js';
+import { edgesOf, targetOf } from '../preflight.ts';
 import { problem } from '../probes.ts';
 import { retire } from './commands.js';
 import { publish, toObject } from './context.js';

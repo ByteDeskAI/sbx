@@ -16,7 +16,7 @@ import { testPlugin } from '../src/plugins/check.ts';
 import { pluginImageSource } from '../src/plugins/image.ts';
 import { ports } from '../src/plugins/protocol.ts';
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
-import { containerLauncher } from '../src/run/containers.js';
+import { containerLauncher } from '../src/run/containers.ts';
 import { RunError } from '../src/run/errors.ts';
 import { runWorkloads } from '../src/run/runtime.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
