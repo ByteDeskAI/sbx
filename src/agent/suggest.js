@@ -2,7 +2,7 @@ import { DiscoveryError } from '../errors.ts';
 import { fact, isFact, kinds, redact } from '../detect/facts.ts';
 import { matcher } from '../detect/ignore.ts';
 import { applyDlp, sanitizeForAi } from '../spi/contracts.ts';
-import { agentBinding, resolveHarnessChain } from './index.js';
+import { agentBinding, resolveHarnessChain } from './index.ts';
 
 export const agentDetector = 'agent';
 export const agentTier = 'suggested';

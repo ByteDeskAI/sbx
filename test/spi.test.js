@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { resolveHarnessChain } from '../src/agent/index.js';
+import { resolveHarnessChain } from '../src/agent/index.ts';
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { checkRun } from '../src/run/checks.ts';

@@ -1,6 +1,6 @@
 import { DiscoveryError } from '../errors.ts';
 import { applyDlp, resolveVoiceDirectives, sanitizeForAi } from '../spi/contracts.ts';
-import { resolveHarnessChain } from './index.js';
+import { resolveHarnessChain } from './index.ts';
 
 export const maxEnhancePayloadBytes = 128 * 1024;
 

@@ -1,3 +1,8 @@
+import type { Gateway, Verified, Selection, Chain, Candidate, Binding } from './contracts.ts';
+import type { Machine, SettingsLayer, Harness } from '../wiring/contracts.ts';
+import type { SourceLocation } from '../errors.ts';
+type Locate = (...keys: string[]) => SourceLocation | undefined;
+interface Configured { layer: SettingsLayer; spec: Harness }
 import { isAbsolute } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
@@ -5,7 +10,7 @@ import { createRegistry } from '../providers/registry.ts';
 import { discoverHarnesses, invokeSpiAgent, listInvocationTargets } from '../spi/contracts.ts';
 import { executableIdentity } from '../trust/identity.ts';
 import { readSettings } from '../wiring/settings.ts';
-import { promptAgent } from './acp.js';
+import { promptAgent } from './acp.ts';
 
 /**
  * The agent port. A gateway takes one request and returns the text an agent answered with.
@@ -15,33 +20,31 @@ import { promptAgent } from './acp.js';
  * - The agent is handed text and nothing else: no path, no file access, no terminal, no tool.
  * - Its answer is data. The core checks it against its schema and decides what to keep.
  *
- * @typedef {object} AgentGateway
- * @property {string} type Such as 'acp' or 'spi'.
- * @property {boolean} contacts False for a gateway that never starts anything.
- * @property {(request: {command?: string[], target?: string, root?: string, machine?: object, prompt: string, limits?: object, signal?: AbortSignal}) =>
- *   Promise<{text: string, stopReason: string, refused: object[]}>} ask
  */
-export const agentGateways = createRegistry('agent gateway', ['ask']);
+export const agentGateways = createRegistry<Gateway>('agent gateway', ['ask']);
 
 // The default: nothing is started and nothing is asked.
 agentGateways.register({ type: 'none', contacts: false, ask: async () => ({ text: '', stopReason: 'none', refused: [] }) });
-agentGateways.register({ type: 'acp', contacts: true, ask: promptAgent });
+agentGateways.register({ type: 'acp', contacts: true, async ask(request) {
+  if (!request.command) throw new DiscoveryError('AGENT_UNAVAILABLE', 'No ACP command is configured.');
+  return promptAgent({...request, command: request.command});
+} });
 agentGateways.register({
   type: 'spi',
   contacts: true,
   ask: ({ target, binding, prompt, root, machine, limits, signal }) =>
-    invokeSpiAgent({ target, binding, prompt, root, machine, timeoutMs: limits?.promptMs ?? 30_000, signal }),
+    invokeSpiAgent({ target: target ?? 'default', ...(binding === undefined ? {} : {binding}), prompt, root, machine, timeoutMs: limits?.promptMs ?? 30_000, signal }),
 });
 
-const fail = (code, message, location) => { throw new DiscoveryError(code, message, location); };
 
-async function verifyAcpCommand(root, command, at) {
-  if (!command || !isAbsolute(command[0])) {
-    fail('INVALID_SETTINGS', 'An acp agent needs a `command` that starts with an absolute path.', at(command ? 'command' : 'type'));
+
+async function verifyAcpCommand(root: string | undefined, command: readonly string[] | undefined, at: Locate): Promise<Verified> {
+  if (!command?.[0] || !isAbsolute(command[0])) {
+    throw new DiscoveryError('INVALID_SETTINGS', 'An acp agent needs a `command` that starts with an absolute path.', at(command ? 'command' : 'type'));
   }
-  const outside = (path) => {
+  const outside = (path: string) => {
     if (root && isWithin(root, path)) {
-      fail('AGENT_UNAVAILABLE', 'An agent program and its arguments must live outside the tree.', at('command'));
+      throw new DiscoveryError('AGENT_UNAVAILABLE', 'An agent program and its arguments must live outside the tree.', at('command'));
     }
   };
   const { path, sha256 } = await executableIdentity(command[0], 'AGENT_UNAVAILABLE', outside, at('command'));
@@ -54,18 +57,18 @@ async function verifyAcpCommand(root, command, at) {
  * outside the checkout, so a repo can neither turn an agent on nor choose one. The program is an
  * absolute path outside the tree. It is never searched for, and it is hashed before each use.
  */
-export async function agentBinding(root, machine) {
-  const settings = await readSettings({ root, ...machine });
+export async function agentBinding(root: string | undefined, machine: Machine = {}): Promise<Binding> {
+  const settings = await readSettings({ ...(root !== undefined && {root}), ...machine });
   const layer = [settings.private, settings.global].find((entry) => entry?.data.ai?.agent);
-  if (!layer) return { gateway: agentGateways.get('none'), allow: [], settings: settings.paths.global };
-  const { type, command, target, allow = [] } = layer.data.ai.agent;
-  const at = (...keys) => layer.at('ai', 'agent', ...keys);
+  if (!layer?.data.ai?.agent) return { gateway: agentGateways.get('none'), allow: [], settings: settings.paths.global };
+  const { type, command, allow = [] } = layer.data.ai.agent;
+  const at = (...keys: string[]) => layer.at('ai', 'agent', ...keys);
   const gateway = agentGateways.get(type, at('type'));
   if (!gateway.contacts) return { gateway, allow: [], settings: layer.file, location: at() };
   if (type === 'spi') {
     return {
       gateway,
-      target: target ?? 'default',
+      target: 'default',
       root,
       machine,
       allow,
@@ -84,12 +87,12 @@ export async function agentBinding(root, machine) {
  * @param {readonly string[] | string | undefined} harnessOrFirstAvailable
  * @returns {string[]}
  */
-export function parseHarnessOrder(harness, harnessOrFirstAvailable) {
+export function parseHarnessOrder(harness?: string, harnessOrFirstAvailable?: Selection['harnessOrFirstAvailable']): string[] {
   if (typeof harness === 'string' && harness.trim()) {
     return [harness.trim()];
   }
   if (harnessOrFirstAvailable !== undefined) {
-    const raw = Array.isArray(harnessOrFirstAvailable) ? harnessOrFirstAvailable : [harnessOrFirstAvailable];
+    const raw = typeof harnessOrFirstAvailable === 'string' ? [harnessOrFirstAvailable] : harnessOrFirstAvailable;
     const items = raw.flatMap((part) => String(part).split(',')).map((item) => item.trim()).filter(Boolean);
     return [...new Set(items)];
   }
@@ -109,12 +112,12 @@ export function parseHarnessOrder(harness, harnessOrFirstAvailable) {
  * @param {object} [machine]
  * @param {{harness?: string, harnessOrFirstAvailable?: readonly string[] | string}} [selection]
  */
-export async function resolveHarnessChain(root, machine = {}, selection = {}) {
-  const settings = await readSettings({ root, ...machine });
+export async function resolveHarnessChain(root: string | undefined, machine: Machine = {}, selection: Selection = {}): Promise<Chain> {
+  const settings = await readSettings({ ...(root !== undefined && {root}), ...machine });
   const discovery = await discoverHarnesses({ root, machine });
   const invocation = await listInvocationTargets({ root, machine });
 
-  const configuredHarnesses = new Map();
+  const configuredHarnesses = new Map<string, Configured>();
   let defaultName = null;
   let legacyAgentLayer = null;
   for (const layer of [settings.global, settings.private]) {
@@ -131,18 +134,19 @@ export async function resolveHarnessChain(root, machine = {}, selection = {}) {
   if (!requestedOrder.length) {
     if (defaultName) requestedOrder = [defaultName];
     else if (legacyAgentLayer) requestedOrder = ['agent'];
-    else if (configuredHarnesses.size) requestedOrder = [[...configuredHarnesses.keys()][0]];
+    else if (configuredHarnesses.size) requestedOrder = [...configuredHarnesses.keys()].slice(0, 1);
     else if (discovery.detectedIds.length) requestedOrder = [...discovery.detectedIds];
     else if (invocation.defaultTarget) requestedOrder = [invocation.defaultTarget];
     else requestedOrder = ['agent'];
   }
 
-  const candidates = [];
+  const candidates: Candidate[] = [];
   for (const id of requestedOrder) {
     // 1. Named entry in `ai.harnesses.<id>`
-    if (configuredHarnesses.has(id)) {
-      const { spec, layer } = configuredHarnesses.get(id);
-      const at = (...keys) => layer.at('ai', 'harnesses', id, ...keys);
+    const configured = configuredHarnesses.get(id);
+    if (configured) {
+      const { spec, layer } = configured;
+      const at = (...keys: string[]) => layer.at('ai', 'harnesses', id, ...keys);
       const gateway = agentGateways.get(spec.type, at('type'));
       if (!gateway.contacts) {
         candidates.push({
@@ -183,11 +187,13 @@ export async function resolveHarnessChain(root, machine = {}, selection = {}) {
           location: at(),
         });
       } catch (err) {
-        if (err.code === 'INVALID_SETTINGS') throw err;
+        if (!(err instanceof Error)) throw err;
+        const failure: DiscoveryError | undefined = err instanceof DiscoveryError ? err : undefined;
+        if (failure?.code === 'INVALID_SETTINGS') throw err;
         candidates.push({
           id,
           available: false,
-          code: err.code ?? 'AGENT_UNAVAILABLE',
+          code: failure?.code ?? 'AGENT_UNAVAILABLE',
           message: err.message,
           settings: layer.file,
           location: at(),
@@ -218,7 +224,9 @@ export async function resolveHarnessChain(root, machine = {}, selection = {}) {
 
     // 3. Injected `harness-discovery@1` / `harness-catalog@1` ACP metadata
     const info = discovery.harnesses[id];
-    const acpCmd = Array.isArray(info?.metadata?.acpCommand) ? info.metadata.acpCommand : null;
+    const meta = info?.['metadata'];
+    const raw = meta && typeof meta === 'object' && !Array.isArray(meta) ? meta['acpCommand'] : null;
+    const acpCmd = Array.isArray(raw) && raw.every(part => typeof part === 'string') ? raw : null;
     if (acpCmd && typeof acpCmd[0] === 'string' && isAbsolute(acpCmd[0])) {
       try {
         const verified = await verifyAcpCommand(root, acpCmd, () => undefined);
@@ -239,7 +247,7 @@ export async function resolveHarnessChain(root, machine = {}, selection = {}) {
 
     // 4. Injected `agent-invocation@0.1` target
     const targetMatch = invocation.targets.find(t => t.id === id) ?? invocation.targets.find(t => t.harness === id);
-    if (targetMatch) {
+    if (targetMatch && invocation.ok) {
       candidates.push({
         id,
         available: true,

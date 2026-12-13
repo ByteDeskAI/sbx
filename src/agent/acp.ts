@@ -1,3 +1,24 @@
+import type { LineLimits } from '../plugins/lines.ts';
+
+export interface Limits extends LineLimits { replyBytes: number; requests: number; startMs: number; promptMs: number }
+export interface Prompt { command: readonly string[]; prompt: string; limits?: Partial<Limits> | undefined; signal?: AbortSignal | undefined }
+interface Refusal { method: string; count: number }
+export interface Answer { text: string; stopReason: string; refused: Refusal[] }
+interface Calls {
+  initialize: {protocolVersion: number; clientCapabilities: {fs: {readTextFile: false; writeTextFile: false}; terminal: false}; clientInfo: {name: string; version: string}};
+  'session/new': {cwd: string; mcpServers: never[]};
+  'session/prompt': {sessionId: string; prompt: {type: 'text'; text: string}[]};
+}
+interface Pending {method: keyof Calls; timer: NodeJS.Timeout; resolve(value: unknown): void; reject(error: Error): void}
+interface RejectOption { optionId: string; kind: 'reject_once' | 'reject_always' }
+function field(value: unknown, key: string): unknown {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, key)
+    ? Reflect.get(value, key) : undefined;
+}
+function isReject(value: unknown): value is RejectOption {
+  const kind = field(value, 'kind');
+  return typeof field(value, 'optionId') === 'string' && (kind === 'reject_once' || kind === 'reject_always');
+}
 import { commandName } from '../branding.ts';
 import { DiscoveryError } from '../errors.ts';
 import { startLines } from '../plugins/lines.ts';
@@ -14,8 +35,8 @@ export const agentLimits = Object.freeze({
   startMs: 10_000, promptMs: 60_000, shutdownMs: 1_000,
 });
 
-const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-const methodName = (method) => (/^[a-z_]+(?:\/[a-z_]+)*$/.test(method) && method.length <= 64 ? method : 'other');
+
+const methodName = (method: string) => (/^[a-z_]+(?:\/[a-z_]+)*$/.test(method) && method.length <= 64 ? method : 'other');
 
 /**
  * Sends one text prompt to an ACP agent and returns the text it answered with.
@@ -26,26 +47,24 @@ const methodName = (method) => (/^[a-z_]+(?:\/[a-z_]+)*$/.test(method) && method
  * permission request is rejected, and any other request, such as `fs/read_text_file` or
  * `terminal/create`, gets a JSON-RPC error. Only `agent_message_chunk` text is kept.
  *
- * @param {{command: string[], prompt: string, limits?: object, signal?: AbortSignal}} options
- * @returns {Promise<{text: string, stopReason: string, refused: {method: string, count: number}[]}>}
- *   Fails with an `AGENT_` code. `refused` rides on the error too.
  */
-export async function promptAgent({ command: [executable, ...args], prompt, limits: overrides, signal }) {
+export async function promptAgent({ command: [executable, ...args], prompt, limits: overrides, signal }: Prompt): Promise<Answer> {
   const limits = { ...agentLimits, ...overrides };
   signal?.throwIfAborted();
-  const refused = [];
-  const error = (code, message, details) =>
+  const refused: Refusal[] = [];
+  const error = (code: string, message: string, details?: object) =>
     Object.assign(new DiscoveryError('AGENT_' + code, `The agent ${message}`), { refused, ...details });
-  const pending = new Map();
-  const chunks = [];
+  if (!executable) throw error('START', 'has no executable.');
+  const pending = new Map<number, Pending>();
+  const chunks: string[] = [];
   let replyBytes = 0;
   let asked = 0;
   let nextId = 1;
-  let sessionId;
+  let sessionId: string | undefined;
 
   // The agent is the one asking here. Nothing it asks for is given.
-  function refuse(id, method, params) {
-    if (typeof id !== 'string' && !Number.isInteger(id)) {
+  function refuse(id: unknown, method: string, params: unknown) {
+    if (typeof id !== 'string' && !(typeof id === 'number' && Number.isInteger(id))) {
       return lines.end(error('PROTOCOL', 'sent a request without a usable id.'));
     }
     const name = methodName(method);
@@ -58,42 +77,52 @@ export async function promptAgent({ command: [executable, ...args], prompt, limi
     if (method !== 'session/request_permission') {
       return lines.send({ id, error: { code: -32601, message: 'Method not found' } });
     }
-    const reject = (Array.isArray(params?.options) ? params.options : []).find((option) =>
-      typeof option?.optionId === 'string' && ['reject_once', 'reject_always'].includes(option.kind));
+    const options = field(params, 'options');
+    const reject = Array.isArray(options) ? options.find(isReject) : undefined;
     // With no way to say no, the request is cancelled.
     const outcome = reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' };
     return lines.send({ id, result: { outcome } });
   }
 
-  function notified(method, params) {
-    const { sessionUpdate, content } = isMap(params?.update) ? params.update : {};
-    if (method !== 'session/update' || params?.sessionId !== sessionId || sessionUpdate !== 'agent_message_chunk' ||
-        content?.type !== 'text' || typeof content.text !== 'string') return;
-    replyBytes += Buffer.byteLength(content.text);
+  function notified(method: string, params: unknown): void {
+    const update = field(params, 'update');
+    const content = field(update, 'content');
+    const text = field(content, 'text');
+    if (method !== 'session/update' || !sessionId || field(params, 'sessionId') !== sessionId ||
+        field(update, 'sessionUpdate') !== 'agent_message_chunk' || field(content, 'type') !== 'text' || typeof text !== 'string') return;
+    replyBytes += Buffer.byteLength(text);
     if (replyBytes > limits.replyBytes) {
       return lines.end(error('LIMIT', `answered with more than ${limits.replyBytes} bytes of text.`));
     }
-    chunks.push(content.text);
+    chunks.push(text);
   }
 
-  function receive(message) {
-    if (!isMap(message) || message.jsonrpc !== '2.0') {
+  function receive(message: unknown): void {
+    if (!message || typeof message !== 'object' || field(message, 'jsonrpc') !== '2.0') {
       return lines.end(error('PROTOCOL', 'sent a message that is not JSON-RPC 2.0.'));
     }
-    const { id, method, params } = message;
-    if (typeof method === 'string') return id === undefined ? notified(method, params) : refuse(id, method, params);
+    const id = field(message, 'id');
+    const method = field(message, 'method');
+    const params = field(message, 'params');
+    if (typeof method === 'string') {
+      if (id === undefined) notified(method, params);
+      else refuse(id, method, params);
+      return;
+    }
+    if (typeof id !== 'number') return lines.end(error('PROTOCOL', 'sent a response without a numeric id.'));
     const call = pending.get(id);
     if (!call || Object.hasOwn(message, 'result') === Object.hasOwn(message, 'error')) {
       return lines.end(error('PROTOCOL', 'sent a response the client did not ask for.'));
     }
     pending.delete(id);
     clearTimeout(call.timer);
-    if (!message.error) return call.resolve(message.result);
+    if (!Object.hasOwn(message, 'error')) return call.resolve(field(message, 'result'));
     // The agent's own error text is not repeated: it could carry anything.
-    const rpcCode = Number.isInteger(message.error?.code) ? message.error.code : undefined;
+    const code = field(field(message, 'error'), 'code');
+    const rpcCode = typeof code === 'number' && Number.isInteger(code) ? code : undefined;
     call.reject(error('ERROR', `refused ${call.method}.`, { rpcCode }));
   }
-  function ended(reason) {
+  function ended(reason: Error) {
     for (const { reject, timer } of pending.values()) {
       clearTimeout(timer);
       reject(reason);
@@ -106,7 +135,7 @@ export async function promptAgent({ command: [executable, ...args], prompt, limi
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
 
-  function request(method, params, timeoutMs) {
+  function request<K extends keyof Calls>(method: K, params: Calls[K], timeoutMs: number): Promise<unknown> {
     if (!lines.open()) return Promise.reject(lines.failure() ?? error('EXITED', 'was already closed.'));
     return new Promise((resolve, reject) => {
       const id = nextId++;
@@ -122,21 +151,24 @@ export async function promptAgent({ command: [executable, ...args], prompt, limi
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: commandName, version: String(acpVersion) },
     }, limits.startMs);
-    if (!isMap(hello) || !Number.isInteger(hello.protocolVersion)) {
+    const version = field(hello, 'protocolVersion');
+    if (typeof version !== 'number' || !Number.isInteger(version)) {
       throw error('RESPONSE', 'sent an initialize reply with no protocol version.');
     }
-    if (hello.protocolVersion !== acpVersion) {
-      throw error('VERSION', `speaks ACP version ${hello.protocolVersion}. This ${commandName} speaks version ${acpVersion}.`);
+    if (version !== acpVersion) {
+      throw error('VERSION', `speaks ACP version ${version}. This ${commandName} speaks version ${acpVersion}.`);
     }
     // The session's directory is the agent's own empty one. No MCP server is offered.
     const opened = await request('session/new', { cwd: lines.home, mcpServers: [] }, limits.startMs);
-    if (!isMap(opened) || typeof opened.sessionId !== 'string' || !opened.sessionId) {
+    const openedId = field(opened, 'sessionId');
+    if (typeof openedId !== 'string' || !openedId) {
       throw error('RESPONSE', 'sent a session/new reply with no session ID.');
     }
-    sessionId = opened.sessionId;
+    sessionId = openedId;
     const turn = await request('session/prompt', { sessionId, prompt: [{ type: 'text', text: prompt }] }, limits.promptMs);
-    if (!isMap(turn) || typeof turn.stopReason !== 'string') throw error('RESPONSE', 'ended the turn without a stop reason.');
-    return { text: chunks.join(''), stopReason: methodName(turn.stopReason), refused };
+    const stop = field(turn, 'stopReason');
+    if (typeof stop !== 'string') throw error('RESPONSE', 'ended the turn without a stop reason.');
+    return { text: chunks.join(''), stopReason: methodName(stop), refused };
   } finally {
     signal?.removeEventListener('abort', abort);
     await lines.close();
