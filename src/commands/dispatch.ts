@@ -5,7 +5,7 @@ import { commandName } from '../branding.ts';
 import { DiscoveryError, type SourceLocation } from '../errors.ts';
 import { inventoryVersion } from '../inventory.ts';
 import { RunError } from '../run/errors.ts';
-import { scopedTree } from '../run/store.js';
+import { scopedTree } from '../run/store.ts';
 import { failures, flag, list, text } from './options.ts';
 import { resolveCommandOutputSchema } from './schemas.ts';
 

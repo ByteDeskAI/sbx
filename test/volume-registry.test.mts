@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 import { acquireVolume, releaseVolume, volumeKey } from '../src/run/volume-registry.ts';
 
 void test('volume leases survive reopening, never enter run GC and cannot be stolen', async (t) => {

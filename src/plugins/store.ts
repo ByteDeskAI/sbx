@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { readText } from '../files.ts';
-import { defaultPluginStore } from '../stores.js';
+import { defaultPluginStore } from '../stores.ts';
 import { fail } from './errors.ts';
 import { readManifest, startCommand } from './manifest.ts';
 import { ports } from './protocol.ts';

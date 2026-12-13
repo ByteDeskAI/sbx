@@ -5,7 +5,7 @@ import type { WorkloadRequest } from '../run/providers.js';
 export type { ProcessHandle };
 export type Kind = 'network' | 'volume' | 'container';
 export type Labels = Record<string, string>;
-export interface Created { id: string; stamp?: string | undefined }
+export interface Created { id: string; stamp?: string }
 export interface Owned extends Created { labels: Labels }
 export interface Tracked extends Owned { kind: Kind }
 export interface Issue { code: string; kind?: string; name?: string; id?: string }
@@ -56,12 +56,13 @@ export interface Run extends ProcessJournal {
   startContainer(id: string): Promise<Publication[]>;
 }
 export interface Scope { run: Run }
-export interface Outcome<T> { record: Journal; result: T; issues: Issue[] }
+export interface Outcome<T> { record: Journal; result: T }
 export interface Ports { engine?: Engine; processes?: Native | undefined }
 export interface Stage {
   base: string; tree: string; authority: { launcher: string; grantStore: string };
   store(): Promise<string>;
-  begin<T>(store: string, runtime: Ports, effect: (scope: Scope) => Promise<T>, settings?: { managed: boolean }): Promise<Outcome<T>>;
+  begin<T>(store: string, runtime: Ports, effect: (scope: Scope) => Promise<T>): Promise<Outcome<T>>;
+  managed<T>(store: string, runtime: Ports, effect: (scope: Scope) => Promise<T>): Promise<{record: Journal; issues: Issue[]}>;
   down(store: string, id: string, runtime: Ports): Promise<{ record: Journal; issues: Issue[] }>;
   journal(store: string, id: string): Promise<Journal>;
   rewrite(store: string, record: Journal): Promise<void>;

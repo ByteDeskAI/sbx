@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
-import { marks, objectName } from '../src/run/store.js';
+import { marks, objectName } from '../src/run/store.ts';
 import { ownedDirectory } from '../src/trust/identity.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
@@ -514,7 +514,7 @@ test('a recorded engine that changed, moved off this machine or lost its type bl
 
 test('the run store refuses a malformed provider record and still loads a record without one', async (t) => {
   const { f, record } = await recordedRun(t);
-  const { openRunStore } = await import('../src/run/store.js');
+  const { openRunStore } = await import('../src/run/store.ts');
   const store = await openRunStore(f.store);
   const journal = await saved(f, record.id);
   const { providers, ...old } = journal;

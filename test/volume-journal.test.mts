@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 import { volumeKey, type VolumeRecord } from '../src/run/volume-registry.ts';
 
 await test('volume files keep private v1 records and refuse corrupt or cross-store state', async (t) => {
@@ -17,7 +17,7 @@ await test('volume files keep private v1 records and refuse corrupt or cross-sto
   await assert.rejects(empty.withVolume('0'.repeat(64), (journal) => journal.read()), { code: 'RUN_STORE' });
 
   const store = await openRunStore(path, { initialize: true });
-  const id: unknown = store.id;
+  const id = store.id;
   assert.ok(typeof id === 'string');
   const record: VolumeRecord = {
     version: 1, store: id, id: randomUUID(), generation: randomUUID(), tree: '/project',

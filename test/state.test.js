@@ -9,7 +9,7 @@ import { createEvents, runEmitter } from '../src/run/events.js';
 import { openEventLog } from '../src/run/logs.js';
 import { listRuns, runWorkloads } from '../src/run/runtime.js';
 import { canTransition, enter, transition, transitions } from '../src/run/state.js';
-import { openRunStore, states } from '../src/run/store.js';
+import { openRunStore, states } from '../src/run/store.ts';
 import { downRun } from '../src/run/supervisor.js';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 

@@ -31,12 +31,9 @@ src/run/stages/readiness.js
 src/run/stages/start.js
 src/run/state.js
 src/run/status.js
-src/run/store.js
 src/run/supervisor.js
 src/run/values.js
 src/secrets/index.js
-src/store/index.js
-src/stores.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js

@@ -11,7 +11,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runtimeCapabilities, runtimeMethods } from '../run/providers.js';
-import { kinds as resourceKinds, marks as runtimeMarks, objectName } from '../run/store.js';
+import { kinds as resourceKinds, marks as runtimeMarks, objectName } from '../run/store.ts';
 import { downRun, superviseRun } from '../run/supervisor.js';
 import { enrollTrust, reviewTrust } from '../trust/index.ts';
 import { declare } from './harness.ts';
@@ -102,10 +102,21 @@ async function stage(): Promise<Stage> {
       await mkdir(path, { mode: 0o700 });
       return path;
     },
-    begin: (store, runtime, effect, settings) => superviseRun({ tree }, authority, {
-      store, engine: undefined, processes: undefined, preflight: undefined, events: undefined, ...runtime, ...settings,
-    }, effect),
-    down: (store, id, runtime) => downRun({ store, tree, id, ...runtime }),
+    async begin(store, runtime, effect) {
+      const outcome = await superviseRun({ tree }, authority, { store, engine: undefined, processes: undefined, preflight: undefined, events: undefined, ...runtime }, effect);
+      assert.ok('result' in outcome && isJournal(outcome.record, outcome.record.id));
+      return { record: outcome.record, result: outcome.result };
+    },
+    async managed(store, runtime, effect) {
+      const outcome = await superviseRun({ tree }, authority, { store, engine: undefined, processes: undefined, preflight: undefined, events: undefined, ...runtime, managed: true }, effect);
+      assert.ok('issues' in outcome && isJournal(outcome.record, outcome.record.id));
+      return { record: outcome.record, issues: outcome.issues };
+    },
+    async down(store, id, runtime) {
+      const { record, issues } = await downRun({ store, tree, id, ...runtime });
+      assert.ok(isJournal(record, id));
+      return { record, issues };
+    },
     async journal(store, id) {
       const value: unknown = JSON.parse(await readFile(join(store, id + '.json'), 'utf8'));
       assert.ok(isJournal(value, id), 'the run journal carries its recorded identities');
@@ -214,7 +225,7 @@ function containerSuite({ describe, it, before, after }: Harness, name: string, 
         },
         async create(intent) {
           const reply = await opened.create(intent);
-          ledger.push({ ...required(planned.get(String(field(intent, 'name')))), id: reply.id, stamp: reply.stamp });
+          ledger.push({ ...required(planned.get(String(field(intent, 'name')))), id: reply.id, ...(reply.stamp === undefined ? {} : {stamp: reply.stamp}) });
           return reply;
         },
       });
@@ -243,7 +254,7 @@ function containerSuite({ describe, it, before, after }: Harness, name: string, 
     const expectedFor = (record: Journal, id: string) => {
       const resource = record.resources.find((item) => item.id === id);
       assert.ok(resource);
-      return { id, stamp: resource.stamp, labels: marks(record, resource) };
+      return { id, ...(resource.stamp === undefined ? {} : {stamp: resource.stamp}), labels: marks(record, resource) };
     };
 
     async function present(engine: Engine, record: Journal) {
@@ -264,7 +275,7 @@ function containerSuite({ describe, it, before, after }: Harness, name: string, 
       const token = randomUUID();
       const labelsFor = typeof labels === 'function' ? labels(marks(record, { token })) : labels;
       const reply = await make(engine, { ...request, kind, name: objectName(record, { token }), marks: labelsFor });
-      return { kind: journalKind(kind), id: reply.id, stamp: reply.stamp, labels: labelsFor };
+      return { kind: journalKind(kind), id: reply.id, ...(reply.stamp === undefined ? {} : {stamp: reply.stamp}), labels: labelsFor };
     }
 
     // Both steps for one request, outside the journal.
@@ -378,7 +389,7 @@ function containerSuite({ describe, it, before, after }: Harness, name: string, 
       // One run's marks never open another run's object, in the same store or in another.
       for (const other of [sibling, neighbour]) {
         for (const [index, { kind, id, stamp }] of other.record.resources.entries()) {
-          const claim = { id, stamp, labels: marks(first.record, required(first.record.resources[index])) };
+          const claim = { id, ...(stamp === undefined ? {} : { stamp }), labels: marks(first.record, required(first.record.resources[index])) };
           await assert.rejects(engine.remove(kind, id, claim), mismatch);
         }
       }
@@ -408,7 +419,7 @@ function containerSuite({ describe, it, before, after }: Harness, name: string, 
         await stranger(engine, record, 'workload', stale, await workloadRequest(engine, network.id))];
       for (const { kind, id, stamp } of strangers) {
         const own = record.resources.find((resource) => resource.kind === kind);
-        await assert.rejects(engine.remove(kind, id, { id, stamp, labels: marks(record, required(own)) }), mismatch);
+        await assert.rejects(engine.remove(kind, id, { id, ...(stamp === undefined ? {} : { stamp }), labels: marks(record, required(own)) }), mismatch);
       }
 
       // A journal that points at the foreign object still removes nothing.
@@ -839,14 +850,14 @@ function processSuite({ describe, it, before, after }: Harness, name: string, { 
 
     // A managed run has the private work directory in which a stopped process leaves its proof.
     function inRun<T>(store: string, runtime: Native, effect: (run: Run, start: () => Promise<ProcessHandle>) => Promise<T>) {
-      return s.begin(store, { processes: runtime }, async ({ run }) => {
+      return s.managed(store, { processes: runtime }, async ({ run }) => {
         const start = async () => {
           const handle = await runtime.start(run, { cwd: s.tree, ...(command ?? idle) }, () => {}, AbortSignal.timeout(30_000));
           live.push({ runtime, handle });
           return handle;
         };
         return effect(run, start);
-      }, { managed: true });
+      });
     }
 
     const alive = (pid: number) => {
@@ -1013,7 +1024,7 @@ export const pluginRuntimeChecks = (name: string, { open, offers }: PluginOption
       if (finds) assert.deepEqual(await runtime.find('network', labels), []);
       // The journal's JSON copy is what reaches create.
       const { id, stamp } = await runtime.create(JSON.parse(JSON.stringify(intent)));
-      const expected = { id, stamp, labels };
+      const expected = { id, ...(stamp === undefined ? {} : { stamp }), labels };
       t.after(() => runtime.remove('network', id, expected).catch(() => {}));
       const live = await runtime.inspect('network', id);
       for (const [key, value] of Object.entries(labels)) assert.equal(required(live).labels[key], value, key);

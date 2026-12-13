@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { childEntry, monitorReply, type Launch, type Result } from './child-protocol.ts';
 import { readText } from '../files.ts';
 import { RunError } from './errors.ts';
-import { validId } from './store.js';
+import { validId } from './store.ts';
 
 export interface ProcessIdentity { pid: number; start: string }
 export interface ProcessHandle {
