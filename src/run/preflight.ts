@@ -35,8 +35,8 @@ const managedEnv = new Set(['HOME', 'TMPDIR', 'TMP', 'TEMP', 'SBX_RUN_ID', 'SBX_
 function protectSources(plan: Plan, root: string, workloads: Workload[], builds: Build[]): void {
   const {source} = plan.inventory;
   const sources = [
-    plan.overlay, 'path' in source ? source.path : undefined, ...'files' in source ? source.files : [],
-    ...plan.instance.listeners.flatMap(({ tls }) => tls === 'off' || tls.provider ? [] : Object.values(tls)),
+    plan.overlay, 'path' in source ? source.path : undefined, ...('files' in source ? source.files : []),
+    ...plan.instance.listeners.flatMap(({ tls }) => tls === 'off' || tls.provider || !('cert' in tls) ? [] : [tls.cert, tls.key, tls.ca]),
     ...Object.values(plan.inputs).filter(({ type }) => type === 'file')
       .flatMap(({ default: path, value: chosen, values }) => [path, chosen, ...values]),
     ...workloads.flatMap(({ watch }) => watch ?? []),
