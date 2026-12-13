@@ -1,7 +1,9 @@
+interface Git { gitDir: string; commonDir: string; linked: boolean; revision: string | null }
+export type Tree = {root: string; kind: 'directory'} | {root: string; kind: 'git'; git: Git};
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DiscoveryError } from './errors.ts';
-import { readText } from './files.js';
+import { readText } from './files.ts';
 
 const revisionPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const gitLocation = { file: '.git', line: 1, column: 1 };
@@ -10,18 +12,19 @@ function invalidGit() {
   return new DiscoveryError('INVALID_GIT_METADATA', 'Git worktree metadata is malformed or inconsistent.', gitLocation);
 }
 
-async function readGitFile(path, maxBytes = 4096) {
+async function readGitFile(path: string, maxBytes = 4096): Promise<string | null> {
   try {
     // Git metadata files are ordinary files, even when the worktree has a gitdir pointer.
     if (await realpath(path) !== path) throw invalidGit();
     return (await readText(path, maxBytes, gitLocation)).trim();
   } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
     if (error.code === 'ENOENT') return null;
     throw error;
   }
 }
 
-async function revisionAt(gitDir, commonDir) {
+async function revisionAt(gitDir: string, commonDir: string): Promise<string | null> {
   const head = await readGitFile(join(gitDir, 'HEAD'));
   if (!head) throw invalidGit();
   if (revisionPattern.test(head)) return head;
@@ -43,17 +46,18 @@ async function revisionAt(gitDir, commonDir) {
   const packed = await readGitFile(join(commonDir, 'packed-refs'), 4 * 1024 * 1024);
   for (const line of packed?.split('\n') ?? []) {
     const [revision, name] = line.split(' ');
-    if (name === ref && revisionPattern.test(revision)) return revision;
+    if (revision && name === ref && revisionPattern.test(revision)) return revision;
   }
   return null;
 }
 
-async function gitAt(root) {
+async function gitAt(root: string): Promise<Git | null> {
   const marker = join(root, '.git');
   let info;
   try {
     info = await lstat(marker);
   } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
     if (error.code === 'ENOENT') return null;
     throw error;
   }
@@ -64,7 +68,7 @@ async function gitAt(root) {
 
   const pointer = await readGitFile(marker);
   const match = /^gitdir: ([^\r\n\0]+)$/.exec(pointer ?? '');
-  if (!match) throw invalidGit();
+  if (!match?.[1]) throw invalidGit();
   const pointerPath = resolve(root, match[1]);
   const registry = dirname(pointerPath);
   if (basename(registry) !== 'worktrees') throw invalidGit();
@@ -84,17 +88,19 @@ async function gitAt(root) {
         await realpath(resolve(gitDir, shared)) !== commonDir) throw invalidGit();
     return { gitDir, commonDir, linked: true, revision: await revisionAt(gitDir, commonDir) };
   } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
     if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) throw invalidGit();
     throw error;
   }
 }
 
-export async function readTree(path) {
+export async function readTree(path: string): Promise<Tree> {
   let root;
   try {
     root = await realpath(path);
     if (!(await stat(root)).isDirectory()) root = undefined;
   } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
     if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
   }
   if (!root) throw new DiscoveryError('TREE_NOT_FOUND', 'The selected tree must be an existing directory.');

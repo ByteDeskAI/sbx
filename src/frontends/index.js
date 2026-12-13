@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, relative } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin, readText } from '../files.js';
+import { isWithin, readText } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { executableIdentity } from '../trust/identity.js';
 import { readSettings } from '../wiring/settings.ts';
