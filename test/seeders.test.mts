@@ -395,7 +395,7 @@ void test('plans with each seeder match the published plan schema', async (t) =>
   for (const [seed, image] of [
     [login], [login, 'mysql:8.4'], [{ database: 'kiln', seeder: 'sqlite', file: '/data/app.db', tables: { 'main.notes': { skip: 'app' } } }],
   ] as const) {
-    const plan: unknown = await compilePlan(await fixture(t, seedOverlay(seed, image)));
+    const plan = await compilePlan(await fixture(t, seedOverlay(seed, image)));
     assert.ok(compiled(json(plan)), ajv.errorsText(compiled.errors));
     assert.ok(report(json(planReport(plan, true))), ajv.errorsText(report.errors));
     assert.equal(planData(planReport(plan, false)).jobs[0].seed.seeder, planData(plan).jobs[0].seed.seeder);
