@@ -21,7 +21,7 @@ test('a local cluster runs a workload in its own namespace, reached on 127.0.0.1
 }, async (t) => {
   const { builtinVersion, runtimeProviders } = await import('../src/run/providers.js');
   const { parseId } = await import('../src/run/kubernetes/manifests.js');
-  const { checkRun } = await import('../src/run/checks.js');
+  const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
   const { openRunStore } = await import('../src/run/store.js');
   const { downRun, superviseRun } = await import('../src/run/supervisor.js');

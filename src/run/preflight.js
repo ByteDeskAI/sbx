@@ -3,7 +3,7 @@ import { RunError } from './errors.ts';
 import { isWithin } from '../files.js';
 import { validateContainer } from './containers.js';
 import { fixtureFields } from './exports.js';
-import { validateProbe } from './probes.js';
+import { validateProbe } from './probes.ts';
 import { supports } from './providers.js';
 import { references, unsupported } from './values.js';
 

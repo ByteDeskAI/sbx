@@ -1,4 +1,4 @@
-import { checkRunners } from '../checks/index.js';
+import { checkRunners } from '../checks/index.ts';
 import { DiscoveryError } from '../errors.ts';
 import { imageSources } from '../images/index.js';
 import { recipeProviders } from '../recipes/index.js';

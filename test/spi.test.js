@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveHarnessChain } from '../src/agent/index.js';
 import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
-import { checkRun } from '../src/run/checks.js';
+import { checkRun } from '../src/run/checks.ts';
 import { runWorkloads } from '../src/run/runtime.js';
 import { downRun } from '../src/run/supervisor.js';
 import {

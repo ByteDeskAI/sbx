@@ -2,7 +2,7 @@ import type { ProcessAdapter, ProcessHandle } from './processes.ts';
 import type { Launch } from './child-protocol.ts';
 import type { Expected } from './providers.js';
 import { RunError } from './errors.ts';
-import { automaticPort } from './probes.js';
+import { automaticPort } from './probes.ts';
 
 type Journal = Parameters<ProcessAdapter['start']>[0];
 interface Run extends Journal {
