@@ -9,7 +9,7 @@ import { digest } from '../trust/identity.js';
  * @typedef {{name: string, marks: Record<string,string>}} VolumeIntent
  * @typedef {{inspect: (name: string) => Promise<VolumeIdentity|null>,
  *   create: (intent: VolumeIntent) => Promise<{id: string, stamp?: string}>}} VolumeBackend
- * @typedef {{read: () => Promise<VolumeRecord|null>, save: (record: VolumeRecord) => Promise<void>}} VolumeJournal
+ * @typedef {{read: () => Promise<VolumeRecord|null>, save: (record: VolumeRecord) => Promise<void>, forget: () => Promise<void>}} VolumeJournal
  */
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const mismatch = () => new RunError('VOLUME_MISMATCH', 'The persistent volume identity could not be verified.');

@@ -174,6 +174,20 @@ const outputSchemas = Object.freeze({
       results: { type: 'array', items: { type: 'object' } },
     },
   },
+  volume: {
+    title: 'sbx persistent volume report',
+    type: 'object', additionalProperties: false, required: ['version', 'volumes'],
+    properties: {
+      version: versionField, removed: { type: 'string' },
+      volumes: { type: 'array', items: {
+        type: 'object', additionalProperties: false, required: ['source', 'id', 'profile', 'lease', 'state'],
+        properties: {
+          source: { type: 'string' }, id: { type: 'string' }, profile: { type: ['string', 'null'] },
+          lease: { type: ['string', 'null'] }, state: { enum: ['pending', 'retained', 'attached'] },
+        },
+      } },
+    },
+  },
   recipes: {
     title: 'sbx recipes report',
     type: 'object',
@@ -181,7 +195,21 @@ const outputSchemas = Object.freeze({
     properties: {
       version: versionField,
       sources: { type: 'array', items: { type: 'string' } },
-      recipes: { type: 'array', items: { type: 'object', required: ['image'] } },
+      volume: {
+    title: 'sbx persistent volume report',
+    type: 'object', additionalProperties: false, required: ['version', 'volumes'],
+    properties: {
+      version: versionField, removed: { type: 'string' },
+      volumes: { type: 'array', items: {
+        type: 'object', additionalProperties: false, required: ['source', 'id', 'profile', 'lease', 'state'],
+        properties: {
+          source: { type: 'string' }, id: { type: 'string' }, profile: { type: ['string', 'null'] },
+          lease: { type: ['string', 'null'] }, state: { enum: ['pending', 'retained', 'attached'] },
+        },
+      } },
+    },
+  },
+  recipes: { type: 'array', items: { type: 'object', required: ['image'] } },
       matches: { type: 'array', items: { type: 'object' } },
       matched: { type: 'array', items: { type: 'object' } },
     },
@@ -280,6 +308,7 @@ export function resolveCommandOutputSchema(commandName, positionals = [], values
   else if (commandName === 'check') key = 'check';
   else if (commandName === 'logs') key = 'logs';
   else if (commandName === 'down') key = 'down';
+  else if (commandName === 'volume') key = 'volume';
   else if (commandName === 'gc') key = 'gc';
   else if (commandName === 'recipes') key = 'recipes';
   else if (commandName === 'providers') key = positionals[0] === 'test' ? 'providersTest' : 'providersLs';

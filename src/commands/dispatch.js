@@ -46,6 +46,7 @@ function validAcpFlags(command, values, positionals) {
     if (!hasPrompt || !values.prompt.trim()) return false;
     if (!command) return true; // `--help --acp --prompt ...`
     if (acpDisallowedTypes.has(command.type)) return false;
+    if (command.type === 'volume' && positionals[0] === 'rm') return false;
     if (command.type === 'status' && values.watch) return false;
     if (command.type === 'spi' && positionals[0] === 'context-provider') return false;
     return true;
