@@ -1,69 +1,13 @@
 // An evidence source: which processes listen on a port, and which group each one is in. It reads
-// /proc on Linux and asks lsof on macOS. It reports what it saw. The core decides ownership.
+// /proc on Linux and asks nettop and lsof on macOS. It reports what it saw. The core decides ownership.
 // It sees the operator's own processes, which is enough for a sample. The first argument names a
 // fault for the tests.
-import { execFileSync } from 'node:child_process';
+import { darwin } from './darwin.js';
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const [mode] = process.argv.slice(2);
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
-
-function lsof(args) {
-  try {
-    return execFileSync('/usr/sbin/lsof', ['-w', '-nP', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch (error) {
-    if (error.status === 1 && !error.stdout) return '';
-    throw error;
-  }
-}
-
-// Reads lsof field output: one line per field, and a `p` line starts each process.
-function processes(text) {
-  const found = [];
-  for (const row of text.split('\n')) {
-    if (row.startsWith('p')) found.push({ pid: Number(row.slice(1)) });
-    else if (row.startsWith('g') && found.length) found.at(-1).group = Number(row.slice(1));
-    else if (row.startsWith('R') && found.length) found.at(-1).parent = Number(row.slice(1));
-  }
-  return found;
-}
-
-// An unfiltered lsof scan can block on unrelated filesystems. Find every
-// socket owner first, then confirm the listener descriptors on those PIDs.
-/** @param {number} port @returns {number[]} */
-function listenerPids(port) {
-  const table = execFileSync('/usr/bin/nettop', ['-n', '-m', 'tcp', '-L', '1', '-J', 'state'],
-    { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' });
-  const rows = table.trimEnd().split('\n');
-  if (rows.shift() !== ',state,') throw new Error('Missing socket table');
-  /** @type {Set<number>} */
-  const owners = new Set();
-  let pid = 0;
-  for (const row of rows) {
-    if (!row.startsWith('tcp')) {
-      if (row.endsWith(',Listen,')) throw new Error('Unknown listener');
-      pid = Number(/\.([0-9]+),,$/.exec(row)?.[1]);
-      continue;
-    }
-    if (!row.endsWith(',Listen,')) continue;
-    const match = /[.:]([0-9]+)<->/.exec(row);
-    if (!match) throw new Error('Unknown listener port');
-    if (Number(match[1]) !== port) continue;
-    if (!(pid > 0)) throw new Error('Unknown socket owner');
-    owners.add(pid);
-  }
-  return [...owners];
-}
-
-function darwin(port, guard) {
-  const owners = listenerPids(port);
-  const listeners = owners.length ? processes(lsof(['-a', '-p', owners.join(','), '-iTCP:' + port,
-    '-sTCP:LISTEN', '-Fpg'])).map(({ pid, group }) => ({ pid, group })) : [];
-  if (owners.some((owner) => !listeners.some(({ pid }) => pid === owner))) throw new Error('Missing owner');
-  const leader = processes(lsof(['-p', String(guard), '-FpgR'])).find(({ pid }) => pid === guard);
-  return { complete: listeners.every(({ group }) => group > 0), listeners, ...(leader?.parent && { leader }) };
-}
 
 function stat(pid) {
   try {

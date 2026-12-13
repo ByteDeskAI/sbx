@@ -113,8 +113,11 @@ function evidenceSuite({ describe, it, before, after }, name, { source, platform
 
     it('never answers true once the listener is gone, and signals nothing', async () => {
       const short = await start(directory);
-      assert.equal(await ask(short.handle, short.port), true);
-      await short.stop();
+      try {
+        assert.equal(await ask(short.handle, short.port), true);
+      } finally {
+        await short.stop();
+      }
       await closed(short.handle, short.port);
       // Reading evidence leaves the other group running.
       assert.equal(await ask(owned.handle, owned.port), true);
