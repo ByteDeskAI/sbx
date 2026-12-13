@@ -7,9 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { fact, isFact, isReport, kinds, redact, tiers } from '../src/detect/facts.js';
-import { isIgnored, matcher, parseIgnore } from '../src/detect/ignore.js';
+import { isIgnored, matcher, parseIgnore } from '../src/detect/ignore.ts';
 import { createDetectorRegistry, defaultLimits, detect, detectors, mergeFacts } from '../src/detect/index.js';
-import { secretReason, templateKeys } from '../src/detect/scan.js';
+import { secretReason, templateKeys } from '../src/detect/scan.ts';
 import { parseToml } from '../src/detect/text.js';
 import { readInventory } from '../src/inventory.ts';
 
