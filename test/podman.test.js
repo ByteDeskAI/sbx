@@ -420,7 +420,7 @@ test('settings select Podman as they select Docker, and doctor and providers tes
   assert.deepEqual([bound.runtime.instance.name, bound.runtime.instance.type, bound.runtime.located, bound.runtime.source.layer],
     ['podman-local', 'podman', true, 'global']);
   // Everything Docker can do, except mounting a tree directory: Podman does not declare `mount`.
-  assert.deepEqual(bound.runtime.capabilities, runtimeProviders.get('docker').capabilities.filter((item) => item !== 'mount'));
+  assert.deepEqual(bound.runtime.capabilities, runtimeProviders.get('docker').capabilities.filter((item) => !['mount', 'persistent-volumes'].includes(item)));
   assert.deepEqual(bound.records.runtime, record);
   const opened = bound.open('runtime');
   assert.equal(opened.type, 'podman');

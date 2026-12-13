@@ -512,7 +512,7 @@ environment entries take precedence. Use `{replace: true}` to discard the
 file’s contributions and supply any sandbox-only bindings through `addEnv`.
 The compiler does not open these files, dotenv files, or shell environments.
 
-### Planning persistent storage
+### Persistent storage on Docker
 
 In a `sandbox/v1alpha2` service, request retention for an individual named volume.
 
@@ -531,8 +531,14 @@ Check the `persistentVolume` row in `sbx trust review` for the intended checkout
 profile, runtime instance, volume and access mode. Changing runtime options or
 switching a read-only mount to writable requires a new review.
 
-**Planning only.** No runtime currently implements `persistent-volumes`.
-Provider validation and startup refuse this request. Omitting `lifecycle` or
+Docker keeps the volume across `down` and `gc` for the same run store, real
+checkout, profile, engine and source. Only one run may attach it at a time.
+Reconcile a crashed run before retrying. SBX refuses to recreate a missing
+registered volume or attach an object with different ownership marks. Keep the
+private run store and back up application data independently. Starting with a
+different store or checkout creates a separate volume.
+
+Other providers refuse persistent storage. Omitting `lifecycle` or
 setting it to `run` keeps the existing disposable behavior. A run-scoped volume
 can be deleted by teardown or garbage collection.
 

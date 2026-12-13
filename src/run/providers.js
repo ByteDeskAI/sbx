@@ -152,7 +152,7 @@ export const builtinVersion = manifest.version;
 const engineCapabilities = ['containers', 'networks', 'volumes', 'images', 'publish', 'exec', 'state', 'logs', 'find'];
 // Docker alone mounts a tree directory. Podman sends its volumes as named binds, so its request check
 // cannot tell them from a host path the same way. It does not declare `mount` until it has a check of its own.
-const dockerCapabilities = [...engineCapabilities, 'mount'];
+const dockerCapabilities = [...engineCapabilities, 'mount', 'persistent-volumes'];
 // Where the engine's API socket is. It is a location: only machine or private settings may set it.
 const socketSettings = {
   type: 'object', additionalProperties: false,

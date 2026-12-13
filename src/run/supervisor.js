@@ -7,6 +7,7 @@ import { openRunStore } from '../store/index.js';
 import { withApprovedPlan } from '../trust/index.js';
 import { callControl } from './control.js';
 import { RunError } from './errors.js';
+import { acquireVolume, releaseVolume, verifyVolume, volumeIntent, volumeKey } from './volume-registry.js';
 import { createEvents, runEmitter } from './events.js';
 import { isProcessIdentity, kinds, marks, objectName, runVersion, scopedTree, selectRun } from './store.js';
 import { launchContainers } from './containers.js';
@@ -76,7 +77,14 @@ async function move(store, record, to, emit, reason = null) {
   if (from !== to || reason) emit?.('status', { from, to, reason });
 }
 
-function journalController(store, record, engine, emit) {
+function journalController(store, record, engine, emit, plan) {
+  /** @type {Map<string, import('./volume-registry.js').VolumeRecord>} */
+  const attached = new Map();
+  async function checkAttachment(volume) {
+    const retained = attached.get(volume);
+    if (retained) verifyVolume(retained, await engine.inspect('volume', volume));
+    else await verified('volume', volume);
+  }
   let pending = Promise.resolve();
   let closed = false;
   function serialize(effect) {
@@ -149,6 +157,37 @@ function journalController(store, record, engine, emit) {
       resources: () => record.resources.filter(({ state }) => state === 'recorded')
         .map(({ kind, id, logical }) => ({ kind, id, logical })),
       pinEngine: () => serialize(pinEngine),
+      attachVolume(workload, source, target, readOnly) {
+        return serialize(async () => {
+          const allowed = plan.capabilities.containers.find(({ id }) => id === workload)?.storage;
+          if (!allowed?.some((mount) => mount.lifetime === 'persistent' && mount.source === source &&
+              mount.target === target && (mount.readOnly ?? false) === readOnly && mount.noCopy === true)) {
+            throw new RunError('TRUST_PERSISTENT_VOLUME', 'The plan does not grant this attachment.');
+          }
+          if (engine?.type !== 'docker' || !supports(engine, 'persistent-volumes')) {
+            throw new RunError('PROVIDER_CAPABILITY', 'The runtime cannot provide persistent-volumes.');
+          }
+          await pinEngine();
+          const scope = { store: store.id, tree: record.tree, profile: plan.profile.name, engine: record.engine, source };
+          const key = volumeKey(scope);
+          // A crash between taking a lease and creating a container must still be reconcilable.
+          record.volumeKeys ??= [];
+          if (!record.volumeKeys.includes(key)) {
+            record.volumeKeys.push(key);
+            await store.save(record);
+          }
+          const retained = await store.withVolume(key, (journal) => acquireVolume(journal, scope, record.id, {
+            inspect: (id) => engine.inspect('volume', id),
+            async create({ name, marks }) {
+              const [intent] = await engine.plan([{ kind: 'volume', name, marks }]);
+              return engine.create(intent);
+            },
+          }));
+          const { name } = volumeIntent(retained);
+          attached.set(name, retained);
+          return name;
+        });
+      },
       // Two steps. The engine plans the request into an intent, which reaches disk before any effect.
       // Then it creates exactly that intent, and the exact ID it returns is recorded.
       create(kind, logical, request) {
@@ -158,7 +197,17 @@ function journalController(store, record, engine, emit) {
           if (kind === 'volume' && request?.network) await verified('network', request.network.id);
           if (kind === 'container' && request) {
             await verified('network', request.network?.id);
-            for (const { volume } of request.mounts ?? []) await verified('volume', volume);
+            for (const { volume, target, readOnly, noCopy } of request.mounts ?? []) {
+              const retained = attached.get(volume);
+              if (retained) {
+                const allowed = plan.capabilities.containers.find(({ id }) => id === logical)?.storage;
+                if (!noCopy || !allowed?.some((mount) => mount.lifetime === 'persistent' &&
+                    mount.source === retained.source && mount.target === target && (mount.readOnly ?? false) === (readOnly ?? false))) {
+                  throw new RunError('TRUST_PERSISTENT_VOLUME', 'The container mount is outside the approved plan.');
+                }
+              }
+              await checkAttachment(volume);
+            }
           }
           const resource = { kind, logical, token: randomUUID(), state: 'intent' };
           resource.name = objectName(record, resource);
@@ -200,6 +249,7 @@ function journalController(store, record, engine, emit) {
       startContainer(id) {
         return serialize(async () => {
           await pinEngine();
+          for (const volume of attached.keys()) await checkAttachment(volume);
           return engine.start(id, await verified('container', id));
         });
       },
@@ -256,7 +306,7 @@ export async function superviseRun(options, authority, {
       const events = createEvents();
       if (observers) events.subscribe(observers.publish);
       const emit = runEmitter(events, record, clock);
-      const controller = journalController(store, record, engine, emit);
+      const controller = journalController(store, record, engine, emit, plan);
       let log;
       let eventLog;
       try {
@@ -404,6 +454,15 @@ async function drain(store, record, { engine, processes, emit, sender = false },
     }
     resource.state = 'removed';
     await store.save(record);
+  }
+  if (!issues.length) {
+    for (const key of record.volumeKeys ?? []) {
+      try {
+        await store.withVolume(key, (journal) => releaseVolume(journal, record.id));
+      } catch {
+        issues.push(issue('REMOVE_FAILED', { kind: 'volume-lease' }));
+      }
+    }
   }
   if (record.managed && !issues.length) {
     const work = store.workPath(record.id);
