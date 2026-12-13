@@ -1,5 +1,5 @@
 import { DiscoveryError } from '../errors.ts';
-import { resolveVoiceDirectives, sanitizeForAi } from '../spi/contracts.js';
+import { applyDlp, resolveVoiceDirectives, sanitizeForAi } from '../spi/contracts.js';
 import { resolveHarnessChain } from './index.js';
 
 export const maxEnhancePayloadBytes = 128 * 1024;
@@ -129,13 +129,13 @@ export async function enhanceCommandOutput({
   }
 
   const voice = await resolveVoiceDirectives({ root, machine, signal });
-  const fullPrompt = buildEnhancePrompt({
+  const fullPrompt = await applyDlp(buildEnhancePrompt({
     request: sanitizedRequest,
     originalResponse: sanitizedResponse,
     schemaDescriptor,
     instruction: prompt,
     voice,
-  });
+  }), { root, machine, channel: 'acp-prompt', signal });
 
   const { candidates } = await resolveHarnessChain(root, machine, { harness, harnessOrFirstAvailable });
   const attempts = [];
