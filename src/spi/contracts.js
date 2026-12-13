@@ -1,12 +1,10 @@
 import { redact as redactString } from '../detect/facts.js';
 import { DiscoveryError } from '../errors.ts';
 import { RunError } from '../run/errors.ts';
-import { listRuns } from '../run/runtime.js';
 import { runVersion, scopedTree } from '../run/store.js';
-import { defaultRunStore } from '../stores.js';
 import { readSettings } from '../wiring/settings.js';
 import {
-  invokeProviderRecord, resolveOrderedProviders, resolveSingletonProvider, resolveSpiHome, spiWireVersion,
+  invokeProviderRecord, resolveOrderedProviders, resolveSingletonProvider, resolveSpiHome,
 } from './container.js';
 
 const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -429,123 +427,7 @@ export async function publishRunNotification({ event, root, machine = {} } = {})
   return { sent: Boolean(outcome.ok), provider: resolved.provider.descriptor.id };
 }
 
-/**
- * 6c. Provides `context-provider@1` (`collect`), formatting active workspace sandbox runs.
- */
-export async function provideWorkspaceContext({ store = defaultRunStore(), repoRoot = null, workspaceRoot = null, maxTokens = 400 } = {}) {
-  const budget = Number(maxTokens);
-  if (!Number.isInteger(budget) || budget < 0) {
-    throw new TypeError('maxTokens must be a non-negative integer');
-  }
-  if (budget === 0) return { items: [] };
-  const tree = repoRoot || workspaceRoot || null;
-  let listing;
-  try {
-    listing = await listRuns({
-      store,
-      ...(tree ? { tree } : { all: true }),
-    });
-  } catch {
-    return { items: [] };
-  }
-  const active = (listing.runs ?? []).filter(({ status }) => ['starting', 'ready', 'degraded', 'unknown'].includes(status));
-  if (!active.length) return { items: [] };
-
-  const lines = ['### Active `sbx` Sandboxes'];
-  for (const run of active.slice(0, 4)) {
-    const listeners = (run.listeners ?? []).map((l) => `${l.id}=${l.origin}`).join(', ');
-    const endpoints = (run.endpoints ?? []).map((e) => `127.0.0.1:${e.port}->${e.target}/${e.protocol}`).join(', ');
-    lines.push(
-      `- Run \`${run.id}\` (${run.status})${listeners ? ` | gateway: ${listeners}` : ''}${endpoints ? ` | ports: ${endpoints}` : ''}`,
-    );
-  }
-  const cappedBudget = Math.min(budget, 4_000);
-  let markdown = lines.join('\n').slice(0, cappedBudget * 4);
-  while (markdown.length > 0 && Math.ceil(Buffer.byteLength(markdown, 'utf8') / 4) > cappedBudget) {
-    markdown = markdown.slice(0, -1);
-  }
-  const tokens = Math.ceil(Buffer.byteLength(markdown, 'utf8') / 4);
-  return {
-    items: [
-      {
-        id: 'sbx-active-runs',
-        priority: 80,
-        tokens,
-        markdown,
-      },
-    ],
-  };
-}
-
-/**
- * Handles a single `harness-spi` v0.2 NDJSON `exec` request for `context-provider@1`.
- */
-export async function handleContextProviderRequest(rawLine, { store = defaultRunStore() } = {}) {
-  let req = {};
-  try {
-    req = JSON.parse(String(rawLine || '{}'));
-  } catch {
-    return {
-      spi: spiWireVersion,
-      id: 'invalid',
-      ok: false,
-      provider: 'sbx-context',
-      error: { code: 'INVALID_PARAMS', message: 'Invalid JSON request.', retryable: false },
-    };
-  }
-  const id = typeof req.id === 'string' && req.id ? req.id : 'req';
-  if (req.op === 'spi.ping') {
-    return {
-      spi: spiWireVersion,
-      id,
-      ok: true,
-      provider: 'sbx-context',
-      result: { pong: true },
-    };
-  }
-  if (req.op !== 'collect') {
-    return {
-      spi: spiWireVersion,
-      id,
-      ok: false,
-      provider: 'sbx-context',
-      error: { code: 'UNSUPPORTED_OP', message: `Operation "${req.op}" is not supported.`, retryable: false },
-    };
-  }
-  const params = isMap(req.params) ? req.params : {};
-  if (params.repoRoot !== undefined && params.repoRoot !== null && typeof params.repoRoot !== 'string') {
-    return {
-      spi: spiWireVersion,
-      id,
-      ok: false,
-      provider: 'sbx-context',
-      error: { code: 'INVALID_PARAMS', message: 'Param "repoRoot" must be a string or null.', retryable: false },
-    };
-  }
-  if (params.maxTokens !== undefined && (!Number.isInteger(params.maxTokens) || params.maxTokens < 0)) {
-    return {
-      spi: spiWireVersion,
-      id,
-      ok: false,
-      provider: 'sbx-context',
-      error: { code: 'INVALID_PARAMS', message: 'Param "maxTokens" must be a non-negative integer.', retryable: false },
-    };
-  }
-  const repoRoot = typeof params.repoRoot === 'string' && params.repoRoot.trim()
-    ? params.repoRoot
-    : typeof params.workspaceRoot === 'string' && params.workspaceRoot.trim()
-      ? params.workspaceRoot
-      : null;
-  const maxTokens = typeof params.maxTokens === 'number' ? params.maxTokens : 400;
-  const result = await provideWorkspaceContext({ store, repoRoot, maxTokens });
-  return {
-    spi: spiWireVersion,
-    id,
-    ok: true,
-    provider: 'sbx-context',
-    result,
-  };
-}
+export { handleContextProviderRequest, provideWorkspaceContext } from './context.ts';
 
 /**
  * Status summary of all Harness SPI contracts consumed and provided by `sbx`.

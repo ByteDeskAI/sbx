@@ -1,7 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.js';
-import { openRunStore } from '../store/index.js';
 import { openControl } from './control.js';
 import { RunError } from './errors.ts';
 import { createEvents } from './events.js';
@@ -15,32 +14,10 @@ import { startControl } from './stages/lifecycle.js';
 import { launchListeners } from './stages/listeners.js';
 import { awaitReadiness, checkDependencies, health } from './stages/readiness.js';
 import { start } from './stages/start.js';
-import { runVersion, scopedTree } from './store.js';
+import { runVersion } from './store.js';
 import { superviseRun } from './supervisor.js';
 
-export function publicRun(record, now) {
-  const { id, generation, revision, status, tree, createdAt, expiresAt, summary } = record;
-  const result = { id, generation, revision, tree, createdAt, expiresAt, ...summary, status };
-  if (['ready', 'degraded'].includes(status) &&
-      (!summary?.evidence || now >= summary.evidence.validUntil || expiresAt !== null && now >= expiresAt)) {
-    result.status = 'unknown';
-    result.reason = 'EVIDENCE_STALE';
-  }
-  return result;
-}
-
-export async function listRuns({ store: path, tree: input, clock = Date.now, all = false }) {
-  const tree = await scopedTree(input);
-  const store = await openRunStore(path, { roots: all ? [] : [tree] });
-  const runs = [];
-  for (const id of await store.ids()) {
-    const record = await store.read(id);
-    if (all || record.tree === tree) runs.push(publicRun(record, clock()));
-  }
-  runs.sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id));
-  // A run whose cleanup could not finish stays stopping until down or gc completes it.
-  return { version: runVersion, runs, pending: runs.filter(({ status }) => status === 'stopping').map(({ id }) => id) };
-}
+export { publicRun, listRuns } from './query.ts';
 
 function collectPlanSecretNames(plan) {
   const names = new Set();

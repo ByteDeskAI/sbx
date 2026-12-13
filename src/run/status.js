@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openRunStore } from '../store/index.js';
 import { callControl } from './control.js';
 import { RunError } from './errors.ts';
-import { publicRun } from './runtime.js';
+import { publicRun } from './query.ts';
 import { runVersion, scopedTree, selectRun } from './store.js';
 
 const eventLimit = 256 * 1024;
