@@ -230,6 +230,11 @@ export async function openRunStore(input, { initialize = false, create = false, 
             throw error;
           }
         },
+        async forget() {
+          await rm(target);
+          const directory = await open(path, 'r');
+          try { await directory.sync(); } finally { await directory.close(); }
+        },
         async save(record) {
           if (record.store !== storeId) throw invalidRecord();
           await atomicJSON(path, target, validateVolume(key, record));

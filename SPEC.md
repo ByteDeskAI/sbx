@@ -297,6 +297,15 @@ volumes. On unsupported runtimes refuse startup with
 `PROVIDER_CAPABILITY` before allocating run resources. Never downgrade retained
 storage to a run-owned volume.
 
+Use `volume ls` for checkout-local journal inventory, optionally filtered by
+profile. `volume inspect <source>` verifies the selected profile and engine,
+volume identity, ownership marks and creation time. `volume rm <source>
+--confirm <id>` requires the inspected ID and no lease. Serialize deletion
+with acquisition, verify absence before forgetting the record and never force
+removal. All three accept `--tree`, `--profile` and `--run-store`. Inspect
+and removal also accept `--docker-socket`. Return version 1 JSON with a
+`volumes` array and the `removed` ID on successful deletion.
+
 ## Settings and provider wiring
 
 Settings choose which provider fills each port. They use `apiVersion: sbx.config/v1alpha1` and `schema/config-v1alpha1.json`. The keys are `providers`, `defaults`, `bindings`, `profiles.<name>.bindings`, `tools`, `ai`, `spi` and `supports`. `spi` configures machine/private Harness SPI integrations (`harness-discovery@1`, `harness-catalog@1`, `agent-invocation@0.1`, `dlp-sanitizer@0.1`, `secret-provider@0.1` for `${secrets.<NAME>}` in `sandbox/v1alpha2`, `policy-guard@1`, `voice-profile@0.1` and `agent-messaging@1`). `supports.<port>` lists the provider types a repo is tested on. It is advisory: `providers ls` reports it and nothing is refused. There are three files: machine settings at `~/.config/sbx/config.yaml` (`XDG_CONFIG_HOME` is honoured when absolute), shared repo settings at `.sbx/config.yaml`, and private settings for one checkout at `<config home>/sbx/trees/<SHA-256 hex of the tree root's real path>.yaml`. The private file is kept on the machine, outside every checkout, so no file in a repo can define an instance or a location. Read all three as static, bounded data. The shared file must be a regular file at that exact path inside the tree. Refuse links. Read no other path, and ignore any other settings-like file in the tree.

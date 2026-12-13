@@ -57,3 +57,22 @@ export const runCommands = [
     options: { ...store, ...engine, apply: flag, 'plugin-store': text },
   },
 ].map(run);
+
+runCommands.push({
+  type: 'volume',
+  usage: [
+    'volume ls [--run-store <directory>] [--tree <directory>] [--profile <name>]',
+    'volume inspect <source> [--run-store <directory>] [--tree <directory>] [--profile <name>] [--docker-socket <path>]',
+    'volume rm <source> --confirm <id> [--run-store <directory>] [--tree <directory>] [--profile <name>] [--docker-socket <path>]',
+  ],
+  options: { ...store, ...engine, profile: text, confirm: text },
+  actions: ['ls', 'inspect', 'rm'],
+  positionals: { min: 1, max: 2 },
+  validate: (values, [action, source]) => (action === 'ls' ? !source && values['docker-socket'] === undefined : Boolean(source)) &&
+    (action === 'rm' ? Boolean(values.confirm) : values.confirm === undefined),
+  /** @param {import('../run/volumes.js').VolumeCommand} command @returns {Promise<import('../run/volumes.js').VolumeReport>} */
+  async execute(command) {
+    return (await import('../run/volumes.js')).manageVolumes(command);
+  },
+  failure: failures.run,
+});
