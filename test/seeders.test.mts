@@ -4,23 +4,31 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
 import { runWorkloads } from '../src/run/runtime.js';
-import { openRunStore } from '../src/run/store.js';
+import type { TestContext } from 'node:test';
+import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
+import type { Report } from '../src/seed/contracts.ts';
+import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
 import * as mysql from '../src/seed/mysql.ts';
 import * as sqlite from '../src/seed/sqlite.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 
+import { planData, populateData } from './seed-contracts.ts';
+
+interface Input { database: string; seeder?: string; file?: string; schemas?: readonly string[]; user?: string; name?: string; tables?: object }
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+type ExecuteOn = (argv: string[], command: Parameters<Execute>[1], item: Active) => Promise<ExecutionOutput>;
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const hostile = 'é"hi\'`\n\\! inert $$ ; -- /* 表';
 const leaked = 'invented-private-row';
-const reply = (...rows) => ({ code: 0, stdout: rows.map((row) => JSON.stringify(row)).join('\n') + '\n', stderr: '' });
-const outcomes = (report) => report.tables.map(({ table, status, reason, rows, sqlstate }) => [table, status, reason ?? rows, sqlstate]);
+const reply = (...rows: unknown[]) => ({ code: 0, stdout: rows.map((row) => JSON.stringify(row)).join('\n') + '\n', stderr: '' });
+const outcomes = (report: Report) => report.tables.map(({ table, status, reason, rows, sqlstate }) => [table, status, reason ?? rows, sqlstate]);
 
-async function fixture(t, data, files = {}) {
+async function fixture<T extends object>(t: TestContext, data: T, files: Record<string, string> = {}) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-seeders-')));
   t.after(() => rm(base, { force: true, recursive: true }));
   const tree = join(base, 'tree');
@@ -35,7 +43,7 @@ async function fixture(t, data, files = {}) {
     await writeFile(join(tree, path), text);
   }
   const approve = async () => {
-    const review = await reviewTrust({ tree }, authority);
+    const review = reviewData(await reviewTrust({ tree }, authority));
     await enrollTrust({ tree }, authority, review.reviewId);
     return review;
   };
@@ -43,13 +51,13 @@ async function fixture(t, data, files = {}) {
 }
 
 const login = { database: 'kiln', user: 'wren', name: 'shale' };
-const seedOverlay = (seed, image = 'postgres:16-alpine') => ({
+const seedOverlay = (seed: Input, image = 'postgres:16-alpine') => ({
   services: { kiln: { run: 'container', workload: { image } } }, jobs: { populate: { stage: 'beforeReady', seed } },
 });
-const plannedSeed = async (t, seed, image, files) =>
-  (await compilePlan(await fixture(t, seedOverlay(seed, image), files))).jobs[0].seed;
+const plannedSeed = async (t: TestContext, seed: Input, image?: string, files?: Record<string, string>) =>
+  planData(await compilePlan(await fixture(t, seedOverlay(seed, image), files))).jobs[0].seed;
 
-test('MySQL SQL quotes names and values without a backslash, and refuses what it cannot quote', () => {
+void test('MySQL SQL quotes names and values without a backslash, and refuses what it cannot quote', () => {
   const { identifier, literal, buildInsert } = mysql;
   assert.equal(identifier('a`b"c\'d 表\n; --'), '`a``b"c\'d 表\n; --`');
   assert.throws(() => identifier('a\\b'), { code: 'SEED_INVALID_VALUE' });
@@ -72,15 +80,15 @@ test('MySQL SQL quotes names and values without a backslash, and refuses what it
   assert.equal(literal('2040-02-29T10:11:12.500Z', { type: 'timestamp', native: 'datetime' }), "'2040-02-29 10:11:12.500'");
   assert.equal(literal('2040-02-29T10:11:12.500', { type: 'timestamp', native: 'timestamp' }), "'2012-02-29 10:11:12.500'");
   assert.equal(literal('2037-12-31T23:59:59.000', { type: 'timestamp', native: 'timestamp' }), "'2037-12-31 23:59:59.000'");
-  const sql = buildInsert({ schema: 'sh`ale', name: hostile.replaceAll('\\', '') }, [{ 'co`l': hostile, flag: true }]);
+  const sql = buildInsert({ columns: [], schema: 'sh`ale', name: hostile.replaceAll('\\', '') }, [{ 'co`l': hostile, flag: true }]);
   assert.ok(!sql.includes('\\'));
   assert.ok(sql.startsWith('INSERT INTO `sh``ale`.`' + hostile.replaceAll('\\', '').replaceAll('`', '``') + '` (`co``l`, `flag`) VALUES ('));
   assert.ok(sql.endsWith("(_utf8mb4 X'" + Buffer.from(hostile).toString('hex') + "', 1)"));
-  assert.throws(() => buildInsert({ schema: 'shale', name: 'a\\b' }, [{ x: 1 }]), { code: 'SEED_INVALID_VALUE' });
+  assert.throws(() => buildInsert({ columns: [], schema: 'shale', name: 'a\\b' }, [{ x: 1 }]), { code: 'SEED_INVALID_VALUE' });
 });
 
-test('MySQL column types map to the generator names', () => {
-  const type = (dataType, columnType, fields) => mysql.columnType({ dataType, columnType, ...fields });
+void test('MySQL column types map to the generator names', () => {
+  const type = (dataType: string, columnType: string, fields: object = {}) => mysql.columnType({ dataType, columnType, ...fields });
   for (const [input, expected] of [
     [type('tinyint', 'tinyint(1)'), { type: 'bool' }],
     [type('tinyint', 'tinyint unsigned'), { type: 'bool' }],
@@ -110,7 +118,7 @@ test('MySQL column types map to the generator names', () => {
   ]) assert.deepEqual(input, expected);
 });
 
-test('SQLite SQL quotes names and values, and declared types map by affinity', () => {
+void test('SQLite SQL quotes names and values, and declared types map by affinity', () => {
   const { identifier, literal, buildInsert, columnType } = sqlite;
   assert.equal(identifier(hostile), '"' + hostile.replaceAll('"', '""') + '"');
   assert.equal(literal(hostile), "'" + hostile.replaceAll("'", "''") + "'");
@@ -118,17 +126,17 @@ test('SQLite SQL quotes names and values, and declared types map by affinity', (
   assert.throws(() => literal('x\0y'), { code: 'SEED_INVALID_VALUE' });
   assert.throws(() => literal(NaN), { code: 'SEED_INVALID_VALUE' });
   assert.deepEqual([null, true, false, 7, '42', '4.50', '\\x00ff', '2040-02-29T10:11:12.500Z', '.shell x'].map((value, i) =>
-    literal(value, [{}, {}, {}, {}, { type: 'int8' }, { type: 'numeric' }, { type: 'bytea' }, { type: 'timestamp' }, { type: 'int4' }][i])),
+    literal(value, [undefined, undefined, undefined, undefined, { type: 'int8' }, { type: 'numeric' }, { type: 'bytea' }, { type: 'timestamp' }, { type: 'int4' }][i])),
   ['NULL', '1', '0', '7', '42', '4.50', "X'00ff'", "'2040-02-29 10:11:12.500'", "'.shell x'"]);
   assert.equal(literal('42', { type: 'text' }), "'42'");
-  const table = { name: hostile, columns: [{ name: 'c"1', type: 'text' }, { name: 'n', type: 'int4' }] };
+  const table = { schema: 'main', name: hostile, columns: [{ name: 'c"1', type: 'text' }, { name: 'n', type: 'int4' }] };
   assert.equal(buildInsert(table, [{ 'c"1': hostile, n: 5 }, { 'c"1': null, n: 6 }]),
     `INSERT INTO "main".${identifier(hostile)} ("c""1", "n") SELECT * FROM (VALUES (${literal(hostile)}, 5), (NULL, 6))` +
     ` WHERE NOT EXISTS (SELECT 1 FROM "main".${identifier(hostile)})`);
   // A row of defaults names the rowid, under an alias no column uses.
-  assert.match(buildInsert({ name: 't', columns: [{ name: 'RowID' }] }, [{}, {}]),
+  assert.match(buildInsert({ schema: 'main', name: 't', columns: [{ name: 'RowID', type: 'int4' }] }, [{}, {}]),
     /^INSERT INTO "main"\."t" \(_rowid_\) SELECT NULL FROM \(VALUES \(0\), \(0\)\) WHERE NOT EXISTS/);
-  assert.throws(() => buildInsert({ name: 't', withoutRowid: true, columns: [] }, [{}]), { code: 'SEED_TYPE_UNSUPPORTED' });
+  assert.throws(() => buildInsert({ schema: 'main', name: 't', withoutRowid: true, columns: [] }, [{}]), { code: 'SEED_TYPE_UNSUPPORTED' });
   for (const [declared, expected] of [
     ['INTEGER', { type: 'int4' }], ['int', { type: 'int4' }], ['BIGINT', { type: 'int8' }], ['UNSIGNED BIG INT', { type: 'int4' }],
     ['SMALLINT', { type: 'int2' }], ['TINYINT', { type: 'int2' }], ['INT8', { type: 'int8' }],
@@ -158,7 +166,7 @@ const expectedTables = [
 // A MySQL server that answers by the text of each statement. `apple` refers to `zebra`, and
 // `trinkets` to the filled table.
 function fakeMysql() {
-  const calls = [];
+  const calls: string[] = [];
   const stamp = '2026-01-02 03:04:05';
   const catalog = [
     ...names.map((name) => ['table', 'shale', name, stamp]),
@@ -170,13 +178,15 @@ function fakeMysql() {
     ['key', 'shale', 'apple', 'apple_zebra', 'zebra', 'shale', 'zebra', 'token'],
     ['key', 'shale', 'trinkets', 'trinkets_filled', 'token', 'annex', 'depot', 'code'],
   ];
-  const execute = async (argv) => {
+  const execute: Execute = async (argv) => {
     assert.deepEqual(argv.slice(0, 2), ['/bin/sh', '-c']);
     assert.deepEqual(argv.slice(3, 6), ['sbx-seed', 'wren', 'shale']);
     assert.equal(argv.length, 7);
+    const script = argv[2];
+    assert.ok(script && argv[6]);
     for (const option of ['--no-defaults', '--protocol=SOCKET', '--socket=/var/run/mysqld/mysqld.sock', '--binary-mode',
-      '--user="$1"', '--database="$2"', '--execute="$3"', 'MYSQL_PWD', 'command unset']) assert.ok(argv[2].includes(option), option);
-    assert.ok(!argv.some((part) => /password=|-p\b|outside\.invalid/.test(part.replace(argv[2], ''))));
+      '--user="$1"', '--database="$2"', '--execute="$3"', 'MYSQL_PWD', 'command unset']) assert.ok(script.includes(option), option);
+    assert.ok(!argv.some((part) => /password=|-p\b|outside\.invalid/.test(part.replace(script, ''))));
     const sql = argv[6];
     assert.ok(!sql.includes('\\'), 'The statement holds a backslash.');
     assert.match(sql, /^SET SESSION lock_wait_timeout = 5, innodb_lock_wait_timeout = 5, /);
@@ -194,33 +204,36 @@ function fakeMysql() {
   return { calls, execute };
 }
 
-test('MySQL seeds in foreign-key order and reports each table without row values', async () => {
+void test('MySQL seeds in foreign-key order and reports each table without row values', async () => {
   const { calls, execute } = fakeMysql();
-  const report = { seed: 9, tables: [] };
+  const report: Report = { seed: 9, tables: [] };
   await mysql.seedDatabase({ user: 'wren', name: 'shale', schemas: ['shale'], rows: 2,
     tables: { 'shale.accounts': { app: true } } }, report, execute, new AbortController().signal);
   assert.deepEqual(outcomes(report), [...expectedTables, ['swapped', 'skipped', 'SEED_UNSAFE_TABLE', undefined],
     ['trinkets', 'seeded', 2, undefined], ['zebra', 'seeded', 2, undefined]]);
   assert.ok(!JSON.stringify(report).includes(leaked));
+  assert.ok(calls[0]);
   assert.match(calls[0], /TABLE_SCHEMA IN \('shale'\) AND TABLE_SCHEMA NOT IN \('information_schema', 'mysql', 'performance_schema', 'sys'\)/);
-  const inserts = calls.filter((sql) => sql.includes('LOCK TABLES')).map((sql) => /LOCK TABLES `shale`\.`(\w+)`/.exec(sql)[1]);
+  const inserts = calls.filter((sql) => sql.includes('LOCK TABLES')).map((sql) => /LOCK TABLES `shale`\.`(\w+)`/.exec(sql)?.[1]);
   assert.ok(inserts.indexOf('zebra') < inserts.indexOf('apple'), inserts.join(' '));
   assert.ok(!inserts.includes('filled') && !inserts.includes('accounts'));
   const apple = calls.find((sql) => sql.includes('LOCK TABLES `shale`.`apple`'));
   // The write is guarded by the table's identity and its emptiness, inside the lock.
+  assert.ok(apple);
   assert.match(apple, /SET autocommit = 0;\nLOCK TABLES `shale`\.`apple` WRITE;\nSET @sbx_status = CASE WHEN NOT \(\(SELECT COUNT\(\*\)/);
   assert.ok(apple.includes("<=> '2026-01-02 03:04:05') = 1) THEN 'unsafe'"));
   assert.match(apple, /WHEN EXISTS \(SELECT 1 FROM `shale`\.`apple`\) THEN 'existing' ELSE 'seeded' END/);
   // The key read from zebra is reused, and a binary column takes it as bytes.
+  assert.ok(apple);
   assert.match(apple, /INSERT INTO `shale`\.`apple` \(`token`, `zebra`\) VALUES \(\d+, (?:''4815''|X''00ff5c27'')\)/);
   // A table in another database is read for its keys and never listed or written.
   assert.ok(calls.some((sql) => sql.includes('FROM `annex`.`depot`') && sql.includes('1 = 1')));
   assert.ok(!report.tables.some(({ schema }) => schema === 'annex'));
 });
 
-test('the MySQL client maps timeouts, logins and a missing client to stable codes', async () => {
+void test('the MySQL client maps timeouts, logins and a missing client to stable codes', async () => {
   const signal = new AbortController().signal;
-  const run = (execute, at = signal, timeoutMs) => mysql.seedDatabase({ user: 'wren', name: 'shale', schemas: ['shale'], rows: 1, tables: {} },
+  const run = (execute: Execute, at = signal, timeoutMs?: number) => mysql.seedDatabase({ user: 'wren', name: 'shale', schemas: ['shale'], rows: 1, tables: {} },
     { seed: 1, tables: [] }, execute, at, timeoutMs);
   for (const [code, stderr, expected] of [
     [1, 'ERROR 3024 (HY000) at line 4: Query execution was interrupted, maximum statement execution time exceeded', 'JOB_TIMEOUT'],
@@ -230,12 +243,12 @@ test('the MySQL client maps timeouts, logins and a missing client to stable code
     [1, "ERROR 1049 (42000): Unknown database 'shale'", 'SEED_CONNECTION'],
     [1, "ERROR 1146 (42S02) at line 4: Table 'shale.t' doesn't exist", 'SEED_QUERY'],
     [127, 'sbx-seed: exec: line 13: mariadb: not found', 'SEED_CLIENT_UNAVAILABLE'],
-  ]) await assert.rejects(run(async () => ({ code, stderr, stdout: '' })), { code: expected }, stderr);
+  ] as const) await assert.rejects(run(async () => ({ code, stderr, stdout: '' })), { code: expected }, stderr);
   await assert.rejects(run(async () => { throw Object.assign(new Error('no shell'), { code: 'ENGINE_EXEC_START' }); }),
     { code: 'SEED_CLIENT_UNAVAILABLE' });
   await assert.rejects(run(async () => ({ code: 0, stdout: 'not json', stderr: '' })), { code: 'SEED_RESPONSE' });
-  assert.throws(() => mysql.mysqlSeeder.connect({ user: 'wren', name: 'shale --host=outside.invalid' }, null, signal), { code: 'SEED_CONNECTION' });
-  const waiting = (_argv, command) => new Promise((_resolve, reject) =>
+  assert.throws(() => mysql.mysqlSeeder.connect({ user: 'wren', name: 'shale --host=outside.invalid', schemas: ['shale'], tables: {}, rows: 1 }, () => assert.fail('unexpected command'), signal), { code: 'SEED_CONNECTION' });
+  const waiting: Execute = (_argv, command) => new Promise((_resolve, reject) =>
     command.signal.addEventListener('abort', () => reject(command.signal.reason), { once: true }));
   await assert.rejects(run(waiting, signal, 20), { code: 'JOB_TIMEOUT' });
   const stop = new AbortController();
@@ -246,7 +259,7 @@ test('the MySQL client maps timeouts, logins and a missing client to stable code
 });
 
 function fakeSqlite() {
-  const calls = [];
+  const calls: string[] = [];
   const tables = [...names, 'notes'];
   const catalog = [
     ...tables.map((name) => ['table', name, name === 'notes' ? 'virtual' : 'table', 0]),
@@ -260,11 +273,12 @@ function fakeSqlite() {
     ['key', 'apple', 0, 'ZEBRA', 'zebra', null],
     ['key', 'trinkets', 0, 'filled', 'token', 'token'],
   ];
-  const execute = async (argv) => {
+  const execute: Execute = async (argv) => {
     assert.deepEqual(argv.slice(0, 4), ['/usr/bin/env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin', 'LC_ALL=C']);
     assert.deepEqual(argv.slice(4, -2), ['sqlite3', '-init', '/dev/null', '-batch', '-bail', '-noheader', '-list', '-cmd', '.timeout 5000']);
     assert.equal(argv.at(-2), 'file:/data/app%3f %23%25.db?mode=rw');
     const sql = argv.at(-1);
+    assert.ok(sql);
     // An argument that starts with a dot would run as a shell command.
     assert.ok(sql.startsWith('PRAGMA foreign_keys = ON;\n'));
     calls.push(sql);
@@ -283,9 +297,9 @@ function fakeSqlite() {
   return { calls, execute };
 }
 
-test('SQLite seeds in foreign-key order and reports each table without row values', async () => {
+void test('SQLite seeds in foreign-key order and reports each table without row values', async () => {
   const { calls, execute } = fakeSqlite();
-  const report = { seed: 9, tables: [] };
+  const report: Report = { seed: 9, tables: [] };
   await sqlite.seedDatabase({ file: '/data/app? #%.db', schemas: ['main'], rows: 2, tables: { 'main.accounts': { app: true } } },
     report, execute, new AbortController().signal);
   assert.deepEqual(outcomes(report), [...expectedTables.slice(0, 4), ['notes', 'skipped', 'SEED_FOREIGN_TABLE', undefined],
@@ -297,30 +311,31 @@ test('SQLite seeds in foreign-key order and reports each table without row value
   assert.ok(!inserts.some((name) => ['filled', 'accounts', 'notes'].includes(name)));
   const apple = calls.find((sql) => sql.includes('INSERT INTO "main"."apple"'));
   // The generated column is left out, and the key read from zebra's primary key is reused as a number.
+  assert.ok(apple);
   assert.match(apple, /INSERT INTO "main"\."apple" \("token", "zebra"\) SELECT \* FROM \(VALUES \(\d+, 4815\), \(\d+, 4815\)\)/);
   assert.ok(apple.endsWith(` WHERE NOT EXISTS (SELECT 1 FROM "main"."apple");\nSELECT json_array('rows', changes());\nCOMMIT`));
   // An INTEGER PRIMARY KEY is the rowid, so SQLite assigns it. Zebra's INT key is written.
   const model = sqlite.catalogModel([['table', 't', 'table', 0], ['column', 't', 'id', 'integer', 0, 0, 1, 0],
     ['table', 'w', 'table', 1], ['column', 'w', 'id', 'INTEGER', 1, 0, 1, 0]]);
-  assert.deepEqual(model.map(({ columns }) => columns[0].identity), [true, false]);
-  assert.match(calls.find((sql) => sql.includes('INSERT INTO "main"."zebra"')), /\("token"\) SELECT/);
+  assert.deepEqual(model.map(({ columns }) => columns[0]?.identity), [true, false]);
+  assert.match(calls.find((sql) => sql.includes('INSERT INTO "main"."zebra"')) ?? '', /\("token"\) SELECT/);
 });
 
-test('the SQLite client maps a missing file, a missing client, the deadline and cancellation', async () => {
+void test('the SQLite client maps a missing file, a missing client, the deadline and cancellation', async () => {
   const signal = new AbortController().signal;
-  const run = (execute, at = signal, timeoutMs, file = '/data/app.db') => sqlite.seedDatabase(
+  const run = (execute: Execute, at = signal, timeoutMs?: number, file = '/data/app.db') => sqlite.seedDatabase(
     { file, schemas: ['main'], rows: 1, tables: {} }, { seed: 1, tables: [] }, execute, at, timeoutMs);
   for (const [code, stderr, expected] of [
     [1, 'Error: unable to open database "file:/data/app.db?mode=rw": unable to open database file', 'SEED_CONNECTION'],
     [127, 'env: can\'t execute \'sqlite3\': No such file or directory', 'SEED_CLIENT_UNAVAILABLE'],
     [1, 'env: sqlite3: No such file or directory', 'SEED_CLIENT_UNAVAILABLE'],
     [1, 'Parse error near line 2: no such table: pragma_table_list', 'SEED_QUERY'],
-  ]) await assert.rejects(run(async () => ({ code, stderr, stdout: '' })), { code: expected }, stderr);
+  ] as const) await assert.rejects(run(async () => ({ code, stderr, stdout: '' })), { code: expected }, stderr);
   for (const file of ['app.db', '', '/data/a\0b', '/' + 'a'.repeat(600)]) {
     await assert.rejects(async () => run(() => assert.fail('ran'), signal, undefined, file), { code: 'SEED_CONNECTION' });
   }
   await assert.rejects(run(async () => reply()), { code: 'SEED_NO_TABLES' });
-  const waiting = (_argv, command) => new Promise((_resolve, reject) =>
+  const waiting: Execute = (_argv, command) => new Promise((_resolve, reject) =>
     command.signal.addEventListener('abort', () => reject(command.signal.reason), { once: true }));
   await assert.rejects(run(waiting, signal, 20), { code: 'JOB_TIMEOUT' });
   const stop = new AbortController();
@@ -329,9 +344,9 @@ test('the SQLite client maps a missing file, a missing client, the deadline and 
   await assert.rejects(run(waiting, stop.signal), stopped);
 });
 
-test('the plan chooses the seeder: the overlay, then the image recipe, then postgres', async (t) => {
+void test('the plan chooses the seeder: the overlay, then the image recipe, then postgres', async (t) => {
   const percona = '.sbx/recipes/percona.yaml';
-  const recipe = (image, seeder) => `apiVersion: recipe/v1alpha1\nimage: ${image}\ngenerated: []\nseeder: ${seeder}\n`;
+  const recipe = (image: string, seeder: string) => `apiVersion: recipe/v1alpha1\nimage: ${image}\ngenerated: []\nseeder: ${seeder}\n`;
   // An earlier plan gains only the seeder.
   assert.deepEqual(await plannedSeed(t, login),
     { schemas: ['public'], seed: 1, rows: 10, tables: {}, database: 'kiln', user: 'wren', name: 'shale', seeder: 'postgres' });
@@ -347,13 +362,14 @@ test('the plan chooses the seeder: the overlay, then the image recipe, then post
     [login, 'postgres:16', { [percona]: recipe('postgres', 'mysql') }, 'mysql', ['shale']],
     [{ database: 'kiln', seeder: 'sqlite', file: '/data/app.db' }, 'busybox:1.37', {}, 'sqlite', ['main']],
     [{ database: 'kiln', file: '/data/app.db' }, 'litebox:1', { [percona]: recipe('litebox', 'sqlite') }, 'sqlite', ['main']],
-  ]) {
+  ] as const) {
     const planned = await plannedSeed(t, seed, image, files);
     assert.equal(planned.seeder, seeder, image);
     assert.deepEqual(planned.schemas, schemas, image);
   }
-  const located = (file, line) => (error) => error.code === 'PROVIDER_UNKNOWN' && /No seeder provider is named "oracle"/.test(error.message) &&
-    error.location?.file === file && error.location.line >= line;
+  const located = (file: string, line: number) => (error: unknown) => error instanceof Error && 'code' in error && error.code === 'PROVIDER_UNKNOWN' && /No seeder provider is named "oracle"/.test(error.message) &&
+    'location' in error && !!error.location && typeof error.location === 'object' && 'file' in error.location &&
+    error.location.file === file && 'line' in error.location && typeof error.location.line === 'number' && error.location.line >= line;
   await assert.rejects(plannedSeed(t, { ...login, seeder: 'oracle' }), located('sandbox.yaml', 1));
   await assert.rejects(plannedSeed(t, login, 'percona:8', { [percona]: recipe('percona', 'oracle') }), located('sandbox.yaml', 1));
   for (const [seed, code, image] of [
@@ -367,24 +383,25 @@ test('the plan chooses the seeder: the overlay, then the image recipe, then post
     [{ ...login, seeder: 'sqlite', file: '/data/app.db' }, 'INVALID_OVERLAY'],
     [{ database: 'kiln', seeder: 'sqlite', file: '/data/app.db', schemas: ['temp'] }, 'INVALID_OVERLAY'],
     [{ database: 'kiln', user: 'wren' }, 'INVALID_OVERLAY'],
-  ]) await assert.rejects(plannedSeed(t, seed, image), { code }, JSON.stringify(seed));
+  ] as const) await assert.rejects(plannedSeed(t, seed, image), { code }, JSON.stringify(seed));
 });
 
-test('plans with each seeder match the published plan schema', async (t) => {
+void test('plans with each seeder match the published plan schema', async (t) => {
   const ajv = new Ajv({ allErrors: true, strict: true, strictRequired: false, strictTypes: false });
   ajv.addSchema(planSchema);
   const compiled = ajv.compile({ $ref: `${planSchema.$id}#/definitions/compiled` });
   const report = ajv.compile({ $ref: `${planSchema.$id}#/definitions/report` });
-  const json = (value) => JSON.parse(JSON.stringify(value));
+  const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
   for (const [seed, image] of [
     [login], [login, 'mysql:8.4'], [{ database: 'kiln', seeder: 'sqlite', file: '/data/app.db', tables: { 'main.notes': { skip: 'app' } } }],
-  ]) {
-    const plan = await compilePlan(await fixture(t, seedOverlay(seed, image)));
+  ] as const) {
+    const plan: unknown = await compilePlan(await fixture(t, seedOverlay(seed, image)));
     assert.ok(compiled(json(plan)), ajv.errorsText(compiled.errors));
     assert.ok(report(json(planReport(plan, true))), ajv.errorsText(report.errors));
-    assert.equal(planReport(plan).jobs[0].seed.seeder, plan.jobs[0].seed.seeder);
-    const { seeder, ...rest } = json(plan).jobs[0].seed;
-    const without = json(plan);
+    assert.equal(planData(planReport(plan, false)).jobs[0].seed.seeder, planData(plan).jobs[0].seed.seeder);
+    const { seeder, ...rest } = planData(json(plan)).jobs[0].seed;
+    assert.ok(seeder);
+    const without = planData(json(plan));
     without.jobs[0].seed = rest;
     assert.equal(compiled(without), false, 'A seed job without a seeder passed.');
     without.jobs[0].seed = { ...rest, seeder, file: '/data/app.db', user: 'wren', name: 'shale' };
@@ -392,10 +409,9 @@ test('plans with each seeder match the published plan schema', async (t) => {
   }
 });
 
-test('the seeder is part of the reviewed seed capability', async (t) => {
+void test('the seeder is part of the reviewed seed capability', async (t) => {
   const f = await fixture(t, seedOverlay({ ...login, schemas: ['shale'] }, 'mysql:8.4'));
   const review = await f.approve();
-  const scope = (result) => result.capabilities.find(({ kind }) => kind === 'seed').scope;
   assert.equal(scope(review).seeder, 'mysql');
   await checkTrust(f, f.authority);
   // The same settings under another seeder are another capability.
@@ -410,32 +426,36 @@ test('the seeder is part of the reviewed seed capability', async (t) => {
   await assert.rejects(checkTrust(g, g.authority), { code: 'TRUST_SEED' });
 });
 
-function fakeEngine(execute) {
-  const objects = new Map();
+function fakeEngine(execute: ExecuteOn) {
+  const objects = new Map<string, Active>();
   return {
     objects,
     identify: async () => 'fake:owned',
     image: async () => ({ id: 'image', volumes: [] }),
-    plan: async (requests) => requests.map((request) => ({ ...request, sealed: ['argv', 'env', 'health'] })),
-    create: async ({ marks: labels, ...request }) => {
+    plan: async (requests: SeedRequest[]) => requests.map((request) => ({ ...request, sealed: ['argv', 'env', 'health'] })),
+    create: async ({ marks: labels, ...request }: SeedRequest) => {
       const id = 'id-' + (objects.size + 1);
       objects.set(id, { id, labels, running: true, request });
       return { id };
     },
-    inspect: async (kind, id) => objects.get(id) ?? null,
+    inspect: async (_kind: string, id: string) => objects.get(id) ?? null,
     start: async () => [],
-    remove: async (kind, id) => { objects.delete(id); },
-    exec: async (id, expected, argv, command) => execute(argv, command, objects.get(id)),
+    remove: async (_kind: string, id: string) => { objects.delete(id); },
+    exec: async (id: string, _expected: object, argv: string[], command: Parameters<Execute>[1]) => {
+      const item = objects.get(id);
+      assert.ok(item);
+      return execute(argv, command, item);
+    },
   };
 }
 
-async function runFixture(f, extra = {}) {
-  const ready = Promise.withResolvers();
+async function runFixture(f: Awaited<ReturnType<typeof fixture>>, extra: object = {}) {
+  const ready = Promise.withResolvers<unknown>();
   const stop = new AbortController();
-  const running = runWorkloads(f, f.authority, { ...f, ...extra, signal: stop.signal, onReady: ready.resolve });
+  const running: Promise<unknown> = runWorkloads(f, f.authority, { ...f, ...extra, signal: stop.signal, onReady: ready.resolve });
   try {
-    const result = await Promise.race([ready.promise, running.then(() => assert.fail('Run stopped before readiness.'))]);
-    return { result, stop: async () => { stop.abort(); return running; } };
+    const result = readyData(await Promise.race([ready.promise, running.then(() => assert.fail('Run stopped before readiness.'))]));
+    return { result, stop: async () => { stop.abort(); return stopped(await running); } };
   } catch (error) {
     stop.abort();
     await running.catch(() => {});
@@ -443,7 +463,7 @@ async function runFixture(f, extra = {}) {
   }
 }
 
-test('a run uses the seeder the plan chose, from a repo recipe or the overlay', async (t) => {
+void test('a run uses the seeder the plan chose, from a repo recipe or the overlay', async (t) => {
   const recipe = 'apiVersion: recipe/v1alpha1\nimage: percona\ngenerated:\n  - {key: MYSQL_ROOT_PASSWORD, bytes: 24, encoding: hex}\nseeder: mysql\n';
   const f = await fixture(t, {
     source: { kind: 'compose', path: 'compose.yaml' },
@@ -457,23 +477,26 @@ test('a run uses the seeder the plan chose, from a repo recipe or the overlay', 
   });
   await f.approve();
   const servers = { mysql: fakeMysql(), sqlite: fakeSqlite() };
-  let password;
+  let password: string | undefined;
   const engine = fakeEngine((argv, command, container) => {
-    const generated = container.request.env.MYSQL_ROOT_PASSWORD;
+    const generated = container.request.env?.['MYSQL_ROOT_PASSWORD'];
     if (generated) password = generated;
     // The generated password stays in the container's environment. No command line holds it.
-    assert.ok(!password || !argv.some((part) => part.includes(password)));
+    const value = password;
+    assert.ok(!value || !argv.some((part) => part.includes(value)));
     return servers[argv[0] === '/bin/sh' ? 'mysql' : 'sqlite'].execute(argv, command);
   });
   const run = await runFixture(f, { engine });
   try {
+    assert.ok(password);
     assert.match(password, /^[0-9a-f]{48}$/);
     assert.ok(servers.mysql.calls.length > 5 && servers.sqlite.calls.length > 5);
-    const { populate, fill } = run.result.seeds;
+    const { populate, fill } = run.result.seeds ?? {};
+    assert.ok(populate && fill);
     assert.deepEqual(outcomes(populate).slice(0, 6), expectedTables);
     assert.deepEqual(outcomes(fill).slice(1, 4), expectedTables.slice(1, 4));
     assert.ok(!JSON.stringify(run.result).includes(leaked) && !JSON.stringify(run.result).includes(password));
-    const record = await (await openRunStore(f.store)).read(run.result.id);
+    const record = await readRecord(f.store, run.result.id);
     assert.ok(!JSON.stringify(record).includes(password));
   } finally {
     await run.stop();
@@ -483,10 +506,10 @@ test('a run uses the seeder the plan chose, from a repo recipe or the overlay', 
 
 // The opt-in tests below use a real engine. Their migration job runs a command in the run's own
 // database container, found through the exact container ID in the run journal.
-const docker = { skip: process.env.SBX_TEST_DOCKER !== '1', timeout: 240_000 };
-const socket = process.env.SBX_TEST_DOCKER_SOCKET ?? '/var/run/docker.sock';
+const docker = { skip: process.env['SBX_TEST_DOCKER'] !== '1', timeout: 240_000 };
+const socket = process.env['SBX_TEST_DOCKER_SOCKET'] ?? '/var/run/docker.sock';
 const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
-const migrationJob = (store, workload, argv) => `
+const migrationJob = (store: string, workload: string, argv: string[]) => `
   import { dockerBackend } from ${JSON.stringify(modules[0])};
   import { marks, openRunStore } from ${JSON.stringify(modules[1])};
   const run = await (await openRunStore(${JSON.stringify(store)})).read(process.env.SBX_RUN_ID);
@@ -504,7 +527,7 @@ const migrationJob = (store, workload, argv) => `
 `;
 
 // Runs the fixture twice on the real engine. Each run returns the seed report and the table contents.
-async function seededTwice(t, f, workload, dump) {
+async function seededTwice(_t: TestContext, f: Fixture, workload: string, dump: string[]) {
   const { dockerBackend } = await import('../src/run/docker.ts');
   const { marks } = await import('../src/run/store.js');
   const runs = [];
@@ -513,11 +536,14 @@ async function seededTwice(t, f, workload, dump) {
     let session;
     try {
       session = await runFixture(f, { engine });
-      const record = await (await openRunStore(f.store)).read(session.result.id);
+      const record = await readRecord(f.store, session.result.id);
       const container = record.resources.find(({ kind, logical }) => kind === 'container' && logical === workload);
+      assert.ok(container);
       const output = await engine.exec(container.id, { id: container.id, labels: marks(record, container) }, dump, { timeoutMs: 20_000 });
       assert.equal(output.code, 0, output.stderr);
-      runs.push({ tables: session.result.seeds.populate.tables, contents: output.stdout });
+      const entry = session.result.seeds?.['populate'];
+      assert.ok(entry);
+      runs.push({ tables: entry.tables, contents: output.stdout });
     } finally {
       try {
         if (session) {
@@ -529,15 +555,16 @@ async function seededTwice(t, f, workload, dump) {
     }
   }
   assert.deepEqual(runs[0], runs[1]);
+  assert.ok(runs[0]);
   return runs[0];
 }
 
 const rootClient = 'unset MYSQL_HOST; exec "$(command -v mysql || command -v mariadb)" --no-defaults -uroot -p"$MYSQL_ROOT_PASSWORD" -N shale -e "$1"';
 
 for (const [label, image] of [
-  ['MySQL', process.env.SBX_TEST_MYSQL_IMAGE ?? 'mysql:8.4'], ['MariaDB', process.env.SBX_TEST_MARIADB_IMAGE ?? 'mariadb:11.8'],
-]) {
-  test(`${label} accepts migrated rows through its socket and repeats them across two runs`, docker, async (t) => {
+  ['MySQL', process.env['SBX_TEST_MYSQL_IMAGE'] ?? 'mysql:8.4'], ['MariaDB', process.env['SBX_TEST_MARIADB_IMAGE'] ?? 'mariadb:11.8'],
+] as const) {
+  void test(`${label} accepts migrated rows through its socket and repeats them across two runs`, docker, async (t) => {
     const migration = `
       CREATE TABLE guild (a tinyint(1) NOT NULL, b enum('sage','och''re','slate') NOT NULL, label varchar(12) NOT NULL,
         PRIMARY KEY (a,b), UNIQUE KEY guild_label (label));
@@ -580,7 +607,7 @@ for (const [label, image] of [
       },
     });
     await writeFile(join(f.tree, 'app.mjs'), migrationJob(f.store, 'kiln', ['sh', '-c', rootClient + ' --default-character-set=utf8mb4', 'sh', migration]));
-    assert.equal((await compilePlan(f)).jobs.find(({ id }) => id === 'populate').seed.seeder, 'mysql');
+    assert.equal(populateData(await compilePlan(f)).jobs.find(({ id }) => id === 'populate')?.seed?.seeder, 'mysql');
     await f.approve();
     const { tables, contents } = await seededTwice(t, f, 'kiln', ['sh', '-c', rootClient, 'sh', dump]);
     assert.deepEqual(tables.map(({ table, status, reason, rows }) => [table, status, reason ?? rows]), [
@@ -588,16 +615,17 @@ for (const [label, image] of [
       ['errand', 'seeded', 4], ['folio', 'seeded', 4], ['guild', 'seeded', 4], ['it\'s "odd" 表', 'skipped', 'SEED_NOT_EMPTY'],
       ['ledger', 'skipped', 'SEED_NOT_EMPTY'], ['preface', 'skipped', 'SEED_NOT_EMPTY'], ['shapes', 'skipped', 'SEED_TYPE_UNSUPPORTED'],
     ]);
-    assert.match(tables.find(({ table }) => table === 'blocked').sqlstate, /^(?:HY000|23000)$/);
+    assert.match(tables.find(({ table }) => table === 'blocked')?.sqlstate ?? '', /^(?:HY000|23000)$/);
     const lines = contents.trim().split('\n').map((line) => line.split('\t'));
-    assert.deepEqual(Object.fromEntries(Map.groupBy(lines, ([name]) => name).entries().map(([name, rows]) => [name, rows.length])),
+    assert.deepEqual(Object.fromEntries([...Map.groupBy(lines, ([name]) => String(name))].map(([name, rows]) => [name, rows.length])),
       { guild: 4, folio: 4, appendix: 4, errand: 4, counts: 1 });
     assert.deepEqual(lines.at(-1), ['counts', '4', '0', '4']);
     assert.ok(lines.filter(([name]) => name === 'appendix').every(([, , bookmark]) => bookmark === '415'));
     // The four keys, one with a quote and a backslash, came back unchanged.
-    assert.deepEqual(lines.filter(([name]) => name === 'errand').map(([, key]) => Buffer.from(key, 'hex').toString()).sort(),
+    assert.deepEqual(lines.filter(([name]) => name === 'errand').map(([, key]) => Buffer.from(key ?? '', 'hex').toString()).sort(),
       ['$seed$', 'flint', 'opal', "é'\\path"]);
     for (const [, , , , cost, born, seen, moment, , , , raw, bits, , code, total] of lines.filter(([name]) => name === 'folio')) {
+      assert.ok(born && seen && moment && raw && bits && code);
       assert.equal(Number(total), Number(cost) + 1);
       assert.match(born + seen + moment, /^\d{4}-\d\d-\d\d(?:\d{4}-\d\d-\d\d \d\d:\d\d:\d\d){2}$/);
       assert.ok(seen < '2038' && raw.length === 16 && bits.length <= 10 && code.length === 4);
@@ -605,8 +633,8 @@ for (const [label, image] of [
   });
 }
 
-test('SQLite accepts migrated rows in its file and repeats them across two runs', docker, async (t) => {
-  const image = process.env.SBX_TEST_SQLITE_IMAGE ?? 'keinos/sqlite3:latest';
+void test('SQLite accepts migrated rows in its file and repeats them across two runs', docker, async (t) => {
+  const image = process.env['SBX_TEST_SQLITE_IMAGE'] ?? 'keinos/sqlite3:latest';
   const file = '/tmp/app? #%.db';
   const migration = `
     CREATE TABLE guild (a BOOLEAN NOT NULL, label VARCHAR(12) NOT NULL, PRIMARY KEY (a, label), UNIQUE (label));
@@ -659,14 +687,22 @@ test('SQLite accepts migrated rows in its file and repeats them across two runs'
     ['main', 'onlydefaults', 'seeded', 4, undefined], ['main', 'preface', 'skipped', 'SEED_NOT_EMPTY', undefined],
     ['main', 'strict_one', 'seeded', 4, undefined], ['main', 'é"chalk', 'skipped', 'SEED_NOT_EMPTY', undefined],
   ]);
-  const lines = contents.trim().split('\n').map((line) => JSON.parse(line));
-  assert.deepEqual(Object.fromEntries(Map.groupBy(lines, ([name]) => name).entries().map(([name, rows]) => [name, rows.length])),
+  const lines = contents.trim().split('\n').map((line) => {
+    const row: unknown = JSON.parse(line);
+    assert.ok(Array.isArray(row));
+    const values: unknown[] = row;
+    assert.ok(typeof values[0] === 'string');
+    return values;
+  });
+  assert.deepEqual(Object.fromEntries([...Map.groupBy(lines, ([name]) => String(name))].map(([name, rows]) => [name, rows.length])),
     { guild: 4, folio: 4, appendix: 4, errand: 4, strict: 4, counts: 1 });
   assert.deepEqual(lines.at(-1), ['counts', 4, 0, 4]);
   assert.ok(lines.filter(([name]) => name === 'appendix').every(([, , bookmark]) => bookmark === 415));
   assert.deepEqual(lines.filter(([name]) => name === 'errand').map(([, key]) => key).sort(), ['$seed$', 'flint', 'opal', "é'\\path"]);
   assert.ok(lines.filter(([name]) => name === 'strict').every((row) => row.join() === 'strict,integer,real,text,blob'));
   for (const [, a, , , cost, born, moment, big, , valid, raw, , untyped, total] of lines.filter(([name]) => name === 'folio')) {
+    assert.ok(typeof a === 'number' && typeof raw === 'string' && typeof cost === 'number' &&
+      typeof born === 'string' && typeof moment === 'string');
     assert.ok([0, 1].includes(a) && Number.isInteger(big) && valid === 1 && raw.length === 24 && untyped === 'text');
     assert.equal(total, cost + 1);
     assert.match(born + ' ' + moment, /^\d{4}-\d\d-\d\d \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}$/);
