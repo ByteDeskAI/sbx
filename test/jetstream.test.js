@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { runtimeProviders } from '../src/run/providers.js';
+import { marks } from '../src/run/store.js';
+import { collectRuns, downRun, startDockerRun } from '../src/run/supervisor.js';
+import { manageVolumes } from '../src/run/volumes.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+
+const broker = process.env.SBX_TEST_NATS_IMAGE;
+const client = process.env.SBX_TEST_NATS_BOX;
+const socket = process.env.SBX_TEST_DOCKER_SOCKET;
+
+test('JetStream retains messages and durable positions with no host ports', {
+  skip: !broker || !client || !socket, timeout: 180_000,
+}, async (t) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-jetstream-')));
+  const [tree, store, grantStore] = ['tree', 'runs', 'grants'].map((key) => join(base, key));
+  for (const path of [tree, store, grantStore]) await mkdir(path, { mode: 0o700 });
+  const engine = runtimeProviders.get('docker').open({ socket });
+  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const values = { tree, 'run-store': store, 'docker-socket': socket };
+  t.after(async () => {
+    engine.close();
+    const { volumes } = await manageVolumes({ values, positionals: ['ls'] });
+    for (const { id, source } of volumes) {
+      await manageVolumes({ values: { ...values, confirm: id }, positionals: ['rm', source] });
+    }
+    await rm(base, { recursive: true, force: true });
+  });
+
+  /** @param {string} source @param {boolean} expire @param {(exec: (argv: string[]) => Promise<string>) => Promise<void>} exercise */
+  async function cycle(source, expire, exercise) {
+    await writeFile(join(tree, 'sandbox.yaml'), JSON.stringify({
+      apiVersion: 'sandbox/v1alpha2', source: { kind: 'overlay' }, instance: { ttlSeconds: 300 },
+      services: {
+        broker: { run: 'container', workload: { image: broker }, argv: ['nats-server', '-js', '-sd', '/data'],
+          storage: [{ source, target: '/data', lifecycle: 'persistent' }] },
+        client: { run: 'container', workload: { image: client }, argv: ['sleep', '300'],
+          storage: [{ source: 'archive', target: '/backup', lifecycle: 'persistent' }] },
+      },
+    }));
+    await enrollTrust({ tree }, authority, (await reviewTrust({ tree }, authority)).reviewId);
+    const { record, result } = await startDockerRun({ tree }, authority, { store, engine });
+    try {
+      assert.deepEqual(result.publications, []);
+      const box = record.resources.find(({ kind, logical }) => kind === 'container' && logical === 'client');
+      const expected = { id: box.id, labels: marks(record, box) };
+      /** @param {string[]} args @returns {Promise<string>} */
+      async function exec(args) {
+        const argv = ['nats', '--server=nats://broker:4222', '--timeout=5s', ...args];
+        const output = await engine.exec(box.id, expected, argv, { timeoutMs: 20_000 });
+        assert.equal(output.code, 0, args.join(' ') + ': ' + output.stderr + output.stdout);
+        return output.stdout.trim();
+      }
+      for (let retry = 0; ; retry++) {
+        try { await exec(['stream', 'ls', '--json']); break; }
+        catch (error) { if (retry >= 4) throw error; await delay(250); }
+      }
+      const checksums = ['sh', '-ec', 'cd /backup && find current -type f -exec sha256sum {} + > SHA256SUMS && test -s SHA256SUMS'];
+      if (source === 'restore') {
+        const result = await engine.exec(box.id, expected, ['sh', '-ec', 'cd /backup && sha256sum -c SHA256SUMS']);
+        assert.equal(result.code, 0, result.stderr);
+      }
+      await exercise(exec);
+      if (expire) {
+        const result = await engine.exec(box.id, expected, checksums);
+        assert.equal(result.code, 0, result.stderr);
+      }
+    } finally {
+      if (expire) {
+        const report = await collectRuns({ tree, store, engine, apply: true, clock: () => record.expiresAt + 1 });
+        assert.equal(report.results.length, 1);
+        assert.deepEqual(report.results[0].issues, []);
+      } else {
+        assert.deepEqual((await downRun({ store, tree, engine, id: record.id })).issues, []);
+      }
+    }
+  }
+
+  const info = ['consumer', 'info', 'EVENTS', 'worker', '--json'];
+  const next = ['consumer', 'next', 'EVENTS', 'worker', '--raw'];
+  const stream = ['stream', 'info', 'EVENTS', '--json'];
+  await cycle('data', false, async (exec) => {
+    t.diagnostic(await exec(['--version']));
+    await exec(['stream', 'add', 'EVENTS', '--subjects=events', '--storage=file', '--defaults']);
+    await exec(['consumer', 'add', 'EVENTS', 'worker', '--pull', '--ack=explicit', '--wait=2s', '--defaults']);
+    await exec(['pub', 'events', 'first']);
+    assert.equal(await exec([...next, '--ack']), 'first');
+    await exec(['pub', 'events', 'second', '-H', 'Nats-Msg-Id:second']);
+    assert.equal(await exec([...next, '--no-ack']), 'second');
+  });
+  const original = await manageVolumes({ values, positionals: ['inspect', 'data'] });
+  await cycle('data', true, async (exec) => {
+    const state = JSON.parse(await exec(info));
+    assert.equal(state.ack_floor.stream_seq, 1);
+    assert.equal(state.delivered.stream_seq, 2);
+    assert.equal(state.num_ack_pending, 1);
+    await exec(['pub', 'events', 'second', '-H', 'Nats-Msg-Id:second']);
+    assert.equal(JSON.parse(await exec(stream)).state.messages, 2);
+    await exec(['backup', 'account', '--check', '--consumers', '--critical-warnings', '--force', '/backup/current']);
+    assert.equal(await exec([...next, '--ack']), 'second');
+    await exec(['pub', 'events', 'after-backup']);
+  });
+  assert.deepEqual(await manageVolumes({ values, positionals: ['inspect', 'data'] }), original);
+  await cycle('data', false, async (exec) => {
+    assert.equal(JSON.parse(await exec(info)).ack_floor.stream_seq, 2);
+    assert.equal(await exec([...next, '--ack']), 'after-backup');
+  });
+  await cycle('restore', false, async (exec) => {
+    await exec(['backup', 'restore', 'account', '/backup/current']);
+    const state = JSON.parse(await exec(stream)).state;
+    assert.deepEqual([state.first_seq, state.last_seq, state.messages], [1, 2, 2]);
+    for (const [sequence, payload] of [['1', 'first'], ['2', 'second']]) {
+      const message = JSON.parse(await exec(['stream', 'get', 'EVENTS', sequence, '--json']));
+      assert.equal(Buffer.from(message.data, 'base64').toString(), payload);
+    }
+    const durable = JSON.parse(await exec(info));
+    assert.equal(durable.ack_floor.stream_seq, 1);
+    assert.equal(durable.num_ack_pending, 1);
+    assert.equal(await exec([...next, '--ack']), 'second');
+    await exec(['pub', 'events', 'new']);
+    assert.equal(await exec([...next, '--ack']), 'new');
+  });
+});

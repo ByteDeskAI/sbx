@@ -3102,3 +3102,33 @@ manifest keeps `"private": true`, so `npm publish` refuses to run.
 sbx is licensed under the Apache License, Version 2.0. See [`LICENSE`](LICENSE).
 The bundled dependencies keep their own licenses, which [`NOTICE.md`](NOTICE.md)
 lists.
+
+### Isolated JetStream recovery test
+
+Use preloaded Linux images for NATS Server and a compatible NATS CLI. The
+following opt-in test was exercised with NATS Server 2.15.3 Alpine and NATS
+CLI 0.5.0. Set the three variables to the approved local image references
+and Docker socket before running the test.
+
+```sh
+SBX_TEST_NATS_IMAGE="$server_image" SBX_TEST_NATS_BOX="$client_image" \
+  SBX_TEST_DOCKER_SOCKET="$socket" node --test test/jetstream.test.js
+```
+
+The test creates a temporary checkout and private stores. SBX starts a broker
+and CLI client on a private network with no published ports. The fixture uses
+synthetic messages, a durable consumer and a separate backup volume. It checks
+acknowledged and pending sequences, duplicate suppression and new writes across
+teardown and expiry. It verifies checksums before restoring the backup to empty
+storage, then compares message payloads and resumes delivery. Cleanup targets
+only the fixture's journal and confirmed volume IDs.
+
+For an actual migration, quiesce producers, consumers and services that can
+change stream or consumer state. Inventory every stream, KV bucket, object
+store and durable consumer. Take a current application-level backup including
+consumers and keep a verified copy outside the run store. Rehearse recovery in
+isolation with seed scripts disabled. Compare configuration, sequences, payloads,
+acknowledgements and pending deliveries before connecting clients. Keep the
+source intact. If the replacement has accepted writes, preserve those changes
+before rolling back. Application-specific state outside JetStream needs its
+own recovery checks.
