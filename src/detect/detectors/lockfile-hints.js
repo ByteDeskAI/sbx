@@ -1,4 +1,4 @@
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { serviceFor } from '../hints.js';
 import { basename, eachFile } from '../text.js';
 

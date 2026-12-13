@@ -32,16 +32,13 @@ src/detect/detectors/procfile.js
 src/detect/detectors/runtime-versions.js
 src/detect/detectors/task-runners.js
 src/detect/draft.js
-src/detect/facts.js
 src/detect/hints.js
 src/detect/index.js
 src/detect/machine.js
 src/detect/match.js
-src/detect/merge.js
 src/detect/propose.js
 src/detect/services.js
 src/detect/text.js
-src/detect/versions.js
 src/frontends/cue.js
 src/frontends/host.js
 src/frontends/index.js
