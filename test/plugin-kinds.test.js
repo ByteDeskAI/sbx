@@ -14,7 +14,7 @@ import { testPlugin } from '../src/plugins/check.js';
 import { ownedBy, pluginEvidence } from '../src/plugins/evidence.ts';
 import { selectPlugin } from '../src/plugins/provider.ts';
 import { ports } from '../src/plugins/protocol.ts';
-import { checkRegistry, evidenceRegistry, runtimeRegistry } from '../src/plugins/runtime.js';
+import { checkRegistry, evidenceRegistry, runtimeRegistry } from '../src/plugins/runtime.ts';
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
 import { listRecipes, loadRecipes } from '../src/recipes/index.js';
@@ -23,8 +23,8 @@ import { marks, objectName } from '../src/run/store.js';
 import { seedDatabase } from '../src/seed/index.ts';
 import { readSource } from '../src/sources/index.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { resolveProviders } from '../src/wiring/index.js';
-import { listProviders } from '../src/wiring/report.js';
+import { resolveProviders } from '../src/wiring/index.ts';
+import { listProviders } from '../src/wiring/report.ts';
 import { runtimeConformance } from './conformance/runtime.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -515,6 +515,8 @@ test('the core refuses what a hostile runtime plug-in returns', async (t) => {
   for (const forged of [{ ...intent, marks: owned().labels }, { ...intent, name: owned().name }, { ...intent, privileged: true }, null]) {
     await assert.rejects(strict.opened.create(forged), { code: 'ENGINE_OPERATION', refused: true });
   }
+  intent.marks.changed = 'after planning';
+  await assert.rejects(strict.opened.create(intent), { code: 'ENGINE_OPERATION', refused: true });
   assert.deepEqual(await strict.engine.objects(), []);
 
   // A publication on every interface is refused.

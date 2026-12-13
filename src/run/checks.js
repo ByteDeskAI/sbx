@@ -5,7 +5,7 @@ import { DiscoveryError } from '../errors.ts';
 import { openRunStore } from '../store/index.js';
 import { batchTimeout, callControl, readBody, receive } from './control.js';
 import { RunError } from './errors.ts';
-import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.js';
+import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.ts';
 import { ownershipCode } from './ownership.js';
 import { scopedTree, selectRun } from './store.js';
 import { references } from './values.js';
@@ -41,6 +41,7 @@ export async function checkRun({ store: path, tree: input, id: requested }) {
 
 // `judge` is the check's runner, when it names one. It sees the status and the body of a response that
 // already passed every test the core makes, and returns a failure code or nothing.
+/** @returns {Promise<import('../checks/index.js').CheckResult>} */
 export async function httpAssertion(check, values, getTarget, signal, run, judge) {
   const managed = references(check.url)[0];
   signal.throwIfAborted();

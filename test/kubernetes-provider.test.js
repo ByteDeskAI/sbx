@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RunError } from '../src/run/errors.ts';
-import { forwarders } from '../src/run/forwards.js';
+import { forwarders } from '../src/run/forwards.ts';
 import { canonicalImage, distribution, imageOnNodes, loadCommand } from '../src/run/kubernetes/images.ts';
 import { kubernetesBackend, kubernetesCapabilities } from '../src/run/kubernetes/index.ts';
 import { localServer } from '../src/run/kubernetes/kubectl.ts';
@@ -17,7 +17,7 @@ import {
 import { kinds, marks as marksOf, objectName } from '../src/run/store.js';
 import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { checkCapabilities, resolveProviders } from '../src/wiring/index.js';
+import { checkCapabilities, resolveProviders } from '../src/wiring/index.ts';
 import { privateSettings } from '../src/wiring/settings.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));

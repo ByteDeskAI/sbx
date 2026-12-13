@@ -80,7 +80,6 @@ src/plan/values.js
 src/plan/walk.js
 src/plan/workloads.js
 src/plugins/check.js
-src/plugins/runtime.js
 src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js
@@ -91,8 +90,6 @@ src/run/control.js
 src/run/doctor.js
 src/run/events.js
 src/run/exports.js
-src/run/forwards.js
-src/run/gateway.js
 src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
@@ -125,8 +122,6 @@ src/trust/identity.js
 src/trust/index.js
 src/trust/package.js
 src/trust/store.js
-src/wiring/index.js
-src/wiring/report.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js
