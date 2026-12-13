@@ -58,8 +58,6 @@ test/control.test.js
 test/detect.test.js
 test/detectors.test.js
 test/discovery.test.js
-test/docker-requests.test.js
-test/docker.test.js
 test/engine-options.test.js
 test/ensure-sbx.test.js
 test/examples.test.js
