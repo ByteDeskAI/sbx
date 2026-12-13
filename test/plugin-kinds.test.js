@@ -10,7 +10,7 @@ import Ajv from 'ajv';
 import { checkRunners, runCheck } from '../src/checks/index.ts';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { compilePlan } from '../src/plan/compiler.js';
-import { testPlugin } from '../src/plugins/check.js';
+import { testPlugin } from '../src/plugins/check.ts';
 import { ownedBy, pluginEvidence } from '../src/plugins/evidence.ts';
 import { selectPlugin } from '../src/plugins/provider.ts';
 import { ports } from '../src/plugins/protocol.ts';
