@@ -16,7 +16,6 @@ src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
 src/detect/draft.js
-src/detect/index.js
 src/detect/machine.js
 src/detect/match.js
 src/detect/propose.js
@@ -106,7 +105,6 @@ test/frontends.test.js
 test/gateway.test.js
 test/image-source.test.js
 test/init-detect.test.js
-test/jetstream.test.js
 test/journal.test.js
 test/mount.test.js
 test/ownership.test.js
@@ -136,4 +134,3 @@ test/trust.test.js
 test/volume-cli.test.js
 test/volume-registry.test.js
 test/wiring.test.js
-test/zero-port.test.js
