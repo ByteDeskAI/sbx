@@ -12,27 +12,35 @@ import { planReport } from '../src/plan/report.js';
 import { checkRun } from '../src/run/checks.ts';
 import { readRunLog } from '../src/run/logs.js';
 import { runWorkloads } from '../src/run/runtime.js';
-import { openRunStore } from '../src/run/store.js';
+import type { TestContext } from 'node:test';
+import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
+import type { Report } from '../src/seed/contracts.ts';
+import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
 import { downRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
-const ref = (name) => '$' + '{identities.lark.' + name + '}';
-const column = (name, type, fields) => ({ name, type, notNull: true, ...fields });
-const table = (name, columns, fields) => ({ schema: 'public', name, columns, ...fields });
-const unique = (...columns) => ({ columns });
-const fk = (columns, name, references) => ({ columns, schema: 'public', table: name, references });
+import type { Table, Column, Seeder } from '../src/seed/contracts.ts';
+import { capabilityData, counts, downData, logData, errorData, loginData, openJournal, type Login } from './seed-contracts.ts';
+import { RunError } from '../src/run/errors.ts';
 
-test('pure JSON generation satisfies supported types, defaults, unique and composite keys', async () => {
+const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const ref = (name: string) => '$' + '{identities.lark.' + name + '}';
+const column = (name: string, type: string, fields: Partial<Column> = {}): Column => ({ name, type, notNull: true, ...fields });
+const table = (name: string, columns: Column[], fields: Partial<Table> = {}): Table => ({ schema: 'public', name, columns, ...fields });
+const unique = (...columns: string[]) => ({ columns });
+const fk = (columns: string[], name: string, references: string[]) => ({ columns, schema: 'public', table: name, references });
+
+void test('pure JSON generation satisfies supported types, defaults, unique and composite keys', async () => {
   const { generateRows } = await import('../src/seed/generate.ts');
-  const model = JSON.parse(JSON.stringify(table('reeds', [
+  const model = structuredClone(table('reeds', [
     column('a', 'bool'), column('b', 'enum', { labels: ['oak', 'ash', 'elm'] }),
     column('badge', 'varchar', { length: 2 }), column('budget', 'numeric', { precision: 3, scale: 2 }),
     column('adjustment', 'numeric', { precision: 2, scale: -1 }),
     column('day', 'date'), column('when', 'timestamptz'), column('alias', 'text'),
     column('number', 'int8', { default: true }), column('version', 'int4', { identity: true }),
     column('projection', 'int4', { generated: true }), column('updated', 'timestamptz', { default: true }),
-  ], { unique: [unique('a', 'b'), unique('badge'), unique('alias')] })));
+  ], { unique: [unique('a', 'b'), unique('badge'), unique('alias')] }));
+  assert.deepEqual(JSON.parse(JSON.stringify(model)), model);
   const first = generateRows(model, 6, 91);
   assert.deepEqual(first, generateRows(model, 6, 91));
   assert.notDeepEqual(first, generateRows(model, 6, 92));
@@ -40,18 +48,20 @@ test('pure JSON generation satisfies supported types, defaults, unique and compo
   assert.equal(new Set(first.map(({ badge }) => badge)).size, 6);
   assert.equal(new Set(first.map(({ alias }) => alias)).size, 6);
   for (const row of first) {
-    assert.equal(typeof row.a, 'boolean');
-    assert.ok(['oak', 'ash', 'elm'].includes(row.b));
-    assert.ok(row.badge.length <= 2);
-    assert.match(String(row.budget), /^-?\d\.\d{2}$/);
-    assert.match(String(row.adjustment), /^-?\d{0,2}0$/);
-    assert.match(row.day, /^\d{4}-\d{2}-\d{2}$/);
-    assert.ok(Number.isFinite(Date.parse(row.when)));
+    assert.ok(typeof row['b'] === 'string' && typeof row['badge'] === 'string' &&
+      typeof row['day'] === 'string' && typeof row['when'] === 'string');
+    assert.equal(typeof row['a'], 'boolean');
+    assert.ok(['oak', 'ash', 'elm'].includes(row['b']));
+    assert.ok(row['badge'].length <= 2);
+    assert.match(String(row['budget']), /^-?\d\.\d{2}$/);
+    assert.match(String(row['adjustment']), /^-?\d{0,2}0$/);
+    assert.match(row['day'], /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(Number.isFinite(Date.parse(row['when'])));
     for (const key of ['number', 'version', 'projection', 'updated']) assert.equal(Object.hasOwn(row, key), false);
   }
 });
 
-test('pure generation orders foreign keys, reuses composite tuples and supports self references', async () => {
+void test('pure generation orders foreign keys, reuses composite tuples and supports self references', async () => {
   const { generateRows, orderTables } = await import('../src/seed/generate.ts');
   const roots = table('zenith', [column('first', 'int4'), column('second', 'int4')], {
     unique: [unique('first', 'second')],
@@ -73,7 +83,7 @@ test('pure generation orders foreign keys, reuses composite tuples and supports 
   assert.deepEqual(generateRows(nullable, 1, 1, [[]]), [{ x: null, y: null }]);
 });
 
-test('numbers are positive, so ordinary range checks hold', async () => {
+void test('numbers are positive, so ordinary range checks hold', async () => {
   const { generateRows } = await import('../src/seed/generate.ts');
   const numbers = table('abacus', [column('small', 'int2'), column('mid', 'int4'), column('big', 'int8'),
     column('exact', 'numeric', { precision: 8, scale: 2 }), column('tiny', 'numeric', { precision: 2, scale: 4 }),
@@ -85,40 +95,41 @@ test('numbers are positive, so ordinary range checks hold', async () => {
   }
 });
 
-test('a seed job fails when its schemas hold no table, and may run longer than a minute', async () => {
+void test('a seed job fails when its schemas hold no table, and may run longer than a minute', async () => {
   const { seedDatabase } = await import('../src/seed/postgres.ts');
-  const budgets = [];
-  const empty = async (_argv, command) => {
+  const budgets: number[] = [];
+  const empty: Execute = async (_argv, command) => {
     budgets.push(command.timeoutMs);
     return { code: 0, stdout: '[]', stderr: '' };
   };
-  const run = (timeoutMs) => seedDatabase({ ...baseSeed, schemas: ['public'], tables: {} }, { seed: 1, tables: [] },
+  const run = (timeoutMs?: number) => seedDatabase({ ...baseSeed, schemas: ['public'], tables: {}, rows: 10 }, { seed: 1, tables: [] },
     empty, new AbortController().signal, timeoutMs);
   await assert.rejects(run(undefined), { code: 'SEED_NO_TABLES' });
   await assert.rejects(run(300_000), { code: 'SEED_NO_TABLES' });
+  assert.ok(budgets[0] && budgets[1]);
   assert.ok(budgets[0] > 100_000 && budgets[0] <= 120_000, 'default budget ' + budgets[0]);
   assert.ok(budgets[1] > 200_000 && budgets[1] <= 300_000, 'configured budget ' + budgets[1]);
 });
 
-test('SQL quotes catalog identifiers and values, including a line resembling a psql command', async () => {
+void test('SQL quotes catalog identifiers and values, including a line resembling a psql command', async () => {
   const { identifier, literal, buildInsert } = await import('../src/seed/postgres.ts');
   const hostile = 'é"hi\'\\\n\\! inert $$ $seed$';
   assert.equal(identifier(hostile), '"' + hostile.replaceAll('"', '""') + '"');
   assert.equal(literal(hostile), "E'" + hostile.replaceAll('\\', '\\\\').replaceAll("'", "''") + "'");
-  const sql = buildInsert({ schema: hostile, name: 'chalk', kind: 'r', oid: 42 }, [{ [hostile]: hostile }]);
+  const sql = buildInsert({ schema: hostile, name: 'chalk', kind: 'r', oid: 42, columns: [] }, [{ [hostile]: hostile }]);
   assert.ok(sql.includes(identifier(hostile) + '."chalk"'));
   assert.ok(sql.includes(literal(hostile)));
   assert.throws(() => literal('x\0y'));
 });
 
 const baseSeed = { database: 'kiln', user: 'wren', name: 'shale' };
-const seedJob = (seed = baseSeed, fields) => ({ stage: 'beforeReady', seed, ...fields });
+const seedJob = (seed: { database: string; user: string; name: string; port?: number; seed?: number; rows?: number; tables?: object } = baseSeed, fields: object = {}) => ({ stage: 'beforeReady', seed, ...fields });
 const database = { run: 'container', workload: { image: 'postgres:16-alpine' } };
-const seedOverlay = (job = seedJob(), service = database) => ({
+const seedOverlay = (job = seedJob(), service: object = database) => ({
   services: { kiln: service }, jobs: { populate: job },
 });
 
-async function fixture(t, data) {
+async function fixture<T extends object>(t: TestContext, data: T) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-seed-')));
   t.after(() => rm(base, { force: true, recursive: true }));
   const tree = join(base, 'tree');
@@ -129,26 +140,26 @@ async function fixture(t, data) {
   const save = () => writeFile(join(tree, 'sandbox.yaml'), JSON.stringify(overlay));
   await save();
   const approve = async () => {
-    const review = await reviewTrust({ tree }, authority);
+    const review = reviewData(await reviewTrust({ tree }, authority));
     await enrollTrust({ tree }, authority, review.reviewId);
     return review;
   };
   return { tree, store, authority, overlay, save, approve };
 }
 
-test('seed job is reviewable and a CLI seed number does not change approval', async (t) => {
+void test('seed job is reviewable and a CLI seed number does not change approval', async (t) => {
   const f = await fixture(t, seedOverlay());
-  const plan = await compilePlan(f);
+  const plan = capabilityData(await compilePlan(f));
   assert.equal(plan.capabilities.jobs[0].seed.database, 'kiln');
   const review = await f.approve();
-  assert.equal(review.capabilities.find(({ kind }) => kind === 'seed').scope.database, 'kiln');
+  assert.equal(scope(review).database, 'kiln');
   await checkTrust({ ...f, seed: 77 }, f.authority);
   f.overlay.jobs.populate.seed.rows = 3;
   await f.save();
   await assert.rejects(checkTrust(f, f.authority), { code: 'TRUST_SEED' });
 });
 
-test('seed jobs reject native or unknown targets, redirection names and incompatible job shapes', async (t) => {
+void test('seed jobs reject native or unknown targets, redirection names and incompatible job shapes', async (t) => {
   const native = { run: 'native', workload: {}, argv: [process.execPath, '-e', ''] };
   for (const [job, service, code] of [
     [seedJob(), native, 'INVALID_SEED_TARGET'],
@@ -159,45 +170,49 @@ test('seed jobs reject native or unknown targets, redirection names and incompat
     [seedJob({ ...baseSeed, port: 5432 }), database, 'INVALID_OVERLAY'],
     [seedJob(baseSeed, { argv: [process.execPath] }), database, 'INVALID_OVERLAY'],
     [seedJob(baseSeed, { stage: 'build', inputs: ['.'], outputs: ['out'], consumers: ['kiln'] }), database, 'INVALID_OVERLAY'],
-  ]) {
+  ] as const) {
     const f = await fixture(t, seedOverlay(job, service));
     await assert.rejects(compilePlan(f), { code });
   }
 });
 
 function fakeEngine() {
-  const objects = new Map();
-  const executions = [];
+  const objects = new Map<string, Active>();
+  const executions: string[] = [];
   const model = ['filled', 'accounts', 'denied', 'stones', 'foreign_leaf', 'foreign_parent', 'ignored', 'trinkets']
     .map((name, i) => table(name, [column('token', 'int4')], { oid: i + 40, kind: 'r' }));
+  assert.ok(model[4] && model[5] && model[7]);
   model[4].kind = 'f';
   Object.assign(model[5], { kind: 'p', foreignDescendant: true });
   model[7].foreignKeys = [fk(['token'], 'filled', ['token'])];
   const engine = {
     identify: async () => 'fake:owned',
     image: async () => ({ id: 'image', volumes: [] }),
-    plan: async (requests) => requests.map((request) => ({ ...request, sealed: ['argv', 'env', 'health'] })),
-    create: async ({ marks: labels, ...request }) => {
+    plan: async (requests: SeedRequest[]) => requests.map((request) => ({ ...request, sealed: ['argv', 'env', 'health'] })),
+    create: async ({ marks: labels, ...request }: SeedRequest) => {
       const id = 'id-' + (objects.size + 1);
       objects.set(id, { id, labels, running: true, request });
       return { id };
     },
-    inspect: async (kind, id) => objects.get(id) ?? null,
-    start: async () => [],
-    remove: async (kind, id) => { objects.delete(id); },
-    async exec(id, expected, argv) {
-      assert.equal(objects.get(id).id, expected.id);
-      assert.deepEqual(objects.get(id).labels, expected.labels);
-      assert.equal(objects.get(id).request.env.PGHOST, 'outside.invalid');
-      assert.equal(objects.get(id).request.env.PGHOSTADDR, '203.0.113.77');
-      assert.equal(objects.get(id).request.env.PGSERVICE, 'wrong');
+    inspect: async (_kind: string, id: string) => objects.get(id) ?? null,
+    start: async (_id: string): Promise<object[]> => [],
+    remove: async (_kind: string, id: string) => { objects.delete(id); },
+    async exec(id: string, expected: { id: string; labels: object }, argv: string[], _command: Parameters<Execute>[1]): Promise<ExecutionOutput> {
+      const object = objects.get(id);
+      assert.ok(object?.request.env);
+      assert.equal(object.id, expected.id);
+      assert.deepEqual(object.labels, expected.labels);
+      assert.equal(object.request.env['PGHOST'], 'outside.invalid');
+      assert.equal(object.request.env['PGHOSTADDR'], '203.0.113.77');
+      assert.equal(object.request.env['PGSERVICE'], 'wrong');
       assert.deepEqual(argv.slice(0, 2), ['/usr/bin/env', '-i']);
       assert.ok(!argv.some((arg) => /outside\.invalid|wrong|203\.0\.113/.test(arg)));
       assert.ok(argv.includes('--host=/var/run/postgresql'));
       assert.ok(argv.includes('--no-password'));
       const sql = argv.at(-1);
+      assert.ok(sql);
       executions.push(sql);
-      const result = (data) => ({ code: 0, stdout: JSON.stringify(data), stderr: '' });
+      const result = (data: object | boolean) => ({ code: 0, stdout: JSON.stringify(data), stderr: '' });
       if (sql.includes('WITH RECURSIVE') && sql.includes('pg_attribute')) return result(model);
       if (sql.includes('INSERT INTO')) {
         if (sql.includes('"denied"')) return {
@@ -213,13 +228,13 @@ function fakeEngine() {
   return { engine, executions, objects };
 }
 
-async function runFixture(f, extra = {}) {
-  const ready = Promise.withResolvers();
+async function runFixture(f: Awaited<ReturnType<typeof fixture>>, extra: object = {}) {
+  const ready = Promise.withResolvers<unknown>();
   const stop = new AbortController();
-  const running = runWorkloads(f, f.authority, { ...f, ...extra, signal: stop.signal, onReady: ready.resolve });
+  const running: Promise<unknown> = runWorkloads(f, f.authority, { ...f, ...extra, signal: stop.signal, onReady: ready.resolve });
   try {
-    const result = await Promise.race([ready.promise, running.then(() => assert.fail('Run stopped before readiness.'))]);
-    return { result, stop: async () => { stop.abort(); return running; } };
+    const result = readyData(await Promise.race([ready.promise, running.then(() => assert.fail('Run stopped before readiness.'))]));
+    return { result, stop: async () => { stop.abort(); return stopped(await running); } };
   } catch (error) {
     stop.abort();
     await running.catch(() => {});
@@ -227,16 +242,17 @@ async function runFixture(f, extra = {}) {
   }
 }
 
-test('seed job reports all table decisions, reuses existing keys and retains the report', async (t) => {
+void test('seed job reports all table decisions, reuses existing keys and retains the report', async (t) => {
   const settings = { ...baseSeed, rows: 2, tables: { 'public.accounts': { app: true }, 'public.ignored': { skip: 'logs' } } };
   const addEnv = { PGHOST: 'outside.invalid', PGHOSTADDR: '203.0.113.77', PGSERVICE: 'wrong' };
   const f = await fixture(t, seedOverlay(seedJob(settings), { ...database, addEnv }));
-  f.seed = 70;
+  Object.assign(f, { seed: 70 });
   await f.approve();
   const { engine, executions, objects } = fakeEngine();
   const run = await runFixture(f, { engine });
   try {
-    const entry = run.result.seeds.populate;
+    const entry = run.result.seeds?.['populate'];
+    assert.ok(entry);
     assert.equal(entry.seed, 70);
     assert.deepEqual(entry.tables.map(({ table, status, reason, rows, sqlstate, constraint }) =>
       [table, status, reason ?? rows, sqlstate, constraint]), [
@@ -252,15 +268,15 @@ test('seed job reports all table decisions, reuses existing keys and retains the
     assert.ok(!executions.some((sql) => /INSERT INTO[^;]*"(filled|accounts|foreign_leaf|foreign_parent|ignored)"/.test(sql)));
     assert.ok(executions.some((sql) => sql.includes('INSERT INTO "public"."trinkets"') && sql.includes("'4815'")));
     assert.ok(!JSON.stringify(run.result).includes('invented-private-row'));
-    assert.ok(!((await readRunLog({ ...f, id: run.result.id })).text).includes('invented-private-row'));
+    assert.ok(!(logData(await readRunLog({ ...f, id: run.result.id })).text).includes('invented-private-row'));
   } finally {
     const { record } = await run.stop();
-    assert.deepEqual(record.summary.seeds, run.result.seeds);
+    assert.deepEqual(record.summary?.seeds, run.result.seeds);
     assert.equal(objects.size, 0);
   }
 });
 
-test('an explicit refused table fails or warns according to the job policy and a missing override is an error', async (t) => {
+void test('an explicit refused table fails or warns according to the job policy and a missing override is an error', async (t) => {
   for (const [tableName, code, policy] of [
     ['denied', 'SEED_TABLE_FAILED', 'fail'],
     ['denied', 'SEED_TABLE_FAILED', 'warn'],
@@ -275,38 +291,40 @@ test('an explicit refused table fails or warns according to the job policy and a
     if (policy === 'warn') {
       const run = await runFixture(f, { engine });
       try {
-        assert.equal(run.result.jobs.populate.status, 'warned');
-        assert.equal(run.result.jobs.populate.reason, code);
+        assert.equal(run.result.jobs?.['populate']?.status, 'warned');
+        assert.equal(run.result.jobs?.['populate']?.reason, code);
       } finally { await run.stop(); }
     } else {
-      let failure;
+      let failure: string | undefined;
       await assert.rejects(runFixture(f, { engine }), (error) => {
-        failure = error;
+        assert.ok(error instanceof RunError && 'runId' in error && typeof error.runId === 'string');
+        failure = error.runId;
         return error.code === code && error.step === 'populate' && !String(error).includes('invented-private-row');
       });
-      const record = await (await openRunStore(f.store)).read(failure.runId);
-      assert.equal(record.summary.seeds.populate.seed, 1);
+      assert.ok(failure);
+      const record = await readRecord(f.store, failure);
+      assert.equal(record.summary?.seeds?.['populate']?.seed, 1);
       assert.ok(!JSON.stringify(record).includes('invented-private-row'));
     }
     assert.equal(objects.size, 0);
   }
 });
 
-test('disabled seed jobs satisfy dependencies and the seed client classifies login errors', async (t) => {
+void test('disabled seed jobs satisfy dependencies and the seed client classifies login errors', async (t) => {
   const { seedDatabase } = await import('../src/seed/postgres.ts');
   const signal = new AbortController().signal;
   for (const [code, stderr, expected] of [
     [127, 'env: psql: not found', 'SEED_PSQL_UNAVAILABLE'],
     [2, 'psql: connection to server failed: fe_sendauth: no password supplied', 'SEED_PASSWORD_REQUIRED'],
-  ]) {
-    await assert.rejects(seedDatabase({ ...baseSeed, schemas: ['public'] }, { seed: 1, tables: [] },
+  ] as const) {
+    await assert.rejects(seedDatabase({ ...baseSeed, schemas: ['public'], tables: {}, rows: 10 }, { seed: 1, tables: [] },
       async () => ({ code, stderr, stdout: '' }), signal), { code: expected });
   }
   const f = await fixture(t, {
     ...seedOverlay(seedJob(baseSeed, { enabledBy: 'populate' })),
     inputs: { populate: { type: 'boolean', default: false } },
   });
-  f.overlay.jobs.consumer = { stage: 'afterReady', argv: [process.execPath, '-e', ''], needs: ['populate'] };
+  Object.assign(f.overlay.jobs, { consumer: { stage: 'afterReady', argv: [process.execPath, '-e', ''], needs: ['populate'] } });
   await f.save();
   const review = await f.approve();
   assert.ok(review.capabilities.some(({ kind, id }) => kind === 'seed' && id === 'populate'));
@@ -314,17 +332,19 @@ test('disabled seed jobs satisfy dependencies and the seed client classifies log
   const run = await runFixture(f, { engine });
   try {
     assert.deepEqual(executions, []);
-    assert.equal(run.result.jobs.populate.status, 'skipped');
-    assert.equal(run.result.jobs.consumer.status, 'succeeded');
+    assert.equal(run.result.jobs?.['populate']?.status, 'skipped');
+    assert.equal(run.result.jobs?.['consumer']?.status, 'succeeded');
   } finally { await run.stop(); }
 });
 
 // A seed whose database stops answering after the catalog, beside an app container behind the gateway.
-async function heldSeed(t) {
-  const upstream = createServer((request, response) => response.end('from the container'));
-  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => upstream.close(resolve)));
-  const port = upstream.address().port;
+async function heldSeed(t: TestContext) {
+  const upstream = createServer((_request, response) => response.end('from the container'));
+  await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => upstream.close(() => resolve())));
+  const address = upstream.address();
+  assert.ok(address && typeof address === 'object');
+  const { port } = address;
   const f = await fixture(t, {
     instance: { listeners: { ui: {} } },
     routes: { app: { listener: 'ui', match: { kind: 'prefix', path: '/' }, target: 'web' } },
@@ -340,20 +360,20 @@ async function heldSeed(t) {
   });
   await f.approve();
   const { engine, objects } = fakeEngine();
-  const published = (id) => objects.get(id)?.request?.endpoints ?? [];
+  const published = (id: string) => objects.get(id)?.request?.endpoints ?? [];
   engine.start = async (id) => published(id).map(({ target }) => ({ target, protocol: 'tcp', host: '127.0.0.1', port }));
-  engine.inspect = async (kind, id) => {
+  engine.inspect = async (_kind: string, id: string) => {
     const object = objects.get(id);
     return object ? { ...object, ports: published(id).map(({ target }) =>
       ({ PrivatePort: target, PublicPort: port, IP: '127.0.0.1', Type: 'tcp' })) } : null;
   };
-  const reached = Promise.withResolvers();
-  const answer = Promise.withResolvers();
+  const reached = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
   let calls = 0;
-  engine.exec = async (id, expected, argv, { signal }) => {
-    const reply = (data) => ({ code: 0, stdout: JSON.stringify(data), stderr: '' });
+  engine.exec = async (_id, _expected, _argv, { signal }) => {
+    const reply = (data: object | boolean) => ({ code: 0, stdout: JSON.stringify(data), stderr: '' });
     if (calls++ === 0) return reply([table('stones', [column('token', 'int4')], { oid: 40, kind: 'r' })]);
-    const aborted = Promise.withResolvers();
+    const aborted = Promise.withResolvers<never>();
     const abort = () => aborted.reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
     reached.resolve();
@@ -363,7 +383,7 @@ async function heldSeed(t) {
   return { f, engine, objects, reached: reached.promise, release: answer.resolve };
 }
 
-test('a running seed command does not hold up requests to a container route', { timeout: 30_000 }, async (t) => {
+void test('a running seed command does not hold up requests to a container route', { timeout: 30_000 }, async (t) => {
   const { f, engine, reached, release } = await heldSeed(t);
   const running = runFixture(f, { engine });
   let session;
@@ -379,31 +399,37 @@ test('a running seed command does not hold up requests to a container route', { 
   }
 });
 
-test('down during a seed command removes everything', { timeout: 30_000 }, async (t) => {
+void test('down during a seed command removes everything', { timeout: 30_000 }, async (t) => {
   const { f, engine, objects, reached } = await heldSeed(t);
   const stop = new AbortController();
-  const running = runWorkloads(f, f.authority, { ...f, engine, signal: stop.signal,
+  const running: Promise<unknown> = runWorkloads(f, f.authority, { ...f, engine, signal: stop.signal,
     onReady: () => assert.fail('The seed command should still be running.') });
-  running.catch(() => {});
+  void running.catch(() => {});
   t.after(() => stop.abort());
   await reached;
-  const { issues } = await downRun({ store: f.store, tree: f.tree, engine });
+  const { issues } = downData(await downRun({ store: f.store, tree: f.tree, engine, id: undefined }));
   assert.deepEqual(issues, []);
   await running;
   assert.equal(objects.size, 0);
 });
 
-test('identity log redaction handles passwords split between chunks', async () => {
+interface Filter { (chunk: Buffer): void; flush(): void }
+function writable(value: unknown): value is Filter {
+  return typeof value === 'function' && 'flush' in value && typeof value.flush === 'function';
+}
+
+void test('identity log redaction handles passwords split between chunks', async () => {
   const { redactLogStream } = await import('../src/run/logs.js');
-  const chunks = [];
-  const write = redactLogStream((chunk) => chunks.push(chunk), ['invented-iris-password']);
+  const chunks: Buffer[] = [];
+  const write: unknown = redactLogStream((chunk: Buffer) => chunks.push(chunk), ['invented-iris-password']);
+  assert.ok(writable(write));
   write(Buffer.from('source: invented-iris-'));
   write(Buffer.from('password\nnext'));
   write.flush();
   assert.equal(Buffer.concat(chunks).toString(), 'source: [redacted]\nnext');
 });
 
-test('identities are stable except for the password, scoped and removed with the run', async (t) => {
+void test('identities are stable except for the password, scoped and removed with the run', async (t) => {
   const getPassword = 'if (!process.env.PASS || process.env.MAIL !== "lark@example.test" || process.env.WHO !== "lark") process.exit(3); console.log(process.env.PASS);';
   const environment = { PASS: ref('password'), MAIL: ref('email'), WHO: ref('username') };
   const f = await fixture(t, {
@@ -412,47 +438,48 @@ test('identities are stable except for the password, scoped and removed with the
     checks: { login: { argv: [process.execPath, '-e', getPassword], environment, authenticated: true } },
   });
   const review = await f.approve();
-  const cli = (command, ...args) => promisify(execFile)(process.execPath, [
+  const cli = (command: string, ...args: string[]): Promise<unknown> => promisify(execFile)(process.execPath, [
     launcher, command, ...args, '--tree', f.tree, '--run-store', f.store,
-  ], { timeout: 5_000, env: { TMPDIR: dirname(f.tree), HOME: dirname(f.tree) } }).then(({ stdout }) => JSON.parse(stdout));
-  const identities = [];
+  ], { timeout: 5_000, env: { TMPDIR: dirname(f.tree), HOME: dirname(f.tree) } }).then(({ stdout }): unknown => JSON.parse(stdout));
+  const identities: Login[] = [];
   for (let i = 0; i < 2; i++) {
     const run = await runFixture(f);
     const id = run.result.id;
     let login;
     try {
-      const selected = await cli('logins', ...(i ? [id] : []));
+      const selected = loginData(await cli('logins', ...(i ? [id] : [])));
       assert.equal(selected.id, id);
       login = selected.identities.lark;
       assert.equal(login.email, 'lark@example.test');
       assert.equal(login.username, 'lark');
       assert.ok(login.password.length >= 32);
       identities.push(login);
-      assert.equal((await checkRun({ ...f, id })).checks[0].status, 'passed');
+      assert.equal((await checkRun({ ...f, id })).checks[0]?.status, 'passed');
       const journal = await readFile(join(f.store, id + '.json'), 'utf8');
-      const logs = (await readRunLog({ ...f, id })).text;
+      const logs = logData(await readRunLog({ ...f, id })).text;
       const listing = await cli('ls');
-      const plan = planReport(await compilePlan(f), true);
+      const plan: unknown = planReport(await compilePlan(f), true);
       for (const result of [journal, logs, listing, plan, review, run.result]) {
         assert.ok(!JSON.stringify(result).includes(login.password));
       }
-      const { workPath } = await openRunStore(f.store);
+      const { workPath } = await openJournal(f.store);
       assert.equal((await stat(join(workPath(id), 'identities.json'))).mode & 0o777, 0o600);
     } finally { await run.stop(); }
     await assert.rejects(cli('logins', id), (error) =>
-      !error.stderr.includes(login.password) && JSON.parse(error.stderr).error.code === 'RUN_LOGINS_UNAVAILABLE');
+      error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' &&
+      !error.stderr.includes(login.password) && errorData(JSON.parse(error.stderr)).error.code === 'RUN_LOGINS_UNAVAILABLE');
     await assert.rejects(stat(join(f.store, id + '.work')), { code: 'ENOENT' });
   }
-  assert.notEqual(identities[0].password, identities[1].password);
+  assert.notEqual(identities[0]?.password, identities[1]?.password);
 });
 
-test('Postgres accepts migrated rows, keeps an app login, and repeats rows across two runs', {
-  skip: process.env.SBX_TEST_DOCKER !== '1', timeout: 90_000,
+void test('Postgres accepts migrated rows, keeps an app login, and repeats rows across two runs', {
+  skip: process.env['SBX_TEST_DOCKER'] !== '1', timeout: 90_000,
 }, async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
   const { marks } = await import('../src/run/store.js');
   const { seedDatabase } = await import('../src/seed/postgres.ts');
-  const socket = process.env.SBX_TEST_DOCKER_SOCKET ?? '/var/run/docker.sock';
+  const socket = process.env['SBX_TEST_DOCKER_SOCKET'] ?? '/var/run/docker.sock';
   const preflight = dockerBackend(socket);
   let image;
   try {
@@ -545,12 +572,13 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
     let session;
     try {
       session = await runFixture(f, { engine });
-      const record = await (await openRunStore(f.store)).read(session.result.id);
+      const record = await readRecord(f.store, session.result.id);
       t.diagnostic('created ' + JSON.stringify(record.resources.map(({ kind, id, name }) => ({ kind, id, name }))));
       t.diagnostic('recorded fixture processes ' + JSON.stringify(record.processes.map(({ pid, state }) => ({ pid, state }))));
       assert.equal(record.resources.filter(({ kind }) => kind === 'volume').length, 1);
       const container = record.resources.find(({ kind }) => kind === 'container');
-      const results = session.result.seeds.populate.tables;
+      const results = session.result.seeds?.['populate']?.tables;
+      assert.ok(results && container);
       assert.deepEqual(results.map(({ table, status, rows }) => [table, status, rows]), [
         ['accounts', 'app', undefined], ['appendix', 'seeded', 4], ['blocked', 'skipped', undefined],
         ['docket', 'seeded', 4], ['docket_leaf', 'skipped', undefined],
@@ -559,10 +587,10 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
         ['ledger', 'skipped', undefined],
         ['no_write', 'skipped', undefined], ['no_write_leaf', 'skipped', undefined], ['preface', 'skipped', undefined], ['é"chalk\n\\! ignored', 'skipped', undefined],
       ]);
-      assert.equal(results.find(({ table }) => table === 'blocked').sqlstate, '23514');
-      assert.equal(results.find(({ table }) => table === 'blocked').constraint, 'blocked_x_check');
-      assert.equal(results.find(({ table }) => table === 'no_write').reason, 'SEED_FOREIGN_TABLE');
-      assert.equal(results.find(({ table }) => table === 'keepcase').reason, 'SEED_PARTITION_POLICY');
+      assert.equal(results.find(({ table }) => table === 'blocked')?.sqlstate, '23514');
+      assert.equal(results.find(({ table }) => table === 'blocked')?.constraint, 'blocked_x_check');
+      assert.equal(results.find(({ table }) => table === 'no_write')?.reason, 'SEED_FOREIGN_TABLE');
+      assert.equal(results.find(({ table }) => table === 'keepcase')?.reason, 'SEED_PARTITION_POLICY');
       const sql = `SELECT json_build_object(
         'guild', (SELECT json_agg(g ORDER BY a,b) FROM guild g),
         'docket', (SELECT json_agg(stamp ORDER BY stamp) FROM docket_leaf),
@@ -577,16 +605,16 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
         ['/usr/bin/env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin', 'psql', '-XqwAt', '-h', '/var/run/postgresql',
           '-U', 'wren', '-d', 'shale', '-v', 'ON_ERROR_STOP=1', '-c', sql], { timeoutMs: 8000 });
       assert.equal(reply.code, 0);
-      const result = JSON.parse(reply.stdout);
+      const result = counts(JSON.parse(reply.stdout));
       assert.equal(Number(result.login), 1);
       assert.equal(Number(result.keepcase), 0);
       assert.equal(result.docket.length, 4);
       contents.push(result);
       if (iteration === 0) {
         // A running app can hold a lock. The seed reports that table instead of waiting it out.
-        const execute = (argv, command) =>
+        const execute = (argv: string[], command: { timeoutMs: number; signal?: AbortSignal }) =>
           engine.exec(container.id, { id: container.id, labels: marks(record, container) }, argv, command);
-        const client = (text) => execute(['/usr/bin/env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin', 'psql', '-XqwAt',
+        const client = (text: string) => execute(['/usr/bin/env', '-i', 'PATH=/usr/local/bin:/usr/bin:/bin', 'psql', '-XqwAt',
           '-h', '/var/run/postgresql', '-U', 'wren', '-d', 'shale', '-v', 'ON_ERROR_STOP=1', '-c', text],
         { timeoutMs: 20_000 });
         assert.equal((await client('CREATE SCHEMA busy; CREATE TABLE busy.pinned (x integer)')).code, 0);
@@ -596,8 +624,8 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
         for (let attempt = 0; (await client(held)).stdout.trim() !== '1'; attempt++) {
           assert.ok(attempt < 50, 'The fixture lock was not taken.');
         }
-        const report = { seed: 1, tables: [] };
-        await seedDatabase({ ...baseSeed, schemas: ['busy'], tables: {} }, report, execute,
+        const report: Report = { seed: 1, tables: [] };
+        await seedDatabase({ ...baseSeed, schemas: ['busy'], tables: {}, rows: 10 }, report, execute,
           new AbortController().signal, 30_000);
         assert.deepEqual(report.tables.map(({ status, reason, sqlstate }) => [status, reason, sqlstate]),
           [['skipped', 'SEED_REFUSED', '55P03']]);
@@ -617,7 +645,7 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
   assert.deepEqual(contents[0], contents[1]);
 });
 
-test('seeders share one set of steps, and the dialect is swappable', async () => {
+void test('seeders share one set of steps, and the dialect is swappable', async () => {
   const { seeders } = await import('../src/seed/index.ts');
   const { seedWith } = await import('../src/seed/steps.ts');
   const { columnTypes, generateRows } = await import('../src/seed/generate.ts');
@@ -627,8 +655,8 @@ test('seeders share one set of steps, and the dialect is swappable', async () =>
     const column = { name: 'c', type, notNull: true, labels: ['a'] };
     assert.notEqual(generateRows({ schema: 's', name: 't', columns: [column], unique: [], foreignKeys: [] }, 1, 1)[0], undefined, type);
   }
-  const calls = [];
-  const memory = {
+  const calls: [string, number][] = [];
+  const memory: Seeder<(step: string) => string> = {
     type: 'memory', label: 'Memory',
     connect: () => (step) => step,
     catalog: async () => [
@@ -644,9 +672,40 @@ test('seeders share one set of steps, and the dialect is swappable', async () =>
     readable: (table) => table.kind !== 'f',
     excluded: (table) => (table.kind === 'f' ? 'SEED_FOREIGN_TABLE' : undefined),
   };
-  const report = { seed: 1, tables: [] };
-  await seedWith(memory, { schemas: ['app'], rows: 3, tables: {} }, report, undefined, AbortSignal.timeout(5_000));
+  const report: Report = { seed: 1, tables: [] };
+  await seedWith(memory, { schemas: ['app'], rows: 3, tables: {} }, report, () => assert.fail('unexpected command'), AbortSignal.timeout(5_000));
   assert.deepEqual(calls, [['teams', 3], ['people', 3]]);
   assert.deepEqual(report.tables.map(({ table, status, reason }) => [table, status, reason]),
     [['people', 'seeded', undefined], ['remote', 'skipped', 'SEED_FOREIGN_TABLE'], ['teams', 'seeded', undefined]]);
+});
+
+void test('generation bounds include retries, impossible unique keys and unsafe seeds', async () => {
+  const { generateRows, maxTableRows } = await import('../src/seed/generate.ts');
+  const flags = table('flags', [column('active', 'bool')], { unique: [unique('active')] });
+  assert.deepEqual(generateRows(flags, 0, 1), []);
+  for (const count of [-1, 0.5, maxTableRows + 1]) {
+    assert.throws(() => generateRows(flags, count, 1), { code: 'SEED_LIMIT' });
+  }
+  assert.throws(() => generateRows(flags, 1, Number.MAX_SAFE_INTEGER + 1), { code: 'SEED_LIMIT' });
+  assert.throws(() => generateRows(flags, 3, 1), { code: 'SEED_UNIQUE_LIMIT' });
+  const wide = table('wide', Array.from({ length: 101 }, (_, i) => column(String(i), 'bool', { generated: true })));
+  assert.throws(() => generateRows(wide, maxTableRows, 1), { code: 'SEED_GENERATION_LIMIT' });
+});
+
+void test('nullable cycles and overlapping references respect match and uniqueness policies', async () => {
+  const { generateRows, orderTables } = await import('../src/seed/generate.ts');
+  const a = table('a', [column('x', 'int4')], { foreignKeys: [fk(['x'], 'b', ['x'])] });
+  const b = table('b', [column('x', 'int4', { notNull: false })], {
+    foreignKeys: [{ ...fk(['x'], 'a', ['x']), match: 'full' }], unique: [unique('x')],
+  });
+  assert.deepEqual(orderTables([a, b]), [b, a]);
+  assert.deepEqual(generateRows(b, 2, 1), [{ x: null }, { x: null }]);
+  b.unique = [{ columns: ['x'], nullsNotDistinct: true }];
+  assert.throws(() => generateRows(b, 2, 1), { code: 'SEED_UNIQUE_LIMIT' });
+  const twin = table('twin', [column('x', 'int4')], {
+    unique: [unique('x')], foreignKeys: [fk(['x'], 'a', ['x']), fk(['x'], 'b', ['x'])],
+  });
+  assert.deepEqual(generateRows(twin, 1, 3, [[[7]], [[null], [7]]]), [{ x: 7 }]);
+  assert.throws(() => generateRows(twin, 1, 3, [[[7]], [[8]]]), { code: 'SEED_UNIQUE_LIMIT' });
+  assert.throws(() => generateRows(twin, 2, 3, [[[7]], [[7]]]), { code: 'SEED_UNIQUE_LIMIT' });
 });

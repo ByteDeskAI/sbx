@@ -125,8 +125,6 @@ test/providers.test.js
 test/recipes.test.js
 test/runtime.test.js
 test/sample-evidence.test.js
-test/seed.test.js
-test/seeders.test.js
 test/settings-upgrade.test.js
 test/sources.test.js
 test/spi.test.js
