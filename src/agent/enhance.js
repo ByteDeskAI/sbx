@@ -156,6 +156,7 @@ export async function enhanceCommandOutput({
       answer = await candidate.gateway.ask({
         command: candidate.command,
         target: candidate.target,
+        binding: candidate.binding,
         root: candidate.root ?? root,
         machine: candidate.machine ?? machine,
         prompt: fullPrompt,

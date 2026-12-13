@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { availableTargets, detectionIds, notification, voice } from './roles.ts';
 import { validScan, validRedaction, validSecrets, verdict } from './enforcement.ts';
 import { consumers, network } from './bindings.ts';
 import { redact as redactString } from '../detect/facts.js';
@@ -64,18 +66,17 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
   const singleton = await resolveSingletonProvider(spi.spiHome, consumers.discovery.contract, { ...consumers.discovery, env: machine.env });
 
   let detectedIds = [];
-  const harnesses = {};
+  const harnesses = Object.create(null);
   let ok = false;
   let transport = null;
 
   if (singleton.provider) {
     const call = await invokeProviderRecord(singleton.provider, 'detect', { scope: 'global', repoRoot: root ?? null }, { roots });
-    if (call.ok && isMap(call.result)) {
+    const ids = call.ok && detectionIds(call.result);
+    if (ids) {
       ok = true;
       transport = call.transport ?? null;
-      detectedIds = Array.isArray(call.result.detectedIds)
-        ? call.result.detectedIds.filter((id) => typeof id === 'string')
-        : [];
+      detectedIds = ids;
       if (isMap(call.result.harnesses)) {
         for (const [id, info] of Object.entries(call.result.harnesses)) {
           if (isMap(info)) harnesses[id] = { ...info, id };
@@ -87,12 +88,16 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
   // Merge collection contributors from `harness-catalog@1` with per-provider error isolation.
   const catalogProviders = await resolveOrderedProviders(spi.spiHome, consumers.catalog.contract, consumers.catalog);
   const catalogDefinitions = [];
+  const included = new Set();
   for (const rec of catalogProviders) {
     try {
       const res = await invokeProviderRecord(rec, 'list-definitions', {}, { roots });
-      const defs = Array.isArray(res.result?.definitions) ? res.result.definitions : [];
+      const defs = res.ok && Array.isArray(res.result?.definitions) ? res.result.definitions : [];
       for (const def of defs) {
-        if (!isMap(def) || typeof def.id !== 'string') continue;
+        if (!isMap(def) || typeof def.id !== 'string' || !def.id || included.has(def.id) ||
+            typeof def.name !== 'string' || (def.binaries !== undefined &&
+              (!Array.isArray(def.binaries) || !def.binaries.every(item => typeof item === 'string')))) continue;
+        included.add(def.id);
         catalogDefinitions.push(def);
         if (!harnesses[def.id]) {
           harnesses[def.id] = {
@@ -137,25 +142,28 @@ export async function listInvocationTargets({ root, machine = {}, signal } = {})
     timeoutMs: 5_000,
     signal,
   });
-  if (!outcome.ok || !isMap(outcome.result)) {
-    return { ok: false, provider: resolved.provider.descriptor.id, targets: [], defaultTarget: null };
-  }
+  const selection = outcome.ok && availableTargets(outcome.result);
+  if (!selection) return { ok: false, provider: resolved.provider.descriptor.id, targets: [], defaultTarget: null };
   return {
     ok: true,
     provider: resolved.provider.descriptor.id,
-    targets: Array.isArray(outcome.result.targets) ? outcome.result.targets : [],
-    defaultTarget: typeof outcome.result.defaultTarget === 'string' ? outcome.result.defaultTarget : null,
+    binding: providerKey(resolved.provider),
+    ...selection,
   };
 }
 
-export async function invokeSpiAgent({ target, prompt, root, machine = {}, timeoutMs = 30_000, signal } = {}) {
+function providerKey(record) {
+  return createHash('sha256').update(JSON.stringify(record.descriptor)).digest('hex');
+}
+
+export async function invokeSpiAgent({ target, binding, prompt, root, machine = {}, timeoutMs = 30_000, signal } = {}) {
   const spi = await readSpiSettings(root, machine);
   if (!spi.invocation) {
     throw new DiscoveryError('AGENT_UNAVAILABLE', 'SPI agent invocation is disabled in settings.');
   }
   const resolved = await resolveSingletonProvider(spi.spiHome, consumers.invocation.contract, { ...consumers.invocation, env: machine.env });
-  if (!resolved.provider) {
-    throw new DiscoveryError('AGENT_UNAVAILABLE', 'No agent-invocation@0.1 provider is registered.');
+  if (!resolved.provider || (binding !== undefined && providerKey(resolved.provider) !== binding)) {
+    throw new DiscoveryError('AGENT_UNAVAILABLE', 'The selected invocation provider is no longer available.');
   }
   const outcome = await invokeProviderRecord(
     resolved.provider,
@@ -168,7 +176,7 @@ export async function invokeSpiAgent({ target, prompt, root, machine = {}, timeo
     throw new DiscoveryError(code, outcome.error?.message ?? `SPI invocation failed for "${target}".`);
   }
   const reply = outcome.result;
-  if (!isMap(reply) || reply.ok === false || typeof reply.output !== 'string') {
+  if (!isMap(reply) || reply.ok !== true || reply.target !== target || reply.truncated === true || typeof reply.output !== 'string') {
     throw new DiscoveryError('AGENT_RESPONSE', `SPI agent "${target}" did not return valid text output.`);
   }
   return {
@@ -368,11 +376,8 @@ export async function resolveVoiceDirectives({ root, machine = {}, signal } = {}
     {},
     { roots: root ? [root] : [], timeoutMs: 4_000, signal },
   );
-  if (!outcome.ok || !isMap(outcome.result)) return null;
-  const directives = outcome.result.directives ?? outcome.result.markdown ?? outcome.result.prompt;
-  return typeof directives === 'string' && directives.trim()
-    ? { provider: resolved.provider.descriptor.id, directives: directives.trim() }
-    : null;
+  if (!outcome.ok || !voice(outcome.result)) return null;
+  return { provider: resolved.provider.descriptor.id, directives: outcome.result.systemPrompt.trim() };
 }
 
 /**
@@ -392,16 +397,16 @@ export async function publishRunNotification({ event, root, machine = {} } = {})
   if (!resolved.provider) return { sent: false };
 
   const text = event.type === 'status'
-    ? `Sandbox run ${event.run} moved to ${event.to}${event.reason ? ` (${event.reason})` : ''}.`
+    ? `Sandbox run ${event.run} moved to ${event.to}.`
     : `Sandbox run ${event.run} had a failing check (${event.checks.filter((c) => c.status === 'failed').map((c) => c.id).join(', ')}).`;
 
   const outcome = await invokeProviderRecord(
     resolved.provider,
     'send',
-    { recipient: spi.messaging.recipient, body: text, message: text },
+    notification(spi.messaging.recipient, text, event.run, event.generation),
     { roots: root ? [root] : [], timeoutMs: 4_000 },
   );
-  return { sent: Boolean(outcome.ok), provider: resolved.provider.descriptor.id };
+  return { sent: outcome.ok === true && outcome.result?.delivered === true, provider: resolved.provider.descriptor.id };
 }
 
 export { handleContextProviderRequest, provideWorkspaceContext } from './context.ts';
@@ -425,7 +430,13 @@ export async function spiStatusReport({ tree, machine = {} } = {}) {
       contracts.push({ ...common, provider: res.provider?.descriptor.id ?? null, tier: res.tier });
     } else {
       const list = await resolveOrderedProviders(spi.spiHome, contract, spec);
-      contracts.push({ ...common, providers: list.map((r) => r.descriptor.id) });
+      const providers = list.map((r) => r.descriptor.id);
+      if (spec === consumers.command) {
+        const networkProviders = await resolveOrderedProviders(spi.spiHome, contract, network);
+        contracts.push({ ...common, providers, coverage: {
+          'evaluate-command': providers, 'evaluate-network': networkProviders.map(r => r.descriptor.id),
+        } });
+      } else contracts.push({ ...common, providers });
     }
   }
   contracts.push({

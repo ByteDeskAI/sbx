@@ -29,8 +29,8 @@ agentGateways.register({ type: 'acp', contacts: true, ask: promptAgent });
 agentGateways.register({
   type: 'spi',
   contacts: true,
-  ask: ({ target, prompt, root, machine, limits, signal }) =>
-    invokeSpiAgent({ target, prompt, root, machine, timeoutMs: limits?.promptMs ?? 30_000, signal }),
+  ask: ({ target, binding, prompt, root, machine, limits, signal }) =>
+    invokeSpiAgent({ target, binding, prompt, root, machine, timeoutMs: limits?.promptMs ?? 30_000, signal }),
 });
 
 const fail = (code, message, location) => { throw new DiscoveryError(code, message, location); };
@@ -238,16 +238,14 @@ export async function resolveHarnessChain(root, machine = {}, selection = {}) {
     }
 
     // 4. Injected `agent-invocation@0.1` target
-    const targetMatch = invocation.ok && (
-      invocation.targets.some((t) => t?.id === id || t?.harness === id) ||
-      info?.detected === true
-    );
+    const targetMatch = invocation.targets.find(t => t.id === id) ?? invocation.targets.find(t => t.harness === id);
     if (targetMatch) {
       candidates.push({
         id,
         available: true,
         gateway: agentGateways.get('spi'),
-        target: id,
+        target: targetMatch.id,
+        binding: invocation.binding,
         root,
         machine,
         allow: [],

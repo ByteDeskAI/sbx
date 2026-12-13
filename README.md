@@ -2116,6 +2116,8 @@ spi:
     recipient: room://sbx
 ```
 
+- Agent selection uses ready or degraded targets from the selected provider. If that registration changes before invocation, sbx refuses the stale selection. Catalog definitions use the first valid entry for each ID in provider order.
+- Voice directives come from the validated profile’s `systemPrompt`. Notifications send `to`, `body` and a run/generation `correlationId`. Only an explicit `delivered: true` counts as delivery. Notification failures never change run state.
 - `sbx spi status [--tree <directory>]` reports active SPI home, detected harnesses, and the binding tier/provider of all consumed and provided contracts.
 - `sbx spi context-provider [--run-store <directory>]` implements `context-provider@1` (`collect` over v0.2 NDJSON stdio) so coding harnesses can inject live sandbox run IDs, gateway origins, and loopback ports into agent context. Include `contract: "context-provider@1"` and an absolute `params.repoRoot` in the request. Missing workspace scope returns an empty collection. Stale runs contribute no endpoint addresses.
 - `${secrets.<NAME>}` in `sandbox/v1alpha2` keeps only the secret key name in the compiled plan and pins `{ kind: "secret", scope: { phase, name } }` in the trust grant (`TRUST_SECRET`). At `sbx up`, values are resolved in memory via `secret-provider@0.1` (`resolve-env`), scrubbed from logs, and never written to the run journal or events file.
