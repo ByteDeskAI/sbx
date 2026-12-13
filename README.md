@@ -3157,3 +3157,60 @@ acknowledgements and pending deliveries before connecting clients. Keep the
 source intact. If the replacement has accepted writes, preserve those changes
 before rolling back. Application-specific state outside JetStream needs its
 own recovery checks.
+
+### Checking Node extensions across a restart
+
+A broker health check alone cannot verify an application worker. In the
+Agent Bus fixture, the Alpine authority image lacked Node. The supervisor
+skipped both `traffic` and `response-time`, so that workaround did not test
+event processing or checkpoint recovery. Alpine on the broker is fine.
+
+To repeat the compatibility check, use a temporary project, grant store and
+run journal. Start all containers through SBX on a private network without
+published ports. Use the following inputs from the application repositories.
+
+- Run NATS Server 2.15.3 with `-js -sd /data`. Give only the broker a
+  persistent volume at `/data`. Use a separate NATS CLI 0.5.0 client to
+  read checkpoints on the same network.
+- Mount the Linux Agent Bus binary (revision `9a458e9`) and synthetic config
+  read-only in a `node:24-bookworm-slim` authority. Point both the NATS
+  adapter and mailbox at `nats://broker:4222` with provisioning enabled.
+  Use namespace `fixture`, fresh identities and an empty authority cache.
+  Run `agent-bus nats serve nats`.
+- Pack `traffic` (`97c9970`) and `response-time` (`45d3a22`) with
+  `agent-bus extension pack`. Serve the manifests, checksums and archives
+  through a temporary release API on the installer's loopback interface.
+  Set `AGENT_BUS_EXTENSION_API_BASE` there and run
+  `agent-bus extension install ryanhelms/agent-bus-<name>@v0.1.0 --enable --json`
+  for each package. Leave static extensions disabled.
+
+Wait for both entries in `agent-bus extension supervisor --json` to show
+`ready`, positive PIDs and zero dead letters. Send a signed direct question
+with `--marker QUESTION --needs answer` and have the recipient reply to its
+actual ID with `--marker ANSWER`. Use distinct recipient aliases for new
+sessions. A retained directory can resolve a reused alias to multiple sessions.
+
+Check `agent-bus extension health <name> --json` for `source=supervisor`.
+A standalone probe can return empty counters before a worker is ready.
+For a quiet fixture, verify the following metrics.
+
+| Worker | Expected after one pair |
+| --- | --- |
+| traffic | Two messages, both direct, one question, one answer, one reply and one request needing an answer |
+| response-time | One request, one answer, zero outstanding and last latency equal to the difference between envelope timestamps |
+
+Read `ext.cp.<name>` in KV bucket `ABEXT_CHECKPOINT_fixture` for each
+worker. Poll until the supervisor's `last_seq` matches the stored `seq`. Pause writes,
+bring down only the fixture run and restart with the same broker volume,
+a fresh authority and the release API offline. Wait for new supervisors to
+take over the leases. Check for unchanged checkpoints and zero processed
+posts before sending a second unique pair. Require the same metrics for
+that pair alone and advancing checkpoints for both workers. Filtered events
+can advance a checkpoint even when the worker has counted no messages.
+
+In the isolated Node 24 run, both checkpoints went from 4 to 4 to 8.
+Fresh workers counted zero old posts with the package server offline.
+The two pairs measured 140 ms and 81 ms respectively, matching their
+timestamps. Neither worker reported a dead letter. Sequence numbers and
+latencies vary with the fixture. This tests completed pairs across a quiet
+restart. It does not establish recovery of an unanswered in-memory request.
