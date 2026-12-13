@@ -1,3 +1,4 @@
+import { decodeResponse } from './wire.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -257,10 +258,19 @@ function getTransportConfig(descriptor, kind) {
 }
 
 /**
+ * @typedef {{roots?: readonly string[], timeoutMs?: number, signal?: AbortSignal}} TransportOptions
+ */
+
+/**
+ * @param {SpiProviderDescriptor} descriptor
+ * @param {string} op
+ * @param {object} params
+ * @param {TransportOptions} [options]
  * Executes a v0.2 NDJSON `exec` provider call inside a clean, detached process group.
  * Refuses any executable inside `roots` (checkout roots).
  */
 export async function invokeExecTransport(descriptor, op, params, { roots = [], timeoutMs = 5_000, signal } = {}) {
+  if (signal?.aborted) return { ok: false, error: { code: 'ABORTED', message: 'SPI invocation aborted.' } };
   const execCfg = getTransportConfig(descriptor, 'exec');
   if (!isMap(execCfg) || typeof execCfg.command !== 'string' || !isAbsolute(execCfg.command)) {
     return { ok: false, error: { code: 'UNAVAILABLE', message: `Provider "${descriptor.id}" has no valid absolute exec command.` } };
@@ -328,8 +338,6 @@ export async function invokeExecTransport(descriptor, op, params, { roots = [], 
     };
 
     const onAbort = () => finish({ ok: false, error: { code: 'ABORTED', message: 'SPI invocation aborted.' } });
-    signal?.addEventListener('abort', onAbort, { once: true });
-    if (signal?.aborted) return onAbort();
 
     const timer = setTimeout(() => {
       finish({ ok: false, error: { code: 'TIMEOUT', message: `SPI provider "${descriptor.id}" timed out after ${effectiveTimeout} ms.` } });
@@ -339,6 +347,10 @@ export async function invokeExecTransport(descriptor, op, params, { roots = [], 
       finish({ ok: false, error: { code: 'UNAVAILABLE', message: err.message } });
     });
 
+    child.stdin.on('error', () => {});
+    child.stderr.resume();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) return onAbort();
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       stdout += chunk;
@@ -347,36 +359,14 @@ export async function invokeExecTransport(descriptor, op, params, { roots = [], 
       }
     });
 
-    child.on('close', () => {
-      const line = stdout.split('\n').map((s) => s.trim()).find(Boolean);
-      if (!line) {
-        return finish({ ok: false, error: { code: 'UNAVAILABLE', message: `SPI provider "${descriptor.id}" produced no output.` } });
+    child.on('close', (code) => {
+      if (settled) return;
+      if (code !== 0 || !stdout.trim()) {
+        return finish({ ok: false, error: { code: 'UNAVAILABLE', message: 'SPI provider did not complete.' } });
       }
-      try {
-        const parsed = JSON.parse(line);
-        if (!isMap(parsed)) {
-          return finish({ ok: false, error: { code: 'PROTOCOL', message: 'Invalid SPI response object.' } });
-        }
-        if (parsed.ok === false) {
-          return finish({
-            ok: false,
-            provider: descriptor.id,
-            transport: 'exec',
-            error: isMap(parsed.error) ? parsed.error : { code: 'PROVIDER_ERROR', message: 'SPI provider returned ok: false.' },
-          });
-        }
-        return finish({
-          ok: true,
-          provider: descriptor.id,
-          transport: 'exec',
-          result: parsed.result ?? parsed,
-        });
-      } catch {
-        return finish({ ok: false, error: { code: 'PROTOCOL', message: 'SPI provider output was not valid JSON.' } });
-      }
+      finish(decodeResponse(stdout, reqId, descriptor.id));
     });
 
-    child.stdin.on('error', () => {});
     child.stdin.end(payload);
   });
 }
