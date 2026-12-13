@@ -8,7 +8,7 @@ import Ajv from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import first from '../schema/sandbox-v1alpha1.json' with { type: 'json' };
 import second from '../schema/sandbox-v1alpha2.json' with { type: 'json' };
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { decodeYaml, toData } from '../src/compose/yaml.ts';
 import { fact } from '../src/detect/facts.js';
 import { mergeFacts } from '../src/detect/index.js';

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import schema from '../schema/config-v1alpha1.json' with { type: 'json' };
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { createRegistry } from '../src/providers/registry.ts';
 import { runCommand } from '../src/run/cli.js';
 import { doctor } from '../src/run/doctor.js';

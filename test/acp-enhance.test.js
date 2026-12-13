@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { commands, dispatch, usageText } from '../src/commands/index.js';
+import { commands, dispatch, usageText } from '../src/commands/index.ts';
 import { resolveCommandOutputSchema } from '../src/commands/schemas.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));

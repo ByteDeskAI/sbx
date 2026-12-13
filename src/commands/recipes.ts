@@ -1,6 +1,7 @@
+import type { Action } from './dispatch.ts';
 import { failures, text } from './options.ts';
 
-export const recipeCommands = [{
+export const recipeCommands: Action[] = [{
   type: 'recipes',
   usage: ['recipes [--tree <directory>]'],
   options: { tree: text, 'plugin-store': text },

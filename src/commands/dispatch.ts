@@ -11,7 +11,7 @@ import { resolveCommandOutputSchema } from './schemas.ts';
 
 import type { Command, CommandCatalog } from './registry.ts';
 import type { Machine } from '../wiring/contracts.ts';
-import type { Data } from '../compose/yaml.ts';
+import type { CommandResult } from './result.ts';
 
 interface Failure {
   readonly code: string;
@@ -33,7 +33,26 @@ interface DispatchOptions {
   readonly err?: Write;
 }
 type Parsed = string | boolean | (string | boolean)[] | undefined;
-interface Values {
+export interface Values {
+  profile?: string;
+  confirm?: string;
+  seed?: string;
+  app?: string;
+  compose?: string;
+  config?: string;
+  input?: string[];
+  write?: boolean;
+  all?: boolean;
+  apply?: boolean;
+  explain?: boolean;
+  'plugin-store'?: string;
+  'grant-store'?: string;
+  'run-store'?: string;
+  'docker-socket'?: string;
+  'env-templates'?: boolean;
+  'suggest-file'?: string[];
+  'linked-root'?: string[];
+  'exec-dir'?: string[];
   [name: string]: Parsed;
   help?: boolean;
   version?: boolean;
@@ -51,19 +70,22 @@ export interface CommandInput {
   readonly launcher: string | undefined;
   readonly machine: Machine | undefined;
   readonly out: Write;
-  readonly print: (result: Data) => void;
+  readonly print: (result: CommandResult) => void;
   readonly values: Values;
   readonly positionals: string[];
 }
-type Action = Command<CommandInput, Data | undefined>;
+export type Action = Command<CommandInput, CommandResult>;
 type Commands = CommandCatalog<Action>;
 
 function flags(value: Record<string, Parsed>): value is Values {
-  return ['help', 'version', 'json', 'detect', 'suggest', 'watch', 'acp'].every(key =>
+  return ['help', 'version', 'json', 'detect', 'suggest', 'watch', 'acp', 'write', 'all', 'apply', 'explain', 'env-templates'].every(key =>
     value[key] === undefined || typeof value[key] === 'boolean') &&
-    ['tree', 'prompt', 'harness'].every(key => value[key] === undefined || typeof value[key] === 'string') &&
-    (value['harness-or-first-available'] === undefined || (Array.isArray(value['harness-or-first-available']) &&
-      value['harness-or-first-available'].every(item => typeof item === 'string')));
+    ['tree', 'prompt', 'harness', 'profile', 'seed', 'app', 'confirm', 'compose', 'config',
+      'plugin-store', 'grant-store', 'run-store', 'docker-socket'].every(key => value[key] === undefined || typeof value[key] === 'string') &&
+    ['harness-or-first-available', 'input', 'suggest-file', 'linked-root', 'exec-dir'].every(key => {
+      const list = value[key];
+      return list === undefined || (Array.isArray(list) && list.every(item => typeof item === 'string'));
+    });
 }
 
 export const usageText = (registry: Commands): string => `Usage:
