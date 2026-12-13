@@ -56,7 +56,6 @@ src/trust/store.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js
-test/conformance.test.js
 test/control.test.js
 test/detect.test.js
 test/detectors.test.js
