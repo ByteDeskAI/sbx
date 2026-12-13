@@ -55,7 +55,10 @@ export function forwarders({ run, engine, processes, signal }: Context): Forward
       const opened: Active[] = [];
       try {
         for (const { target, protocol } of ports) {
-          const port = await automaticPort(taken);
+          const port: unknown = await automaticPort(taken);
+          if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
+            throw new RunError('PORT_ALLOCATION', 'Could not allocate a fresh loopback port.');
+          }
           taken.add(port);
           const forward: Binding = { target, protocol, host: loopback, port };
           opened.push(await launch(id, forward));
