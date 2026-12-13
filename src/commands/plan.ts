@@ -86,7 +86,7 @@ export const planCommands: Action[] = [
       (values.suggest === true || values['suggest-file'] === undefined),
     async execute({ values, machine }) {
       if (values.detect) {
-        const { initDetected } = await import('../detect/propose.js');
+        const { initDetected } = await import('../detect/propose.ts');
         const { engineFlags } = await import('../wiring/index.ts');
         const { tree, app, profile, 'env-templates': envTemplates } = values;
         const { suggest, 'suggest-file': suggestFiles, harness, 'harness-or-first-available': harnessOrFirstAvailable } = values;

@@ -1,5 +1,11 @@
+import type { Tier, Kind } from './facts.ts';
+import type { Merged } from './merge.ts';
+import type { Machine } from './machine.ts';
+import type { Reviewed, Subject, Match, Item, Service, App, Job, Binding } from './proposal.ts';
+interface Tagged { image: string; version: string }
+interface Recipes { match(image: string): {image: string; generated?: {key: string}[]} | undefined }
 import { imageParts, repository, tagVersion } from './hints.ts';
-import { frameworkServers, runtimeImages, runtimeOfCommand, serviceCatalog } from './services.js';
+import { frameworkServers, runtimeImages, runtimeOfCommand, serviceCatalog } from './services.ts';
 import { satisfies } from './versions.ts';
 
 // Matching: the repo says what it needs, the machine scan says what is available, and each need gets
@@ -23,59 +29,59 @@ export const decisionCodes = Object.freeze([
 ]);
 
 const idPattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
-const reviewed = (tier) => ['inferred', 'suggested'].includes(tier);
-const sources = (fact) => fact.evidence.map(({ file, line }) => ({ file, line, tier: fact.tier }));
-const agreeing = (fact) => fact.overridden.filter(({ agrees }) => agrees)
+const reviewed = (tier: Tier) => ['inferred', 'suggested'].includes(tier);
+const sources = (fact: Merged) => fact.evidence.map(({ file, line }) => ({ file, line, tier: fact.tier }));
+const agreeing = (fact: Merged) => fact.overridden.filter(({ agrees }) => agrees)
   .map(({ tier, source: { file, line } }) => ({ file, line, tier }));
-const label = (name) => name[0].toUpperCase() + name.slice(1);
+const label = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
 
 /** Splits a command into argv. Returns undefined for anything a shell would have to interpret. */
-export function argvOf(command) {
+export function argvOf(command?: string): string[] | undefined {
   if (typeof command !== 'string' || !command.trim() || /[^A-Za-z0-9_@%+=:,./\s-]/.test(command)) return undefined;
   return command.trim().split(/\s+/);
 }
 
-const numbers = (version) => String(version).split('.').map(Number);
-const gap = (a, b) => [0, 1, 2].map((index) => Math.abs((numbers(a)[index] ?? 0) - (numbers(b)[index] ?? 0)));
-const byParts = (a, b) => a.map((part, index) => part - b[index]).find(Boolean) ?? 0;
+const numbers = (version: string) => String(version).split('.').map(Number);
+const gap = (a: string, b: string) => [0, 1, 2].map((index) => Math.abs((numbers(a)[index] ?? 0) - (numbers(b)[index] ?? 0)));
+const byParts = (a: number[], b: number[]) => a.map((part, index) => part - (b[index] ?? 0)).find(Boolean) ?? 0;
 
 // The local image of one repository whose version is closest to the wanted one, major first. With
 // no version asked for, the newest local one.
-function nearestImage(images, name, wanted) {
+function nearestImage(images: string[], name: string, wanted?: string) {
   const tagged = images.filter((image) => repository(image) === name)
-    .map((image) => ({ image, version: tagVersion(imageParts(image).tag) })).filter(({ version }) => version);
-  const order = wanted ? (a, b) => byParts(gap(a.version, wanted), gap(b.version, wanted))
+    .map((image) => ({ image, version: tagVersion(imageParts(image).tag) })).filter((entry): entry is Tagged => !!entry.version);
+  const order: (a: Tagged, b: Tagged) => number = wanted ? (a, b) => byParts(gap(a.version, wanted), gap(b.version, wanted))
     : (a, b) => byParts(gap(b.version, '0'), gap(a.version, '0'));
   return tagged.sort((a, b) => order(a, b) || (a.image < b.image ? -1 : 1))[0];
 }
 
-const local = (machine, image) => machine.images.some((entry) => entry === image ||
+const local = (machine: Machine, image: string) => machine.images.some((entry) => entry === image ||
   (repository(entry) === repository(image) && imageParts(entry).tag === (imageParts(image).tag ?? 'latest')));
 
 /**
  * Chooses a runner for every detected workload, service and job, and a binding for every
  * environment key, and records why. `report` is a detection report and `machine` a machine scan.
  * `recipes` is `{ match(image) }`.
- * @returns {{items: object[], environment: object[], decisions: object[]}}
  */
-export function matchNeeds(report, machine, recipes) {
-  const facts = (kind) => report.facts.filter((fact) => fact.kind === kind);
-  const one = (kind, subject) => facts(kind)
-    .find((fact) => Object.entries(subject).every(([name, value]) => fact[name] === value));
+export function matchNeeds(report: Reviewed, machine: Machine, recipes: Recipes): Match {
+  const facts = (kind: Kind) => report.facts.filter((fact) => fact.kind === kind);
+  const one = (kind: Kind, subject: {workload: string} | {runtime: string}) => facts(kind)
+    .find((fact) => 'workload' in subject ? fact.workload === subject.workload : fact.runtime === subject.runtime);
   const decisions = [...report.decisions];
-  const decide = (code, fields, message) => decisions.push({ code, ...fields, message });
-  const items = [];
-  const environment = [];
+  const decide = (code: string, fields: Subject, message: string) => decisions.push({ code, ...fields, message });
+  const items: Item[] = [];
+  const environment: Binding[] = [];
   const engine = machine.engines.find(({ port }) => port === 'runtime');
   const engineReady = engine?.status === 'ready';
   const frameworks = facts('framework').map(({ framework }) => framework);
-  const unbound = [];
+  const unbound: string[] = [];
 
   // Backing services first: the app's environment and jobs refer to them.
   for (const need of facts('service-need')) {
-    const known = serviceCatalog[need.service] ?? {};
     const id = need.service;
-    const subject = { item: id, kind: 'service' };
+    if (!id) continue;
+    const known = serviceCatalog[id] ?? {};
+    const subject = { item: id, kind: 'service' as const };
     if (known.external) {
       decide('DETECT_EXTERNAL_API', { ...subject, evidence: need.evidence },
         `"${id}" is an outside API. Add a fake for it or exclude it with a reason. sbx never calls the real service.`);
@@ -90,12 +96,12 @@ export function matchNeeds(report, machine, recipes) {
     }
     const recipe = recipes.match(wanted);
     const declared = one('port', { workload: id });
-    const item = {
-      ...subject, id, runner: 'container', image: wanted, rule: recipe ? 'service-recipe' : 'service-image',
+    const item: Service = {
+      ...subject, id, why: '', runner: 'container', image: wanted, rule: recipe ? 'service-recipe' : 'service-image',
       tier: need.tier, review: reviewed(need.tier), evidence: sources(need), also: agreeing(need),
       ...(recipe && { recipe: recipe.image }), database: Boolean(known.database),
-      port: declared ? { target: declared.port, evidence: sources(declared) }
-        : known.port && { target: known.port, default: true },
+      port: declared?.port ? { target: declared.port, evidence: sources(declared) }
+        : known.port ? { target: known.port, default: true } : undefined,
       // The name behind `${generated.<name>}` for each key the recipe generates.
       generated: (recipe?.generated ?? [])
         .map(({ key }) => ({ key, name: known.secrets?.[key] ?? `${id}-${key.toLowerCase().replaceAll('_', '-')}` })),
@@ -122,17 +128,18 @@ export function matchNeeds(report, machine, recipes) {
     }
     items.push(item);
   }
-  const services = new Map(items.map((item) => [item.id, item]));
-  const databases = items.filter(({ database }) => database);
+  const backing = items.filter(item => item.kind === 'service');
+  const services = new Map(backing.map(item => [item.id, item]));
+  const databases = backing.filter(({ database }) => database);
 
   // The app itself.
   for (const workload of facts('workload')) {
     const id = workload.workload;
-    const subject = { item: id, kind: 'app' };
-    if (!idPattern.test(id) || services.has(id)) continue;
+    if (!id || !idPattern.test(id) || services.has(id)) continue;
+    const subject = { item: id, kind: 'app' as const };
     const start = one('start-command', { workload: id });
-    const item = {
-      ...subject, id, path: workload.path ?? '.', tier: workload.tier, review: reviewed(workload.tier),
+    const item: App = {
+      ...subject, id, why: '', runner: 'native', rule: 'native-runtime', path: workload.path ?? '.', tier: workload.tier, review: reviewed(workload.tier),
       evidence: sources(start ?? workload), also: [], machine: [],
     };
     const declaredPort = facts('port').find((fact) => fact.workload === id && fact.port);
@@ -158,23 +165,23 @@ export function matchNeeds(report, machine, recipes) {
       continue;
     }
     const versions = facts('runtime-version');
-    const name = runtimeOfCommand(argv[0]) ?? (versions.length === 1 ? versions[0].runtime : undefined);
-    const need = name && one('runtime-version', { runtime: name });
+    const name = runtimeOfCommand(argv[0]) ?? (versions.length === 1 ? versions[0]?.runtime : undefined);
+    const need = name ? one('runtime-version', { runtime: name }) : undefined;
     const wanted = need?.conflicts?.length ? undefined : need?.version;
-    const found = name && machine.runtimes[name];
-    const server = frameworks.map((framework) => frameworkServers[framework]).find(Boolean);
+    const found = name ? machine.runtimes[name] : undefined;
+    const server = frameworks.map((framework) => framework ? frameworkServers[framework] : undefined).find(Boolean);
     // The file a person would open to see the version: a version file first, then any other source.
     const source = need?.evidence.find(({ detector }) => detector === 'runtime-versions') ??
       need?.evidence.find(({ detector }) => detector !== 'package-manifests') ?? need?.evidence[0];
     Object.assign(item, {
-      argv, server, runtime: name && { name, wanted, found, source: wanted && { file: source.file, line: source.line } },
+      argv, server, runtime: name && { name, wanted, found, source: wanted && source && { file: source.file, line: source.line } },
     });
-    const asks = wanted ? `${source.file} asks for ${wanted}` : 'the repo names no version';
+    const asks = wanted && source ? `${source.file} asks for ${wanted}` : 'the repo names no version';
 
     if (!name || (found && satisfies(found.version, wanted))) {
       Object.assign(item, { runner: 'native', rule: 'native-runtime' });
       if (found) item.machine.push(`${name} ${found.version} at ${found.path}`);
-      item.why = name ? `${id}: native, because ${label(name)} ${found.version} is installed and ${asks}.`
+      item.why = name && found ? `${id}: native, because ${label(name)} ${found.version} is installed and ${asks}.`
         : `${id}: native, because no runtime could be named for "${argv[0]}". Check that it is installed.`;
       if (!name) item.review = true;
       items.push(item);
@@ -204,12 +211,12 @@ export function matchNeeds(report, machine, recipes) {
     const fallback = image ? ` or make ${image} local for the runtime-image fallback` : '';
     if (found) {
       item.why = `${id}: undecided, because ${label(name)} ${found.version} is installed and ${asks}.`;
-      decide('DETECT_RUNTIME_VERSION', { ...subject, runtime: name, wanted, found: found.version, evidence: need.evidence },
+      decide('DETECT_RUNTIME_VERSION', { ...subject, runtime: name, wanted, found: found.version, evidence: (need ?? workload).evidence },
         `${label(name)} ${found.version} is installed and ${asks}. Install ${label(name)} ${wanted}${fallback}. ` +
         'sbx installs nothing.');
     } else {
       item.why = `${id}: undecided, because ${label(name)} is not installed.`;
-      const evidence = (need ?? start).evidence;
+      const evidence = (need ?? start ?? workload).evidence;
       decide('DETECT_RUNTIME_MISSING', { ...subject, runtime: name, ...(wanted && { wanted }), evidence },
         `${label(name)} is not installed. Install ${label(name)}${wanted ? ` ${wanted}` : ''}${fallback}. sbx installs nothing.`);
     }
@@ -221,16 +228,17 @@ export function matchNeeds(report, machine, recipes) {
       `No container engine answered, so ${unbound.join(', ')} cannot be matched. Set up ${engine?.type ?? 'docker'}: pass ` +
       '--docker-socket, or define an instance in machine settings.');
   }
-  const apps = items.filter(({ kind }) => kind === 'app');
+  const apps = items.filter(item => item.kind === 'app');
 
   // Migrations and seeds run in the app's own runner, before it is ready.
-  const jobs = [];
-  for (const [kind, name] of [['migration-job', 'migrate'], ['seed-job', 'seed']]) {
+  const jobs: Job[] = [];
+  for (const [kind, name] of [['migration-job', 'migrate'], ['seed-job', 'seed']] as const) {
     for (const job of facts(kind)) {
       const id = job.job;
+      if (!id) continue;
       const owner = apps.find((app) => id === (app.id === 'web' ? name : `${app.id}-${name}`)) ??
         (apps.length === 1 ? apps[0] : undefined);
-      const subject = { item: id, kind: 'job' };
+      const subject = { item: id, kind: 'job' as const };
       const argv = job.conflicts?.length ? undefined : argvOf(job.command);
       if (!idPattern.test(id) || !argv || owner?.runner !== 'native') {
         decide('DETECT_JOB', { ...subject, evidence: job.evidence }, !argv
@@ -239,11 +247,11 @@ export function matchNeeds(report, machine, recipes) {
         continue;
       }
       const earlier = jobs.filter((other) => other.owner === owner.id).map((other) => other.id);
-      const item = {
+      const item: Job = {
         ...subject, id, runner: 'native', rule: 'job-app-runner', stage: 'beforeReady', argv, owner: owner.id, path: owner.path,
         needs: [...earlier, ...databases.map((service) => service.id)], tier: job.tier, review: reviewed(job.tier),
         evidence: sources(job), also: [], machine: [],
-        why: `${id}: job in the runner of ${owner.id}, before it is ready, because ${job.evidence[0].file} is a ${name} file.`,
+        why: `${id}: job in the runner of ${owner.id}, before it is ready, because ${job.evidence[0]?.file} is a ${name} file.`,
       };
       jobs.push(item);
       items.push(item);
@@ -257,12 +265,13 @@ export function matchNeeds(report, machine, recipes) {
   }
 
   // Environment keys. A name is all detection has: a value is never read.
-  const bound = new Map();
+  const bound = new Map<string, Binding>();
   for (const fact of facts('environment-key')) {
     const { key } = fact;
+    if (!key) continue;
     const service = fact.workload && services.get(fact.workload);
     const evidence = sources(fact);
-    const from = fact.evidence[0].file;
+    const from = fact.evidence[0]?.file;
     if (service) {
       const secret = service.generated.find((entry) => entry.key === key);
       if (secret) secret.evidence = evidence;
@@ -277,10 +286,11 @@ export function matchNeeds(report, machine, recipes) {
     const generic = /^(?:DATABASE|DB)_UR[LI]$/.test(key) && !target.length ? databases : target;
     const secretFor = [...services.values()].find((entry) => entry.generated.some((secret) => secret.key === key));
     if (!fact.workload && secretFor) {
-      secretFor.generated.find((secret) => secret.key === key).evidence = evidence;
+      const targetSecret = secretFor.generated.find(secret => secret.key === key);
+      if (targetSecret) targetSecret.evidence = evidence;
       continue;
     }
-    if (!owners.length || generic.length !== 1 || !generic[0].port || bound.has(key)) {
+    if (!owners.length || generic.length !== 1 || !generic[0]?.port || bound.has(key)) {
       if (bound.has(key)) continue;
       decide('DETECT_ENVIRONMENT', { item: key, kind: 'environment', evidence: fact.evidence }, generic.length > 1
         ? `${key} (from ${from}) could mean ${generic.map(({ id }) => id).join(' or ')}. Choose one.`
@@ -288,7 +298,7 @@ export function matchNeeds(report, machine, recipes) {
       continue;
     }
     const [provider] = generic;
-    const row = {
+    const row: Binding = {
       key, service: provider.id, rule: 'env-connection', tier: fact.tier, review: reviewed(fact.tier), evidence,
       workloads: owners.map(({ id }) => id),
       why: `${key}: bound to the run's ${provider.id} address, because ${from} names the key and it matches ${provider.id}.`,

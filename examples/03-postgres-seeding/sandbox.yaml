@@ -20,7 +20,7 @@ services:
       POSTGRES_DB: shop
   web:
     run: native
-    argv: [node, server.js]
+    argv: [node, server.mts]
     cwd: .
     endpoint: {port: auto}
     probe: {kind: http, url: "${services.web.origin}/ready"}
@@ -44,7 +44,7 @@ jobs:
   create-login:
     stage: afterReady
     needs: [populate]
-    argv: [node, scripts/create-test-login.js]
+    argv: [node, scripts/create-test-login.mts]
     environment:
       LOGIN: "${identities.lark.username}"
       LOGIN_EMAIL: "${identities.lark.email}"
