@@ -1,6 +1,6 @@
-import { fact } from '../facts.js';
-import { runtimeOfImage } from '../hints.js';
-import { basename, dirname, eachFile, invalidFile, workloadId } from '../text.js';
+import { fact } from '../facts.ts';
+import { runtimeOfImage } from '../hints.ts';
+import { basename, dirname, eachFile, invalidFile, workloadId } from '../text.ts';
 
 // Joins continued lines and drops comments and here-document bodies. An instruction keeps the line
 // it starts on.

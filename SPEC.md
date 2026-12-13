@@ -383,9 +383,9 @@ Each extension point is a port with a registry of providers. Each port has a wri
 | Runtime | `src/run/providers.js` | `docker`, `podman`, `kubernetes`, `native` | Exact IDs and marks, loopback-only endpoints, neutral requests, a pinned engine. |
 | Source reader | `src/sources/index.js` | `compose`, `overlay` | Static, bounded reads inside the tree. Returns neutral inventory rows. |
 | Recipes | `src/recipes/index.js` | `builtin`, `repo` | Schema-checked data. Generates test values and never stores one. |
-| Seeder | `src/seed/index.js` | `postgres`, `mysql`, `sqlite` | Reaches the database only through the given `execute`. |
+| Seeder | `src/seed/index.ts` | `postgres`, `mysql`, `sqlite` | Reaches the database only through the given `execute`. |
 | Evidence | `src/run/ownership.js` | `linux`, `darwin` | Answers true only when the run's group holds every listener. Signals nothing. |
-| Image source | `src/images/index.js` | `preloaded` | `resolve(reference, engine)` returns the exact local image ID. Never contact a registry. `pull` and `build` are capabilities a source must list and the grant must approve. No built-in source lists either. |
+| Image source | `src/images/index.ts` | `preloaded` | `resolve(reference, engine)` returns the exact local image ID. Never contact a registry. `pull` and `build` are capabilities a source must list and the grant must approve. No built-in source lists either. |
 | Secret source | `src/secrets/index.js` | `generated` | `open()` gives the generated values and test logins of one run. Values exist only at run time, never in a plan, a grant, a report, the journal or an event. A login password is cut from logs. Only `logins` shows a login. |
 | Check runner | `src/checks/index.ts` | `http`, `command` | `run(check, host)` is bounded in time and size. It answers pass or fail with a code, and sends a credential only where the check declares it. |
 | Store | `src/store/index.js` | `local-files` | Run records, locks, private files and grants. A private per-user location outside the tree, atomic writes, exclusive locks and strict record validation. |

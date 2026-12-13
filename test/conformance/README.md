@@ -10,9 +10,9 @@ when its suite passes.
 | Processes | `runtime.js`, with `workloads: 'native'` | `runtimeProviders` in `src/run/providers.js` |
 | Source reader | `source.js` | `sourceReaders` in `src/sources/index.js` |
 | Recipes | `recipes.js` | `recipeProviders` in `src/recipes/index.js` |
-| Seeder | `seeder.js` | `seeders` in `src/seed/index.js` |
+| Seeder | `seeder.js` | `seeders` in `src/seed/index.ts` |
 | Evidence | `evidence.js` | `evidenceSources` in `src/run/ownership.js` |
-| Images | `images.js` | `imageSources` in `src/images/index.js` |
+| Images | `images.js` | `imageSources` in `src/images/index.ts` |
 | Secrets | `secrets.js` | `secretSources` in `src/secrets/index.js` |
 | Checks | `checks.js` | `checkRunners` in `src/checks/index.ts` |
 | Store | `store.js` | `stores` in `src/store/index.js` |

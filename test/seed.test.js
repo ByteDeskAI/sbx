@@ -24,7 +24,7 @@ const unique = (...columns) => ({ columns });
 const fk = (columns, name, references) => ({ columns, schema: 'public', table: name, references });
 
 test('pure JSON generation satisfies supported types, defaults, unique and composite keys', async () => {
-  const { generateRows } = await import('../src/seed/generate.js');
+  const { generateRows } = await import('../src/seed/generate.ts');
   const model = JSON.parse(JSON.stringify(table('reeds', [
     column('a', 'bool'), column('b', 'enum', { labels: ['oak', 'ash', 'elm'] }),
     column('badge', 'varchar', { length: 2 }), column('budget', 'numeric', { precision: 3, scale: 2 }),
@@ -52,7 +52,7 @@ test('pure JSON generation satisfies supported types, defaults, unique and compo
 });
 
 test('pure generation orders foreign keys, reuses composite tuples and supports self references', async () => {
-  const { generateRows, orderTables } = await import('../src/seed/generate.js');
+  const { generateRows, orderTables } = await import('../src/seed/generate.ts');
   const roots = table('zenith', [column('first', 'int4'), column('second', 'int4')], {
     unique: [unique('first', 'second')],
   });
@@ -74,7 +74,7 @@ test('pure generation orders foreign keys, reuses composite tuples and supports 
 });
 
 test('numbers are positive, so ordinary range checks hold', async () => {
-  const { generateRows } = await import('../src/seed/generate.js');
+  const { generateRows } = await import('../src/seed/generate.ts');
   const numbers = table('abacus', [column('small', 'int2'), column('mid', 'int4'), column('big', 'int8'),
     column('exact', 'numeric', { precision: 8, scale: 2 }), column('tiny', 'numeric', { precision: 2, scale: 4 }),
     column('ratio', 'float8'), column('cash', 'money')], { unique: [unique('small'), unique('mid')] });
@@ -86,7 +86,7 @@ test('numbers are positive, so ordinary range checks hold', async () => {
 });
 
 test('a seed job fails when its schemas hold no table, and may run longer than a minute', async () => {
-  const { seedDatabase } = await import('../src/seed/postgres.js');
+  const { seedDatabase } = await import('../src/seed/postgres.ts');
   const budgets = [];
   const empty = async (_argv, command) => {
     budgets.push(command.timeoutMs);
@@ -101,7 +101,7 @@ test('a seed job fails when its schemas hold no table, and may run longer than a
 });
 
 test('SQL quotes catalog identifiers and values, including a line resembling a psql command', async () => {
-  const { identifier, literal, buildInsert } = await import('../src/seed/postgres.js');
+  const { identifier, literal, buildInsert } = await import('../src/seed/postgres.ts');
   const hostile = 'é"hi\'\\\n\\! inert $$ $seed$';
   assert.equal(identifier(hostile), '"' + hostile.replaceAll('"', '""') + '"');
   assert.equal(literal(hostile), "E'" + hostile.replaceAll('\\', '\\\\').replaceAll("'", "''") + "'");
@@ -206,7 +206,7 @@ function fakeEngine() {
         };
         return result({ status: 'seeded', rows: 2 });
       }
-      if (sql.includes('"filled"') && sql.includes('::text')) return result([['4815']]);
+      if (sql.includes('"filled"') && sql.includes('json_agg(k::json')) return result([['4815']]);
       return result(sql.includes('"filled"'));
     },
   };
@@ -293,7 +293,7 @@ test('an explicit refused table fails or warns according to the job policy and a
 });
 
 test('disabled seed jobs satisfy dependencies and the seed client classifies login errors', async (t) => {
-  const { seedDatabase } = await import('../src/seed/postgres.js');
+  const { seedDatabase } = await import('../src/seed/postgres.ts');
   const signal = new AbortController().signal;
   for (const [code, stderr, expected] of [
     [127, 'env: psql: not found', 'SEED_PSQL_UNAVAILABLE'],
@@ -451,7 +451,7 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
 }, async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
   const { marks } = await import('../src/run/store.js');
-  const { seedDatabase } = await import('../src/seed/postgres.js');
+  const { seedDatabase } = await import('../src/seed/postgres.ts');
   const socket = process.env.SBX_TEST_DOCKER_SOCKET ?? '/var/run/docker.sock';
   const preflight = dockerBackend(socket);
   let image;
@@ -618,9 +618,9 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
 });
 
 test('seeders share one set of steps, and the dialect is swappable', async () => {
-  const { seeders } = await import('../src/seed/index.js');
-  const { seedWith } = await import('../src/seed/steps.js');
-  const { columnTypes, generateRows } = await import('../src/seed/generate.js');
+  const { seeders } = await import('../src/seed/index.ts');
+  const { seedWith } = await import('../src/seed/steps.ts');
+  const { columnTypes, generateRows } = await import('../src/seed/generate.ts');
   assert.deepEqual(seeders.types(), ['mysql', 'postgres', 'sqlite']);
   assert.throws(() => seeders.get('oracle'), { code: 'PROVIDER_UNKNOWN' });
   for (const type of columnTypes) {

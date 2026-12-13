@@ -1,7 +1,7 @@
 import { detectedVersion, entries, fail, own, projectPath } from './config.js';
 import { checkCycles, runnable } from './graph.js';
 import { hasPlugin, selectPlugin } from '../plugins/provider.ts';
-import { seeders } from '../seed/index.js';
+import { seeders } from '../seed/index.ts';
 import { isSelected } from './workloads.js';
 
 function managedUrl(values, value, caller, location) {

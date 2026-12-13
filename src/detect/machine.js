@@ -7,7 +7,7 @@ import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
 import { RunError } from '../run/errors.ts';
 import { readTree } from '../tree.ts';
-import { repository } from './hints.js';
+import { repository } from './hints.ts';
 
 export const machineVersion = 1;
 

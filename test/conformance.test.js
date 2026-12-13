@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { checkRunners } from '../src/checks/index.ts';
-import { imageSources } from '../src/images/index.js';
+import { imageSources } from '../src/images/index.ts';
 import { recipeProviders } from '../src/recipes/index.js';
 import { evidenceSources } from '../src/run/ownership.js';
 import { runtimeProviders } from '../src/run/providers.js';
 import { secretSources } from '../src/secrets/index.js';
-import { seeders } from '../src/seed/index.js';
+import { seeders } from '../src/seed/index.ts';
 import { stores } from '../src/store/index.js';
 import { checkConformance, commandCases, httpCases } from './conformance/checks.js';
 import { evidenceConformance } from './conformance/evidence.js';
