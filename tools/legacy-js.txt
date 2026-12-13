@@ -96,12 +96,6 @@ src/run/store.js
 src/run/supervisor.js
 src/run/values.js
 src/secrets/index.js
-src/seed/generate.js
-src/seed/index.js
-src/seed/mysql.js
-src/seed/postgres.js
-src/seed/sqlite.js
-src/seed/steps.js
 src/store/index.js
 src/stores.js
 src/trust/capabilities.js
