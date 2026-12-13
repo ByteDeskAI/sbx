@@ -1,7 +1,7 @@
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin, readText } from '../files.js';
+import { isWithin, readText } from '../files.ts';
 
 const maxSources = 256;
 

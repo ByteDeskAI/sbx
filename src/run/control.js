@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
-import { readText } from '../files.js';
+import { readText } from '../files.ts';
 import { RunError } from './errors.ts';
 import { loopback, openLoopback } from './gateway.ts';
 import { runVersion } from './store.js';

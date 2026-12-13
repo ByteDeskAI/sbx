@@ -1,8 +1,8 @@
-import { environment } from '../compose/environment.js';
+import { environment } from '../compose/environment.ts';
 import { relative, resolve } from 'node:path';
-import { isExpression } from '../compose/fields.js';
-import { inventoryVersion } from '../inventory.js';
-import { readSource } from '../sources/index.js';
+import { isExpression } from '../compose/fields.ts';
+import { inventoryVersion } from '../inventory.ts';
+import { readSource } from '../sources/index.ts';
 import { detectedVersion, entries, fail, own, projectPath } from './config.js';
 
 const nonLiteral = (value) => isExpression(value) || (typeof value === 'string' && value.includes('$$'));
