@@ -1,4 +1,4 @@
-import { imageParts, repository, tagVersion } from './hints.js';
+import { imageParts, repository, tagVersion } from './hints.ts';
 import { frameworkServers, runtimeImages, runtimeOfCommand, serviceCatalog } from './services.js';
 import { satisfies } from './versions.ts';
 

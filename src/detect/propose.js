@@ -6,7 +6,7 @@ import { confinedPath } from '../files.ts';
 import { configFiles, frontendDirectory, overlayErrors } from '../plan/config.js';
 import { loadRecipes, matchRecipe } from '../recipes/index.js';
 import { draftOverlay, draftVersion, proposalTable } from './draft.js';
-import { repository } from './hints.js';
+import { repository } from './hints.ts';
 import { detect } from './index.js';
 import { scanMachine } from './machine.js';
 import { matchNeeds } from './match.js';

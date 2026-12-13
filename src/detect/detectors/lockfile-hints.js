@@ -1,6 +1,6 @@
 import { fact } from '../facts.ts';
-import { serviceFor } from '../hints.js';
-import { basename, eachFile } from '../text.js';
+import { serviceFor } from '../hints.ts';
+import { basename, eachFile } from '../text.ts';
 
 const scoped = '(?:@[\\w.-]+\\/)?[\\w.-]+';
 
