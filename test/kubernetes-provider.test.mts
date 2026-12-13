@@ -13,7 +13,7 @@ import { localServer } from '../src/run/kubernetes/kubectl.ts';
 import { checkIntent, kubernetesEngineOptions, parseId } from '../src/run/kubernetes/manifests.ts';
 import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
-} from '../src/run/providers.js';
+} from '../src/run/providers.ts';
 import { kinds, marks as marksOf, objectName } from '../src/run/store.ts';
 import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
@@ -25,7 +25,7 @@ import type { TestContext } from 'node:test';
 import type { Bindings } from '../src/wiring/bindings.ts';
 import type { Kubernetes } from '../src/run/kubernetes/contracts.ts';
 import type { Workload } from '../src/run/kubernetes/intents.ts';
-import type { ResourceRequest, WorkloadRequest } from '../src/run/providers.js';
+import type { ResourceRequest, WorkloadRequest } from '../src/run/providers.ts';
 import type { Launch } from '../src/run/child-protocol.ts';
 import { engine as checkedEngine, type Context, type Authority, pair, reviewData, reviewProviders, checked,
   failed, stoppedData, collectedData, previewData, stateData, lookup, policyData, podData, serviceData, namespaceData } from './kubernetes-contracts.ts';

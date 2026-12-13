@@ -4,7 +4,7 @@ import { isWithin } from '../files.ts';
 import { validateContainer } from './containers.js';
 import { fixtureFields } from './exports.js';
 import { validateProbe } from './probes.ts';
-import { supports } from './providers.js';
+import { supports } from './providers.ts';
 import { references, unsupported } from './values.js';
 
 export const edgesOf = (workload) => [...workload.dependencies, ...workload.references];

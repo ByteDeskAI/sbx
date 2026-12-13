@@ -1,6 +1,6 @@
 import { compilePlan } from '../plan/compiler.ts';
 import { RunError } from './errors.ts';
-import { missingCapabilities } from './providers.js';
+import { missingCapabilities } from './providers.ts';
 import { engineFlags, resolveProviders } from '../wiring/index.ts';
 
 export async function doctor(options) {

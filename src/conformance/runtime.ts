@@ -10,7 +10,7 @@ import { createConnection } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runtimeCapabilities, runtimeMethods } from '../run/providers.js';
+import { runtimeCapabilities, runtimeMethods } from '../run/providers.ts';
 import { kinds as resourceKinds, marks as runtimeMarks, objectName } from '../run/store.ts';
 import { downRun, superviseRun } from '../run/supervisor.js';
 import { enrollTrust, reviewTrust } from '../trust/index.ts';

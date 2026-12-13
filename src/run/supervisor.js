@@ -11,7 +11,7 @@ import { createEvents, runEmitter } from './events.ts';
 import { runVersion, scopedTree, selectRun } from './store.ts';
 import { launchContainers } from './containers.js';
 import { openEventLog, openRunLog } from './logs.js';
-import { reopenProvider } from './providers.js';
+import { reopenProvider } from './providers.ts';
 
 import { issue, journalController, move } from './controller.ts';
 

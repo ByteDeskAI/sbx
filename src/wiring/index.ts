@@ -1,3 +1,4 @@
+import { permitsCapability } from '../run/capabilities.ts';
 import type { SourceLocation } from '../errors.ts';
 import type { Settings, SettingsLayer } from './contracts.ts';
 import type * as Wire from './bindings.ts';
@@ -8,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
 import { evidenceRegistry, runtimeRegistry } from '../plugins/runtime.ts';
-import { isLocated, meets, reopenProvider, requireLocal, requiredCapabilities, runtimeProviders } from '../run/providers.js';
+import { isLocated, meets, reopenProvider, requireLocal, requiredCapabilities, runtimeProviders } from '../run/providers.ts';
 import { executableIdentity } from '../trust/identity.ts';
 import { readTree } from '../tree.ts';
 import { machineSettings, optionErrors, readSettings, schemaLocation } from './settings.ts';
@@ -165,7 +166,8 @@ export function resolvePort(wiring: Wire.Wiring, port: Wire.Port): Wire.BoundPor
   const provider = registry.get(instance.type, locationOf(instance.source) ?? location);
   machineOnly(provider, port, source);
   if (provider.untested) untested(provider, location);
-  const capabilities = [...provider.capabilities ?? []];
+  const capabilities = provider.capabilities.filter((name) =>
+    permitsCapability(provider.plugin ? undefined : provider.type, provider.capabilities, name));
   if (!capabilities.includes(ports[port].needs)) {
     fail('PROVIDER_CAPABILITY', `The ${instance.type} provider "${name}" cannot fill the ${port} port: it lacks ` +
       `"${ports[port].needs}".`, location);
@@ -284,7 +286,7 @@ export function checkCapabilities(plan: Wire.CapabilityPlan, bound: Wire.Binding
   ];
   for (const { capability, workload, port, ...need } of needs) {
     const { instance, capabilities } = bound[port];
-    if (meets({ capability, ...need }, (name: string) => capabilities.includes(name))) continue;
+    if (meets({ capability, ...need }, (name: string) => permitsCapability(instance.type, capabilities, name))) continue;
     fail('PROVIDER_CAPABILITY', `The ${instance.type} provider "${instance.name}" cannot provide "${capability}", which ` +
       `"${workload}" needs.`, plan.workloads?.find(({ id }) => id === workload)?.location);
   }
