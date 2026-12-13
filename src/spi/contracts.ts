@@ -1,7 +1,12 @@
+import type { Machine, SpiSettings } from '../wiring/contracts.ts';
+import type { DataObject, Data } from '../compose/yaml.ts';
+import type { CallOptions, Outcome, ProviderRecord } from './container.ts';
+import type * as Port from './ports.ts';
+import type * as Spi from '../../vendor/harness-spi/generated-contracts.mts';
 import { createHash } from 'node:crypto';
 import { availableTargets, detectionIds, notification, voice } from './roles.ts';
 import { validScan, validRedaction, validSecrets, verdict } from './enforcement.ts';
-import { consumers, network } from './bindings.ts';
+import { type BindingSpec, type ContractOperation, consumers, network } from './bindings.ts';
 import { redact as redactString } from '../detect/facts.js';
 import { DiscoveryError } from '../errors.ts';
 import { RunError } from '../run/errors.ts';
@@ -11,34 +16,28 @@ import {
   invokeProviderRecord, resolveOrderedProviders, resolveSingletonProvider, resolveSpiHome,
 } from './container.ts';
 
-const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+type Registry = Spi.GeneratedSpiContractRegistry;
+type Op<C extends keyof Registry> = keyof Registry[C]['operations'] & string;
+type Params<C extends keyof Registry, O extends Op<C>> =
+  ContractOperation<C, O> extends { readonly params: infer P extends object } ? P : never;
 
-/**
- * @typedef {object} EffectiveSpiSettings
- * @property {boolean} discovery
- * @property {boolean} invocation
- * @property {boolean} dlp
- * @property {boolean} secrets
- * @property {boolean} policyGuard
- * @property {boolean | string} voiceProfile
- * @property {{enabled: boolean, recipient: string}} messaging
- * @property {string} spiHome
- */
-
-/**
- * Reads machine/private `spi` settings (never shared repo `.sbx/config.yaml`).
- *
- * @param {string | undefined} root
- * @param {object} [machine]
- * @returns {Promise<EffectiveSpiSettings>}
- */
-export async function readSpiSettings(root, machine = {}) {
-  const settings = await readSettings({ root, shared: false, ...machine });
-  const merged = {};
-  for (const layer of [settings.global, settings.private]) {
-    if (isMap(layer?.data?.spi)) Object.assign(merged, layer.data.spi);
+// Bind the selected registration to the same operation table used for diagnostics.
+// Replies remain untrusted until the role checks the operation-specific result.
+function invoke<C extends keyof Registry, O extends Op<C>>(spec: BindingSpec<C>, provider: ProviderRecord,
+  operation: O, params: Params<NoInfer<C>, NoInfer<O>>, options: CallOptions): Promise<Outcome> {
+  if (provider.descriptor.contract !== spec.contract || !spec.requiredFeatures.includes(operation)) {
+    throw new DiscoveryError('SPI_CONTRACT', 'The selected provider does not match the operation.');
   }
-  const messaging = isMap(merged.messaging) ? merged.messaging : {};
+  return invokeProviderRecord(provider, operation, params, options);
+}
+
+const isMap = (value: unknown): value is DataObject => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+
+export async function readSpiSettings(root: string | undefined, machine: Machine = {}): Promise<Port.EffectiveSettings> {
+  const settings = await readSettings({ ...machine, ...(root && { root }), shared: false });
+  const merged: SpiSettings = { ...settings.global?.data.spi, ...settings.private?.data.spi };
+  const messaging = merged.messaging ?? {};
   return Object.freeze({
     discovery: merged.discovery ?? true,
     invocation: merged.invocation ?? true,
@@ -54,10 +53,7 @@ export async function readSpiSettings(root, machine = {}) {
   });
 }
 
-/**
- * 1. Consumes `harness-discovery@1` (singleton) + `harness-catalog@1` (collection), `fail-open`.
- */
-export async function discoverHarnesses({ root, machine = {} } = {}) {
+export async function discoverHarnesses({ root, machine = {} }: Port.Scope = {}): Promise<Port.Discovery> {
   const spi = await readSpiSettings(root, machine);
   if (!spi.discovery) {
     return { ok: false, provider: null, tier: 'disabled', detectedIds: [], harnesses: {}, catalogDefinitions: [] };
@@ -65,15 +61,16 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
   const roots = root ? [root] : [];
   const singleton = await resolveSingletonProvider(spi.spiHome, consumers.discovery.contract, { ...consumers.discovery, env: machine.env });
 
-  let detectedIds = [];
-  const harnesses = Object.create(null);
+  let detectedIds: string[] = [];
+  const harnesses: Record<string, DataObject> = {};
+  Object.setPrototypeOf(harnesses, null);
   let ok = false;
   let transport = null;
 
   if (singleton.provider) {
-    const call = await invokeProviderRecord(singleton.provider, 'detect', { scope: 'global', repoRoot: root ?? null }, { roots });
+    const call = await invoke(consumers.discovery, singleton.provider, 'detect', { scope: 'global', repoRoot: root ?? null } satisfies Spi.HarnessDiscoveryV1DetectParams, { roots });
     const ids = call.ok && detectionIds(call.result);
-    if (ids) {
+    if (ids && call.ok && 'harnesses' in call.result) {
       ok = true;
       transport = call.transport ?? null;
       detectedIds = ids;
@@ -87,30 +84,32 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
 
   // Merge collection contributors from `harness-catalog@1` with per-provider error isolation.
   const catalogProviders = await resolveOrderedProviders(spi.spiHome, consumers.catalog.contract, consumers.catalog);
-  const catalogDefinitions = [];
-  const included = new Set();
+  const catalogDefinitions: DataObject[] = [];
+  const included = new Set<string>();
   for (const rec of catalogProviders) {
     try {
-      const res = await invokeProviderRecord(rec, 'list-definitions', {}, { roots });
-      const defs = res.ok && Array.isArray(res.result?.definitions) ? res.result.definitions : [];
+      const res = await invoke(consumers.catalog, rec, 'list-definitions', {}, { roots });
+      const defs: readonly unknown[] = res.ok && 'definitions' in res.result && Array.isArray(res.result.definitions)
+        ? res.result.definitions : [];
       for (const def of defs) {
-        if (!isMap(def) || typeof def.id !== 'string' || !def.id || included.has(def.id) ||
-            typeof def.name !== 'string' || (def.binaries !== undefined &&
-              (!Array.isArray(def.binaries) || !def.binaries.every(item => typeof item === 'string')))) continue;
-        included.add(def.id);
+        if (!isMap(def) || typeof def['id'] !== 'string' || !def['id'] || included.has(def['id']) ||
+            typeof def['name'] !== 'string' || (def['binaries'] !== undefined &&
+              (!Array.isArray(def['binaries']) || !def['binaries'].every(item => typeof item === 'string')))) continue;
+        included.add(def['id']);
         catalogDefinitions.push(def);
-        if (!harnesses[def.id]) {
-          harnesses[def.id] = {
-            id: def.id,
-            displayName: def.name ?? def.id,
-            adapter: def.adapter ?? null,
-            metadata: isMap(def.metadata) ? def.metadata : null,
-            binaries: Array.isArray(def.binaries) ? def.binaries : [],
+        const existing = harnesses[def['id']];
+        if (!existing) {
+          harnesses[def['id']] = {
+            id: def['id'],
+            displayName: def['name'] ?? def['id'],
+            adapter: def['adapter'] ?? null,
+            metadata: isMap(def['metadata']) ? def['metadata'] : null,
+            binaries: Array.isArray(def['binaries']) ? def['binaries'] : [],
             detected: false,
             catalogSource: rec.descriptor.id,
           };
-        } else if (!harnesses[def.id].metadata && isMap(def.metadata)) {
-          harnesses[def.id] = { ...harnesses[def.id], metadata: def.metadata };
+        } else if (!existing['metadata'] && isMap(def['metadata'])) {
+          harnesses[def['id']] = { ...existing, metadata: def['metadata'] };
         }
       }
     } catch {
@@ -129,15 +128,12 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
   };
 }
 
-/**
- * 2. Consumes `agent-invocation@0.1` (`list-targets` and `invoke-turn`).
- */
-export async function listInvocationTargets({ root, machine = {}, signal } = {}) {
+export async function listInvocationTargets({ root, machine = {}, signal }: Port.Scope = {}): Promise<Port.Selection> {
   const spi = await readSpiSettings(root, machine);
   if (!spi.invocation) return { ok: false, provider: null, targets: [], defaultTarget: null };
   const resolved = await resolveSingletonProvider(spi.spiHome, consumers.invocation.contract, { ...consumers.invocation, env: machine.env });
   if (!resolved.provider) return { ok: false, provider: null, targets: [], defaultTarget: null };
-  const outcome = await invokeProviderRecord(resolved.provider, 'list-targets', {}, {
+  const outcome = await invoke(consumers.invocation, resolved.provider, 'list-targets', {}, {
     roots: root ? [root] : [],
     timeoutMs: 5_000,
     signal,
@@ -152,11 +148,11 @@ export async function listInvocationTargets({ root, machine = {}, signal } = {})
   };
 }
 
-function providerKey(record) {
+function providerKey(record: ProviderRecord) {
   return createHash('sha256').update(JSON.stringify(record.descriptor)).digest('hex');
 }
 
-export async function invokeSpiAgent({ target, binding, prompt, root, machine = {}, timeoutMs = 30_000, signal } = {}) {
+export async function invokeSpiAgent({ target, binding, prompt, root, machine = {}, timeoutMs = 30_000, signal }: Port.Invocation): Promise<Port.Reply> {
   const spi = await readSpiSettings(root, machine);
   if (!spi.invocation) {
     throw new DiscoveryError('AGENT_UNAVAILABLE', 'SPI agent invocation is disabled in settings.');
@@ -165,10 +161,10 @@ export async function invokeSpiAgent({ target, binding, prompt, root, machine = 
   if (!resolved.provider || (binding !== undefined && providerKey(resolved.provider) !== binding)) {
     throw new DiscoveryError('AGENT_UNAVAILABLE', 'The selected invocation provider is no longer available.');
   }
-  const outcome = await invokeProviderRecord(
+  const outcome = await invoke(consumers.invocation,
     resolved.provider,
     'invoke-turn',
-    { target, prompt },
+    { target, prompt } satisfies Spi.AgentInvocationV01InvokeTurnParams,
     { roots: root ? [root] : [], timeoutMs, signal },
   );
   if (!outcome.ok) {
@@ -176,18 +172,18 @@ export async function invokeSpiAgent({ target, binding, prompt, root, machine = 
     throw new DiscoveryError(code, outcome.error?.message ?? `SPI invocation failed for "${target}".`);
   }
   const reply = outcome.result;
-  if (!isMap(reply) || reply.ok !== true || reply.target !== target || reply.truncated === true || typeof reply.output !== 'string') {
+  if (!isMap(reply) || reply['ok'] !== true || reply['target'] !== target || reply['truncated'] === true || typeof reply['output'] !== 'string') {
     throw new DiscoveryError('AGENT_RESPONSE', `SPI agent "${target}" did not return valid text output.`);
   }
   return {
-    text: reply.output,
+    text: reply['output'],
     stopReason: 'end_turn',
     refused: [],
     provider: resolved.provider.descriptor.id,
   };
 }
 
-function scrubValue(value, keyHint = '') {
+function scrubValue(value: Data, keyHint = ''): Data {
   if (typeof value === 'string') {
     if (/(?:password|passwd|secret|token|credential|api[_-]?key|private[_-]?key)/i.test(keyHint)) {
       return '[redacted]';
@@ -196,33 +192,31 @@ function scrubValue(value, keyHint = '') {
   }
   if (Array.isArray(value)) return value.map((item) => scrubValue(item, keyHint));
   if (!isMap(value)) return value;
-  const out = {};
+  const out: Record<string, Data> = {};
+  Object.setPrototypeOf(out, null);
   for (const [key, item] of Object.entries(value)) {
     out[key] = scrubValue(item, key);
   }
   return out;
 }
 
-/**
- * 3. Consumes `dlp-sanitizer@0.1` pipeline (`fail-closed` when `spi.dlp` is enabled) with built-in scrubbing baseline.
- */
-export async function sanitizeForAi(payload, { root, machine = {}, channel = 'acp', scrubInventoryEnv = false, signal } = {}) {
+export async function sanitizeForAi(payload: Data, { root, machine = {}, channel = 'acp', scrubInventoryEnv = false, signal }: Port.Sanitize = {}): Promise<Data> {
   let current = structuredClone(payload);
-  if (scrubInventoryEnv && isMap(current) && Array.isArray(current.workloads)) {
-    current.workloads = current.workloads.map((workload) => {
-      if (!isMap(workload) || !Array.isArray(workload.environment)) return workload;
+  if (scrubInventoryEnv && isMap(current) && Array.isArray(current['workloads'])) {
+    current = { ...current, workloads: current['workloads'].map((workload) => {
+      if (!isMap(workload) || !Array.isArray(workload['environment'])) return workload;
       return {
         ...workload,
-        environment: workload.environment.map((row) =>
+        environment: workload['environment'].map((row) =>
           isMap(row) && Object.hasOwn(row, 'value') ? { ...row, value: '[redacted]' } : row),
       };
-    });
+    }) };
   }
   return applyDlp(scrubValue(current), { root, machine, channel, signal });
 }
 
 // Apply the configured stages to the complete prompt after assembling locally scrubbed inputs.
-export async function applyDlp(current, { root, machine, channel, signal }) {
+export async function applyDlp(current: Data, { root, machine, channel, signal }: Port.Sanitize = {}): Promise<Data> {
   const spi = await readSpiSettings(root, machine);
   if (!spi.dlp) return current;
 
@@ -232,10 +226,10 @@ export async function applyDlp(current, { root, machine, channel, signal }) {
   }
   const roots = root ? [root] : [];
   for (const stage of stages) {
-    const scan = await invokeProviderRecord(
+    const scan = await invoke(consumers.dlp,
       stage,
       'scan-payload',
-      { payload: isMap(current) ? current : { value: current }, direction: 'egress', channel },
+      { payload: isMap(current) ? current : { value: current }, direction: 'egress', ...(channel !== undefined && { channel }) },
       { roots, timeoutMs: 5_000, signal },
     );
     if (!scan.ok || !validScan(scan.result)) {
@@ -244,10 +238,10 @@ export async function applyDlp(current, { root, machine, channel, signal }) {
     if (scan.result.decision !== 'allow') {
       throw new DiscoveryError('DLP_DENIED', scan.result.reason ?? `DLP provider "${stage.descriptor.id}" blocked outbound payload.`);
     }
-    const redacted = await invokeProviderRecord(
+    const redacted = await invoke(consumers.dlp,
       stage,
       'redact-payload',
-      { payload: isMap(current) ? current : { value: current }, replacement: '[redacted]', direction: 'egress', channel },
+      { payload: isMap(current) ? current : { value: current }, replacement: '[redacted]', direction: 'egress', ...(channel !== undefined && { channel }) },
       { roots, timeoutMs: 5_000, signal },
     );
     if (!redacted.ok || !validRedaction(redacted.result)) {
@@ -260,9 +254,9 @@ export async function applyDlp(current, { root, machine, channel, signal }) {
     if (!changed) continue;
     if (isMap(current) && isMap(redactedPayload)) current = redactedPayload;
     else if (typeof current === 'string' && typeof redactedText === 'string') current = redactedText;
-    else if (!isMap(current) && isMap(redactedPayload) && Object.hasOwn(redactedPayload, 'value') &&
-        typeof redactedPayload.value === typeof current && Array.isArray(redactedPayload.value) === Array.isArray(current)) {
-      current = redactedPayload.value;
+    else if (!isMap(current) && isMap(redactedPayload) && redactedPayload['value'] !== undefined &&
+        typeof redactedPayload['value'] === typeof current && Array.isArray(redactedPayload['value']) === Array.isArray(current)) {
+      current = redactedPayload['value'];
     } else {
       throw new DiscoveryError('DLP_UNAVAILABLE', 'DLP supplied no usable replacement.');
     }
@@ -270,14 +264,7 @@ export async function applyDlp(current, { root, machine, channel, signal }) {
   return current;
 }
 
-/**
- * 4. Consumes `secret-provider@0.1` (`fail-closed`, in-memory only) for `${secrets.<NAME>}` references.
- *
- * @param {readonly string[]} names
- * @param {{namespace?: string | null, root?: string, machine?: object, signal?: AbortSignal}} [options]
- * @returns {Promise<Map<string, string>>}
- */
-export async function resolveRunSecrets(names, { namespace = null, root, machine = {}, signal } = {}) {
+export async function resolveRunSecrets(names: readonly string[], { namespace = null, root, machine = {}, signal }: Port.SecretRequest = {}): Promise<Map<string, string>> {
   const unique = [...new Set(names)];
   if (!unique.length) return new Map();
   const spi = await readSpiSettings(root, machine);
@@ -288,16 +275,16 @@ export async function resolveRunSecrets(names, { namespace = null, root, machine
   if (!resolved.provider) {
     throw new RunError('SECRET_UNAVAILABLE', 'No secret-provider@0.1 provider is registered.');
   }
-  const outcome = await invokeProviderRecord(
+  const outcome = await invoke(consumers.secrets,
     resolved.provider,
     'resolve-env',
-    { names: unique, namespace, repoRoot: root ?? null },
+    { names: unique, namespace, repoRoot: root ?? null } satisfies Spi.SecretProviderV01ResolveEnvParams,
     { roots: root ? [root] : [], timeoutMs: 10_000, signal },
   );
   if (!outcome.ok || !validSecrets(outcome.result)) {
     throw new RunError('SECRET_UNAVAILABLE', 'Secret provider failed to resolve secrets.');
   }
-  const map = new Map();
+  const map = new Map<string, string>();
   for (const name of unique) {
     const val = outcome.result.env[name];
     if (!outcome.result.resolvedNames.includes(name) || outcome.result.missingNames?.includes(name) ||
@@ -309,10 +296,7 @@ export async function resolveRunSecrets(names, { namespace = null, root, machine
   return map;
 }
 
-/**
- * 5. Consumes `policy-guard@1` pipeline (`fail-closed` when `spi.policyGuard` is enabled).
- */
-export async function enforceCommandPolicy({ executable, args = [], cwd, root, machine = {}, step, signal } = {}) {
+export async function enforceCommandPolicy({ executable, args = [], cwd, root, machine = {}, step, signal }: Port.CommandPolicy): Promise<void> {
   const spi = await readSpiSettings(root, machine);
   if (!spi.policyGuard) return;
   const stages = await resolveOrderedProviders(spi.spiHome, consumers.command.contract, consumers.command);
@@ -322,10 +306,10 @@ export async function enforceCommandPolicy({ executable, args = [], cwd, root, m
   const commandText = [executable, ...args].join(' ');
   const roots = root ? [root] : [];
   for (const stage of stages) {
-    const outcome = await invokeProviderRecord(
+    const outcome = await invoke(consumers.command,
       stage,
       'evaluate-command',
-      { command: commandText, argv: [executable, ...args], cwd: cwd ?? root ?? null },
+      { command: commandText, cwd: cwd ?? root ?? null } satisfies Spi.PolicyGuardV1EvaluateCommandParams,
       { roots, timeoutMs: 5_000, signal },
     );
     if (!outcome.ok || !verdict(outcome.result)) {
@@ -337,7 +321,7 @@ export async function enforceCommandPolicy({ executable, args = [], cwd, root, m
   }
 }
 
-export async function enforceNetworkPolicy({ url, method = 'GET', root, machine = {}, step, signal } = {}) {
+export async function enforceNetworkPolicy({ url, method = 'GET', root, machine = {}, step, signal }: Port.NetworkPolicy): Promise<void> {
   const spi = await readSpiSettings(root, machine);
   if (!spi.policyGuard) return;
   const stages = await resolveOrderedProviders(spi.spiHome, network.contract, network);
@@ -346,10 +330,10 @@ export async function enforceNetworkPolicy({ url, method = 'GET', root, machine 
   }
   const roots = root ? [root] : [];
   for (const stage of stages) {
-    const outcome = await invokeProviderRecord(
+    const outcome = await invoke(network,
       stage,
       'evaluate-network',
-      { url, method },
+      { url, method } satisfies Spi.PolicyGuardV1EvaluateNetworkParams,
       { roots, timeoutMs: 5_000, signal },
     );
     if (!outcome.ok || !verdict(outcome.result)) {
@@ -361,16 +345,13 @@ export async function enforceNetworkPolicy({ url, method = 'GET', root, machine 
   }
 }
 
-/**
- * 6a. Consumes `voice-profile@0.1` (`fail-open`) to enrich `--acp` prose style directives.
- */
-export async function resolveVoiceDirectives({ root, machine = {}, signal } = {}) {
+export async function resolveVoiceDirectives({ root, machine = {}, signal }: Port.Scope = {}): Promise<Port.Voice | null> {
   const spi = await readSpiSettings(root, machine);
   if (!spi.voiceProfile) return null;
   const preferredId = typeof spi.voiceProfile === 'string' ? spi.voiceProfile : undefined;
   const resolved = await resolveSingletonProvider(spi.spiHome, consumers.voice.contract, { ...consumers.voice, env: machine.env, preferredId });
   if (!resolved.provider) return null;
-  const outcome = await invokeProviderRecord(
+  const outcome = await invoke(consumers.voice,
     resolved.provider,
     'render-directives',
     {},
@@ -380,11 +361,8 @@ export async function resolveVoiceDirectives({ root, machine = {}, signal } = {}
   return { provider: resolved.provider.descriptor.id, directives: outcome.result.systemPrompt.trim() };
 }
 
-/**
- * 6b. Consumes `agent-messaging@1` (`fail-open`) to publish zero-secret run transitions.
- */
-export async function publishRunNotification({ event, root, machine = {} } = {}) {
-  if (!isMap(event)) return { sent: false };
+export async function publishRunNotification({ event, root, machine = {} }: Port.Notification): Promise<Port.Delivery> {
+  if (!event) return { sent: false };
   if (event.type === 'status' && !['ready', 'degraded', 'failed', 'stopped'].includes(event.to)) {
     return { sent: false };
   }
@@ -400,31 +378,27 @@ export async function publishRunNotification({ event, root, machine = {} } = {})
     ? `Sandbox run ${event.run} moved to ${event.to}.`
     : `Sandbox run ${event.run} had a failing check (${event.checks.filter((c) => c.status === 'failed').map((c) => c.id).join(', ')}).`;
 
-  const outcome = await invokeProviderRecord(
+  const outcome = await invoke(consumers.messaging,
     resolved.provider,
     'send',
     notification(spi.messaging.recipient, text, event.run, event.generation),
     { roots: root ? [root] : [], timeoutMs: 4_000 },
   );
-  return { sent: outcome.ok === true && outcome.result?.delivered === true, provider: resolved.provider.descriptor.id };
+  return { sent: outcome.ok === true && 'delivered' in outcome.result && outcome.result.delivered === true, provider: resolved.provider.descriptor.id };
 }
 
 export { handleContextProviderRequest, provideWorkspaceContext } from './context.ts';
 
-/**
- * Status summary of all Harness SPI contracts consumed and provided by `sbx`.
- */
-/** @param {{tree?:string|undefined, machine?:import("../wiring/contracts.ts").Machine|undefined}} [options] */
-export async function spiStatusReport({ tree, machine = {} } = {}) {
+export async function spiStatusReport({ tree, machine = {} }: Port.StatusQuery = {}): Promise<Port.Status> {
   const root = await scopedTree(tree);
   const spi = await readSpiSettings(root, machine);
   const discovery = await discoverHarnesses({ root, machine });
 
-  const contracts = [];
+  const contracts: Port.ContractStatus[] = [];
   for (const spec of Object.values(consumers)) {
     const { contract, cardinality, setting, failMode } = spec;
     const enabled = setting === 'messaging' ? spi.messaging.enabled : Boolean(spi[setting]);
-    const common = { contract, role: 'consumer', cardinality, failMode, enabled };
+    const common: Port.ContractStatus = { contract, role: 'consumer', cardinality, failMode, enabled };
     if (cardinality === 'singleton') {
       const preferredId = setting === 'voiceProfile' && typeof spi.voiceProfile === 'string' ? spi.voiceProfile : undefined;
       const res = await resolveSingletonProvider(spi.spiHome, contract, { ...spec, env: machine.env, preferredId });

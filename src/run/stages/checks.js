@@ -1,6 +1,6 @@
 import { checkType, runCheck } from '../../checks/index.js';
 import { checkRegistry } from '../../plugins/runtime.js';
-import { enforceNetworkPolicy } from '../../spi/contracts.js';
+import { enforceNetworkPolicy } from '../../spi/contracts.ts';
 import { RunError } from '../errors.ts';
 import { ownershipCode } from '../ownership.js';
 import { startProcess, waitCommand } from './commands.js';
