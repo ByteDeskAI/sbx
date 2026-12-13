@@ -4,7 +4,7 @@ import type { PluginKind } from './protocol.ts';
 import type { Options, PluginProvider } from './provider.ts';
 import type { Fields, Resource, Session, Settings } from './methods.ts';
 import type { Runtime, RuntimeFactory } from './runtime-port.ts';
-import type { CheckHost, CheckResult } from '../checks/contracts.ts';
+import type { CheckHost, CheckResult, HttpCheck } from '../checks/contracts.ts';
 import type { pluginEvidence } from './evidence.ts';
 
 interface Planned { intent: Intent; kind: Resource; marks: Fields }
@@ -14,7 +14,7 @@ interface EvidenceFactory { type: string; version?: string; open(): BuiltinEvide
 interface Runner {
   type: string;
   version?: string;
-  run(check: { id: string }, host: CheckHost): Promise<CheckResult>;
+  run(check: HttpCheck, host: CheckHost): Promise<CheckResult>;
 }
 import { isDeepStrictEqual } from 'node:util';
 import { checkRunners } from '../checks/index.ts';
