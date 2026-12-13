@@ -148,7 +148,7 @@ async function withRecorded<T>(record: RunRecord, { engine, processes, registry,
       ? await legacy?.() : undefined;
     const backend = engine ?? (recorded.runtime ? open('runtime') : old?.engine);
     const children = processes ?? (recorded.processes ? open('processes') : old?.processes);
-    if ((backend && !('identify' in backend)) || (children && !('stop' in children))) {
+    if ((backend && !('identify' in backend)) || (children && 'identify' in children)) {
       throw new RunError('PROVIDER_CAPABILITY', 'The recorded runtime cannot fill this port.');
     }
     return await effect({engine: backend, processes: children});
