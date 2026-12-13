@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { resolveCommandOutputSchema } from '../src/commands/schemas.js';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -63,4 +66,17 @@ test('only a matching inactive volume can be removed with its exact confirmation
   assert.equal((await remove()).removed, entry.id);
   assert.ok(deleted);
   assert.deepEqual(await store.volumeKeys(), []);
+});
+
+test('volume ls before first use is empty and the recipes schema stays independent', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'sbx-empty-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const bin = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+  const result = spawnSync(process.execPath, [bin, 'volume', 'ls'], {
+    cwd: home, env: { HOME: home }, encoding: 'utf8', timeout: 15_000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { version: 1, volumes: [] });
+  assert.ok(resolveCommandOutputSchema('volume', ['ls']).validate(JSON.parse(result.stdout)));
+  assert.equal(resolveCommandOutputSchema('recipes').schema.properties.volume, undefined);
 });

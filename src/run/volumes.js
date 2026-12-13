@@ -1,3 +1,4 @@
+import { lstat } from 'node:fs/promises';
 import { defaultRunStore } from '../stores.js';
 import { openRunStore } from '../store/index.js';
 import { engineFlags, resolveProviders } from '../wiring/index.js';
@@ -23,15 +24,19 @@ function summary({ source, profile, id, lease, stamp }) {
 export async function manageVolumes({ values, positionals: [action, source] }) {
   const tree = await scopedTree(values.tree);
   const path = values['run-store'] ?? defaultRunStore();
-  const store = await openRunStore(path, { roots: [tree] }).catch((error) => {
-    if (action === 'ls' && !values['run-store'] && error.code === 'ENOENT') return null;
-    throw error;
-  });
-  if (!store?.id || action === 'ls') {
+  if (action === 'ls' && values['run-store'] === undefined) {
+    try { await lstat(path); }
+    catch (error) {
+      if (error.code === 'ENOENT') return { version: 1, volumes: [] };
+      throw error;
+    }
+  }
+  const store = await openRunStore(path, { roots: [tree] });
+  if (!store.id || action === 'ls') {
     if (action !== 'ls') throw new RunError('VOLUME_UNKNOWN', 'No volume has been recorded.');
     /** @type {VolumeSummary[]} */
     const volumes = [];
-    for (const key of await store?.volumeKeys() ?? []) {
+    for (const key of await store.volumeKeys()) {
       const entry = await store.withVolume(key, (journal) => journal.read());
       if (entry?.tree === tree && (!values.profile || entry.profile === values.profile)) volumes.push(summary(entry));
     }
