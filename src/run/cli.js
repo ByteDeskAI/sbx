@@ -3,7 +3,7 @@ import { DiscoveryError } from '../errors.ts';
 import { readOverlay } from '../plan/config.js';
 import { defaultGrantStore, defaultRunStore } from '../stores.js';
 import { engineFlags, instanceOptions, loadWiring, openInstance, resolvePort, resolveProviders } from '../wiring/index.ts';
-import { checkRun } from './checks.js';
+import { checkRun } from './checks.ts';
 import { RunError } from './errors.ts';
 import { readRunLogins } from './logins.js';
 import { readRunLog } from './logs.js';

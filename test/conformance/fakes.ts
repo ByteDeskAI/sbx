@@ -144,4 +144,4 @@ export class FakeEngine {
   close(): void {}
 }
 
-export { withTripwires } from '../../src/conformance/tripwires.js';
+export { withTripwires } from '../../src/conformance/tripwires.ts';

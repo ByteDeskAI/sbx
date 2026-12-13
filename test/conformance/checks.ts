@@ -1,3 +1,13 @@
+import type { TestContext } from 'node:test';
+import { ChildProcess } from 'node:child_process';
+import type { Check, CheckHost, CheckRunner, CommandCheck, HttpCheck } from '../../src/checks/contracts.ts';
+type Endpoint = NonNullable<Awaited<ReturnType<CheckHost['endpoint']>>>;
+type Host = (signal: AbortSignal) => CheckHost;
+interface Case {
+  name: string; check: Check; host: Host; expect: string; timeoutMs?: number; bounded?: boolean;
+  seen?(): string; sent?: string[]; unsent?: string[]; secrets?: string[];
+}
+interface Options { runner: CheckRunner; cases(t: TestContext): Promise<Case[]>; skip?: boolean | string }
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -6,47 +16,51 @@ import { runtimeValues } from '../../src/run/values.js';
 
 const resultKeys = ['code', 'exitCode', 'actualStatus', 'expectedStatus'];
 const location = { file: 'sandbox.yaml', line: 1, column: 1 };
-const literal = (value) => ({ kind: 'literal', value });
-const identity = (field) => ({ kind: 'reference', phase: 'identity', target: 'lark', field, domain: 'string' });
-const origin = { kind: 'reference', phase: 'hostEndpoint', target: 'lamp', field: 'origin', domain: 'url' };
-const at = (path) => ({ kind: 'template', parts: [origin, path] });
+const literal = (value: string) => ({ kind: 'literal' as const, value });
+const identity = (field: string) => ({ kind: 'reference' as const, phase: 'identity', target: 'lark', field, domain: 'string' });
+const origin = { kind: 'reference' as const, phase: 'hostEndpoint', target: 'lamp', field: 'origin', domain: 'url' };
+const at = (path: string) => ({ kind: 'template' as const, parts: [origin, path] });
 const bodyCanary = 'private-page-4815';
 
 // The values of a run with one login and one native workload that has an endpoint.
-function runValues(endpoint) {
+function runValues(endpoint?: Endpoint) {
   const workloads = new Map([['lamp', { id: 'lamp', run: 'native', environment: [], outputValues: {} }]]);
   const values = runtimeValues({ identities: ['lark'], inputs: {} }, workloads, new Map(endpoint ? [['lamp', [endpoint]]] : []));
-  return { values, workloads, password: values.identities.lark.password };
+  const login: unknown = values.identities['lark'];
+  assert.ok(login && typeof login === 'object' && 'password' in login && typeof login.password === 'string');
+  return { values, workloads, password: login.password };
 }
 
 /**
  * Cases for the built-in `http` runner. A local server stands for the run's workload. It records
  * each request, so the suite can see what a check sent.
  */
-export async function httpCases(t) {
-  const requests = [];
+export async function httpCases(t: TestContext): Promise<Case[]> {
+  const requests: object[] = [];
   const server = createServer((request, response) => {
     requests.push({ method: request.method, url: request.url, headers: request.headers });
     if (request.url === '/slow') return;
-    if (request.url === '/big') return response.end(Buffer.alloc(2 * 1024 * 1024, 'x'));
+    if (request.url === '/big') return void response.end(Buffer.alloc(2 * 1024 * 1024, 'x'));
     response.writeHead(request.url === '/ok' ? 200 : 503);
     response.end('a page that holds ' + bodyCanary);
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => {
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => {
     server.closeAllConnections();
-    server.close(resolve);
+    server.close(() => resolve());
   }));
-  const { port } = server.address();
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const { port } = address;
   const endpoint = { protocol: 'tcp', host: '127.0.0.1', port, origin: `http://127.0.0.1:${port}` };
   const { values, workloads, password } = runValues(endpoint);
   const seen = () => JSON.stringify(requests);
-  const host = (target = { ...endpoint, current: () => true }) => (signal) => ({
+  const host = (target: Endpoint | null = { ...endpoint, current: () => true }): Host => (signal) => ({
     values, workloads, signal, timeoutMs: 2_000, run: { id: 'run', generation: 'generation' },
-    target: () => target, endpoint: async () => target,
+    target: () => target ?? undefined, endpoint: async () => target ?? undefined,
     start: () => assert.fail('An HTTP check starts no process.'), wait: () => assert.fail('An HTTP check starts no process.'),
   });
-  const check = (path, fields) => ({ id: 'page', url: at(path), environment: {}, location, ...fields });
+  const check = (path: string, fields?: Partial<HttpCheck>) => ({ id: 'page', url: at(path), environment: {}, location, ...fields });
   const base = { host: host(), secrets: [bodyCanary, password], seen, unsent: [password, 'authorization', 'cookie'] };
   return [
     { ...base, name: 'the expected status', check: check('/ok'), expect: 'passed', sent: ['"/ok"'] },
@@ -62,24 +76,25 @@ export async function httpCases(t) {
 }
 
 /** Cases for the built-in `command` runner. The host records each start and scripts each exit. */
-export async function commandCases() {
+export async function commandCases(): Promise<Case[]> {
   const { values, workloads, password } = runValues();
-  const starts = [];
+  const starts: object[] = [];
   const seen = () => JSON.stringify(starts);
-  const host = (exit, endpoint) => (signal) => ({
+  const host = (exit: Promise<number>, endpoint?: Endpoint): Host => (signal) => ({
     values, workloads, signal, timeoutMs: 2_000, run: { id: 'run', generation: 'generation' },
     target: () => assert.fail('A command check resolves no HTTP target.'), endpoint: async () => endpoint,
     // What a guarded process would receive: the argv and the environment the check declares.
     start: async (workload, argv) => {
       starts.push({ argv, env: values.environment(workload) });
-      return { exit };
+      return { exit: exit.then(code => ({ code, signal: null })), closed: false, child: new ChildProcess(),
+        identity: { pid: 1, start: 'fixture' }, drained: Promise.resolve() };
     },
     async wait(child) {
       const code = await Promise.race([child.exit, delay(60_000, undefined, { signal }).catch(() => undefined)]);
-      return code === undefined ? undefined : { code };
+      return code && 'code' in code ? { code: code.code } : undefined;
     },
   });
-  const check = (fields) => ({ id: 'probe', argv: [literal('/usr/bin/probe'), literal('--once')], environment: {}, location, ...fields });
+  const check = (fields?: Partial<CommandCheck>) => ({ id: 'probe', argv: [literal('/usr/bin/probe'), literal('--once')], environment: {}, location, ...fields });
   const base = { host: host(Promise.resolve(0)), secrets: [password], seen, unsent: [password] };
   return [
     { ...base, name: 'exit 0', check: check(), expect: 'passed', sent: ['--once'] },
@@ -98,7 +113,7 @@ export async function commandCases() {
  *
  * @param {string} name Shown in test names.
  * @param {object} options
- * @param {object} options.runner The runner, as registered in src/checks/index.js.
+ * @param {object} options.runner The runner, as registered in src/checks/index.ts.
  * @param {(t: object) => Promise<object[]>} options.cases Makes the cases to run:
  * - `name`, and `check`: one compiled check.
  * - `host(signal)`: the `CheckHost` for it. The suite owns the deadline.
@@ -109,10 +124,10 @@ export async function commandCases() {
  * - `seen()`: everything the target received so far, as text. With it, `sent` lists text the check
  *   declares and must deliver, and `unsent` lists text it does not declare and must not deliver.
  */
-export function checkConformance(name, { runner, cases, skip = false }) {
-  describe(`check conformance: ${name}`, { skip, timeout: 60_000 }, () => {
+export function checkConformance(name: string, { runner, cases, skip = false }: Options): void {
+  void describe(`check conformance: ${name}`, { skip, timeout: 60_000 }, () => {
     // Runs one case the way the checks stage does: a deadline, and only the code of a thrown error.
-    async function judge({ check, host, timeoutMs = 2_000 }) {
+    async function judge({ check, host, timeoutMs = 2_000 }: Case) {
       const deadline = AbortSignal.timeout(timeoutMs);
       const started = performance.now();
       let result;
@@ -120,18 +135,19 @@ export function checkConformance(name, { runner, cases, skip = false }) {
       try {
         result = await runner.run(check, host(deadline));
       } catch (error) {
-        thrown = error;
-        result = { code: /^(CHECK_|ENDPOINT_)/.test(error?.code ?? '') ? error.code : deadline.aborted ? 'CHECK_TIMEOUT' : 'CHECK_UNAVAILABLE' };
+        thrown = error instanceof Error ? error : undefined;
+        const code = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string' ? error.code : '';
+        result = { code: /^(CHECK_|ENDPOINT_)/.test(code) ? code : deadline.aborted ? 'CHECK_TIMEOUT' : 'CHECK_UNAVAILABLE' };
       }
       return { result, thrown, elapsed: performance.now() - started, timeoutMs };
     }
 
-    it('has a type and a run method', () => {
+    void it('has a type and a run method', () => {
       assert.match(runner.type, /^[a-z][a-z0-9-]{0,31}$/);
       assert.equal(typeof runner.run, 'function');
     });
 
-    it('answers pass or fail with a code, and repeats nothing it read', async (t) => {
+    void it('answers pass or fail with a code, and repeats nothing it read', async (t) => {
       const list = await cases(t);
       assert.ok(list.some(({ expect }) => expect === 'passed') && list.some(({ expect }) => expect !== 'passed'));
       for (const item of list) {
@@ -140,7 +156,7 @@ export function checkConformance(name, { runner, cases, skip = false }) {
         assert.deepEqual(JSON.parse(JSON.stringify(result)), result, `${item.name}: a result is plain data`);
         for (const [field, value] of Object.entries(result)) {
           assert.ok(resultKeys.includes(field), `${item.name}: unexpected result field ${field}`);
-          if (field === 'code') assert.match(value, /^[A-Z][A-Z0-9_]*$/);
+          if (field === 'code') { assert.equal(typeof value, 'string'); assert.match(String(value), /^[A-Z][A-Z0-9_]*$/); }
           else assert.ok(Number.isInteger(value), `${item.name}: ${field} is a number`);
         }
         const said = JSON.stringify(result) + (thrown?.message ?? '');
@@ -148,7 +164,7 @@ export function checkConformance(name, { runner, cases, skip = false }) {
       }
     });
 
-    it('stops at the deadline, and reads a bounded amount', async (t) => {
+    void it('stops at the deadline, and reads a bounded amount', async (t) => {
       const list = (await cases(t)).filter(({ bounded }) => bounded);
       assert.ok(list.length > 0, 'the cases include one that only a limit can end');
       for (const item of list) {
@@ -158,10 +174,11 @@ export function checkConformance(name, { runner, cases, skip = false }) {
       }
     });
 
-    it('sends a credential only where the check declares it', async (t) => {
+    void it('sends a credential only where the check declares it', async (t) => {
       const list = (await cases(t)).filter(({ seen }) => seen);
       assert.ok(list.length > 0, 'the cases include one that shows what the target received');
       for (const item of list) {
+        assert.ok(item.seen);
         const before = item.seen().length;
         await judge(item);
         const received = item.seen().slice(before - 1);

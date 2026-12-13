@@ -12,7 +12,7 @@ test('local Docker publishes on loopback and leaves a foreign sentinel running',
   timeout: 60_000,
 }, async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
-  const { checkRun } = await import('../src/run/checks.js');
+  const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
   const { openRunStore } = await import('../src/run/store.js');
   const { downRun } = await import('../src/run/supervisor.js');

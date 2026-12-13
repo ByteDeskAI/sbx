@@ -28,8 +28,8 @@ export const pluginCommands: Action[] = [{
       case 'remove':
         return { version, removed: await removePlugin(path, target ?? '') };
       case 'test': {
-        const { testPlugin } = await import('../plugins/check.js');
-        return testPlugin(path, target);
+        const { testPlugin } = await import('../plugins/check.ts');
+        return testPlugin(path, target ?? '');
       }
       default: throw new TypeError('Expected a plugin action.');
     }
