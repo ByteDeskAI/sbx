@@ -16,7 +16,6 @@ src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
 src/detect/draft.js
-src/detect/index.js
 src/detect/machine.js
 src/detect/match.js
 src/detect/propose.js
