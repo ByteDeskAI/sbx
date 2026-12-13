@@ -22,7 +22,7 @@ jobs:
       - run: npm ci --prefix tools --ignore-scripts
       - run: npm run build
       - run: npm run lint
-      - run: npm test
+      - run: npm run coverage
 
   # The same suite's real-engine tests, against the runner's Docker engine.
   # Images are pulled here because sbx itself never pulls: it accepts only local images.
