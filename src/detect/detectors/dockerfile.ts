@@ -1,10 +1,12 @@
+import type { Detector, Lookup } from '../port.ts';
+import type { Content, Warn } from '../text.ts';
 import { fact } from '../facts.ts';
 import { runtimeOfImage } from '../hints.ts';
 import { basename, dirname, eachFile, invalidFile, workloadId } from '../text.ts';
 
 // Joins continued lines and drops comments and here-document bodies. An instruction keeps the line
 // it starts on.
-function instructions(text) {
+function instructions(text: string) {
   const found = [];
   let open = null;
   let heredoc = null;
@@ -31,9 +33,9 @@ function instructions(text) {
 
 // Fills in `$NAME`, `${NAME}` and `${NAME:-default}` from ARG defaults. Returns undefined when a
 // name has no known value, because the build decides it.
-function expand(text, args) {
+function expand(text: string, args: Map<string, string>) {
   let known = true;
-  const filled = text.replace(/\$(?:\{(\w+)(?::-([^}$]*))?\}|(\w+))/g, (all, braced, fallback, bare) => {
+  const filled = text.replace(/\$(?:\{(\w+)(?::-([^}$]*))?\}|(\w+))/g, (_all: string, braced: string | undefined, fallback: string | undefined, bare: string) => {
     const value = args.get(braced ?? bare) ?? fallback;
     if (value === undefined) known = false;
     return value ?? '';
@@ -41,42 +43,51 @@ function expand(text, args) {
   return known ? filled : undefined;
 }
 
-const unquote = (text) => text.replace(/^(["'])(.*)\1$/, '$2');
+const unquote = (text: string) => text.replace(/^(["'])(.*)\1$/, '$2');
 
 // The exec form is a JSON array. Anything else is the shell form and is kept as written.
-function commandOf(rest) {
+function commandOf(rest: string) {
   try {
-    const parts = JSON.parse(rest);
-    if (Array.isArray(parts) && parts.every((part) => typeof part === 'string')) {
+    const parts: unknown = JSON.parse(rest);
+    if (Array.isArray(parts) && parts.every((part: unknown): part is string => typeof part === 'string')) {
       return parts.map((part) => (/\s/.test(part) ? JSON.stringify(part) : part)).join(' ');
     }
   } catch { /* The shell form. */ }
   return rest;
 }
 
-const envKeys = (rest) => (/^[A-Za-z_]\w*=/.test(rest)
+const envKeys = (rest: string) => (/^[A-Za-z_]\w*=/.test(rest)
   ? [...rest.matchAll(/(?:^|\s)([A-Za-z_]\w*)=(?:"(?:[^"\\]|\\.)*"|'[^']*'|(?:\\.|\S)*)/g)].map(([, key]) => key)
   : [/^[A-Za-z_]\w*/.exec(rest)?.[0]].filter(Boolean));
 
-const newStage = (base) => ({ base, ports: [], keys: [] });
+interface Base { image: string; line: number }
+interface Command { text: string; line: number }
+interface PathAt { path: string; line: number }
+interface Stage {
+  base: Base | undefined; from: number;
+  ports: {port: number; line: number}[]; keys: {key: string; line: number}[];
+  command?: Command | undefined; entrypoint?: Command;
+  workdir?: PathAt | undefined; health?: PathAt | undefined;
+}
+const newStage = (base?: Base) => ({ base, ports: [], keys: [] });
 
 // Reads the stages in order and returns the last one. A stage built from an earlier stage starts
 // with everything that stage set.
-function finalStage(file, warn) {
-  const args = new Map();
-  const stages = new Map();
-  let stage;
+function finalStage(file: Content, warn: Warn) {
+  const args = new Map<string, string>();
+  const stages = new Map<string, Stage>();
+  let stage: Stage | undefined;
   for (const { name, rest, line } of instructions(file.text)) {
     if (name === 'ARG') {
       // Only a plain default is used. A default that names another variable is left unknown.
       for (const [, key, value] of rest.matchAll(/(?:^|\s)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\S*)/g)) {
-        if (!value.includes('$')) args.set(key, unquote(value));
+        if (key && value !== undefined && !value.includes('$')) args.set(key, unquote(value));
       }
     } else if (name === 'FROM') {
       const [, written, alias] = /^(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(rest) ?? [];
       if (!written) throw invalidFile(file, line, 'FROM needs an image.');
       const image = expand(written, args);
-      const parent = stages.get(image?.toLowerCase());
+      const parent = stages.get(image?.toLowerCase() ?? '');
       stage = parent
         ? { ...parent, ports: [...parent.ports], keys: [...parent.keys], from: line }
         : { ...newStage(image && image !== 'scratch' ? { image, line } : undefined), from: line };
@@ -86,13 +97,13 @@ function finalStage(file, warn) {
     } else if (name === 'EXPOSE') {
       for (const token of rest.split(/\s+/).filter(Boolean)) {
         const [, port] = /^(\d+)(?:-\d+)?(?:\/(?:tcp|udp))?$/i.exec(expand(token, args) ?? '') ?? [];
-        if (port >= 1 && port <= 65535) stage.ports.push({ port: Number(port), line });
+        if (Number(port) >= 1 && Number(port) <= 65535) stage.ports.push({ port: Number(port), line });
         else if (!token.includes('$')) {
           warn({ code: 'DETECT_INVALID_FILE', message: 'EXPOSE needs a port number.', file: file.path, line });
         }
       }
     } else if (name === 'ENV') {
-      stage.keys.push(...envKeys(rest).map((key) => ({ key, line })));
+      stage.keys.push(...envKeys(rest).filter(key => key !== undefined).map((key) => ({ key, line })));
     } else if (name === 'CMD' && rest) {
       stage.command = { text: commandOf(rest), line };
     } else if (name === 'ENTRYPOINT' && rest) {
@@ -114,14 +125,14 @@ function finalStage(file, warn) {
 
 // `Dockerfile` describes its folder's workload. `Dockerfile.worker` and `worker.dockerfile`
 // describe a workload of their own, so two files in one folder don't contradict each other.
-function workloadOf(path, app) {
+function workloadOf(path: string, app: string | undefined) {
   const folder = workloadId(dirname(path), app);
   const name = basename(path);
-  const variant = (/^Dockerfile\.(.+)$/i.exec(name) ?? /^(.+)\.dockerfile$/i.exec(name))?.[1].replace(/[^\w.-]+/g, '-');
+  const variant = (/^Dockerfile\.(.+)$/i.exec(name) ?? /^(.+)\.dockerfile$/i.exec(name))?.[1]?.replace(/[^\w.-]+/g, '-');
   return !folder || !variant ? folder : folder === 'web' ? variant : `${folder}-${variant}`;
 }
 
-function read(file, app, serviceOf, warn) {
+function read(file: Content, app: string | undefined, serviceOf: Lookup, warn: Warn) {
   const workload = workloadOf(file.path, app);
   // `Dockerfile.dockerignore` is an ignore list that only shares the name.
   if (!workload || /\.dockerignore$/i.test(file.path)) return [];
@@ -135,9 +146,9 @@ function read(file, app, serviceOf, warn) {
     // An image built on a service image, such as postgres, is that service.
     if (need?.recipe) facts.push(fact('service-need', { service: need.service, version: need.version }, file, line, `FROM ${image}`));
   }
-  const command = [stage.entrypoint, stage.command].filter(Boolean);
+  const command = [stage.entrypoint, stage.command].filter(item => item !== undefined);
   if (command.length) {
-    facts.push(fact('start-command', { workload, command: command.map(({ text }) => text).join(' ') }, file, command.at(-1).line));
+    facts.push(fact('start-command', { workload, command: command.map(({ text }) => text).join(' ') }, file, command.at(-1)?.line));
   }
   facts.push(...stage.ports.map(({ port, line }) => fact('port', { workload, port }, file, line, `EXPOSE ${port}`)));
   // Key names only. The values stay in the file.
@@ -148,7 +159,7 @@ function read(file, app, serviceOf, warn) {
 
 // A Dockerfile says how the app's image is built and started. Only the last stage is the image
 // that runs. Nothing is built: the file is read as text.
-export const dockerfileDetector = {
+export const dockerfileDetector: Detector = {
   type: 'dockerfile',
   tiers: ['declared'],
   scope: 'app',

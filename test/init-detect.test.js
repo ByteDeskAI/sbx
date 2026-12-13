@@ -11,7 +11,7 @@ import second from '../schema/sandbox-v1alpha2.json' with { type: 'json' };
 import { commands, dispatch } from '../src/commands/index.ts';
 import { decodeYaml, toData } from '../src/compose/yaml.ts';
 import { fact } from '../src/detect/facts.ts';
-import { mergeFacts } from '../src/detect/index.js';
+import { mergeFacts } from '../src/detect/index.ts';
 import { managerTools, runtimeTools, safePath, scanMachine } from '../src/detect/machine.js';
 import { argvOf, decisionCodes } from '../src/detect/match.js';
 import { initDetected, proposeOverlay } from '../src/detect/propose.js';
