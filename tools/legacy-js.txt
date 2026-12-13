@@ -9,11 +9,9 @@ src/agent/index.js
 src/agent/suggest.js
 src/plan/compiler.js
 src/plan/engines.js
-src/plan/environment.js
 src/plan/images.js
 src/plan/report.js
 src/plan/runtime.js
-src/plan/values.js
 src/plan/walk.js
 src/run/builds.js
 src/run/cli.js

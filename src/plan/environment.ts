@@ -1,15 +1,26 @@
+import type { SourceLocation } from '../errors.ts';
+import type { Recipes } from '../recipes/contracts.ts';
+import type { Overlay } from './config.ts';
+import type { Decision, Generated, Issue, Literal, Locate, PlanInventory, RuleSource, SourceRow, Variable, Work } from './contracts.ts';
+import type { Generate, Scalar } from './overlay.ts';
+import { primitive, type Values } from './values.ts';
+
+type Choice = Scalar | Generate | {default: Scalar};
+interface Rule extends RuleSource { action: Decision['action']; value?: Choice | undefined }
+type Rules = Map<string, Map<string, Map<RuleSource['priority'], Rule>>>;
+type Plans = ReadonlyMap<string, Work>;
 import { isExpression } from '../compose/fields.ts';
 import { entries, fail, own } from './config.ts';
 
-export function coverEnvFiles(workload, config, active, issues) {
+export function coverEnvFiles(workload: SourceRow, config: Overlay, active: boolean, issues: Issue[]): void {
   const service = own(config.data.services, workload.id);
   const overrides = service?.envFiles ?? {};
   const declared = new Set(workload.environmentFiles.map(({ path }) => path));
-  const at = (...keys) => config.at('services', workload.id, 'envFiles', ...keys);
+  const at: Locate = (...keys) => config.at('services', workload.id, 'envFiles', ...keys);
   for (const path of Object.keys(overrides)) {
     if (!declared.has(path)) fail('STALE_SELECTOR', 'An env_file decision no longer matches the Compose declaration.', at(path));
   }
-  const rows = new Map();
+  const rows = new Map<string, Variable>();
   for (const file of workload.environmentFiles) {
     const spec = own(overrides, file.path);
     if (!spec) {
@@ -19,9 +30,10 @@ export function coverEnvFiles(workload, config, active, issues) {
       });
       continue;
     }
-    file.coverage = spec.replace ? 'replaced' : 'keys';
+    file.coverage = 'replace' in spec ? 'replaced' : 'keys';
     file.decision = at(file.path);
-    if (spec.keys) file.keys = spec.keys;
+    if (!('keys' in spec)) continue;
+    file.keys = spec.keys;
     for (const key of spec.keys ?? []) {
       rows.set(key, {
         workload: workload.id, key, kind: 'missing', location: file.location,
@@ -33,29 +45,30 @@ export function coverEnvFiles(workload, config, active, issues) {
   workload.environment = [...rows.values()];
 }
 
-export function makeEnvironmentRules(inventory, config) {
+export function makeEnvironmentRules(inventory: PlanInventory, config: Overlay): Rules {
   const workloads = new Map(inventory.workloads.map((workload) => [
     workload.id, new Map(workload.environment.map((row) => [row.key, row])),
   ]));
-  const groups = new Map();
-  const result = new Map();
-  function add(id, key, rule) {
-    if (!result.has(id)) result.set(id, new Map());
-    const workloadRules = result.get(id);
-    if (!workloadRules.has(key)) workloadRules.set(key, new Map());
-    const priorities = workloadRules.get(key);
+  const groups = new Map<string, string[]>();
+  const result: Rules = new Map();
+  function add(id: string, key: string, rule: Rule): void {
+    const workloadRules = result.get(id) ?? new Map<string, Map<RuleSource['priority'], Rule>>();
+    result.set(id, workloadRules);
+    const priorities = workloadRules.get(key) ?? new Map<RuleSource['priority'], Rule>();
+    workloadRules.set(key, priorities);
     if (priorities.has(rule.priority)) {
       fail('RULE_CONFLICT', 'More than one environment rule matches the same row at equal priority.', rule.location);
     }
     priorities.set(rule.priority, rule);
   }
   for (const [index, spec] of (config.data.environment ?? []).entries()) {
-    const at = (...keys) => config.at('environment', index, ...keys);
+    const at: Locate = (...keys) => config.at('environment', index, ...keys);
     // A list selects each of its workloads exactly, as if the rule were written once for each.
-    const exact = typeof spec.services === 'string' || Array.isArray(spec.services);
-    const ids = exact ? [spec.services].flat() : spec.services.workloads;
+    const { services } = spec;
+    const exact = typeof services === 'string' || Array.isArray(services);
+    const ids = exact ? [services].flat() : services.workloads;
     const priority = exact ? 'exact' : 'group';
-    const group = exact ? undefined : spec.services.group;
+    const group = exact ? undefined : services.group;
     if (group) {
       const members = [...ids].sort();
       const previous = groups.get(group);
@@ -67,12 +80,12 @@ export function makeEnvironmentRules(inventory, config) {
     for (const id of ids) {
       if (!workloads.has(id)) fail('STALE_SELECTOR', 'An environment selector names an unknown workload.', at('services'));
     }
-    for (const action of ['keep', 'bind', 'generate', 'drop']) {
+    for (const action of ['keep', 'bind', 'generate', 'drop'] as const) {
       const selectors = spec[action];
-      const choices = Array.isArray(selectors) ? selectors.map((key, i) => [key, undefined, i])
-        : entries(selectors).map(([key, value]) => [key, value, key]);
+      const choices: [string, Choice | undefined, number | string][] = Array.isArray(selectors) ? selectors.map((key, i) => [key, undefined, i])
+        : entries<Choice>(selectors).map(([key, value]) => [key, value, key]);
       for (const [key, value, entry] of choices) {
-        const targets = ids.filter((id) => workloads.get(id).has(key));
+        const targets = ids.filter((id) => workloads.get(id)?.has(key));
         const location = at(action, entry);
         if (!targets.length) fail('STALE_SELECTOR', 'An environment override no longer matches any source key.', location);
         for (const id of targets) add(id, key, { action, value, priority, group, location });
@@ -81,7 +94,7 @@ export function makeEnvironmentRules(inventory, config) {
     if (spec.match) {
       const { type, origin, action } = spec.match;
       for (const id of ids) {
-        for (const row of workloads.get(id).values()) {
+        for (const row of workloads.get(id)?.values() ?? []) {
           if (row.kind === 'literal' && row.origin.kind === origin && typeof row.value === type) {
             add(id, row.key, { action, priority, group, location: at('match') });
           }
@@ -92,27 +105,28 @@ export function makeEnvironmentRules(inventory, config) {
   return result;
 }
 
-function literal(value) {
-  return { kind: 'literal', type: typeof value, value };
+function literal(value: Scalar): Literal {
+  return { kind: 'literal', type: primitive(value), value };
 }
 
-function defaultRule(row, workload, plans) {
+function defaultRule(row: Variable, workload: Work, plans: Plans): Rule | undefined {
   if (row.kind !== 'literal') return;
   const { key, value, location } = row;
   if (/(?:password|passwd|secret|token|credential|auth|(?:^|_)key(?:_|$))/i.test(key)) return;
   const setting = typeof value === 'number' || typeof value === 'boolean' ||
     (typeof value === 'string' && /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?|true|false)$/.test(value));
-  const logical = plans.get(value);
-  const provider = logical?.run === 'fake' ? plans.get(logical.replacement) : logical;
-  const dependencyDns = workload.run === 'container' && provider?.run === 'container' &&
+  const logical = typeof value === 'string' ? plans.get(value) : undefined;
+  const provider = logical?.run === 'fake' && logical.replacement ? plans.get(logical.replacement) : logical;
+  const dependencyDns = typeof value === 'string' && workload.run === 'container' && provider?.run === 'container' &&
     /^[a-z0-9][a-z0-9-]*$/i.test(value) && workload.dependencies.some(({ target }) => target === value);
   if (setting || dependencyDns) {
     return { action: 'keep', priority: 'default', name: setting ? 'literal setting' : 'dependency DNS name', location };
   }
+  return undefined;
 }
 
-function keptValue(row, rule, compose) {
-  const explicit = rule.value?.default;
+function keptValue(row: Variable, rule: Rule, compose: boolean): Literal {
+  const explicit = typeof rule.value === 'object' && 'default' in rule.value ? rule.value.default : undefined;
   if (explicit !== undefined) {
     const match = typeof row.value === 'string' && /^\$\{[A-Za-z_][\w]*:-([^$`{}\r\n]*)\}$/.exec(row.value);
     if (!match || row.kind !== 'expression' || match[1] !== String(explicit) || isExpression(explicit)) {
@@ -120,14 +134,15 @@ function keptValue(row, rule, compose) {
     }
     return literal(explicit);
   }
-  if (row.kind !== 'literal') fail('INVALID_KEEP', 'Keeping this row requires an approved literal default or a different decision.', rule.location);
+  if (row.kind !== 'literal' || row.value == null) fail('INVALID_KEEP', 'Keeping this row requires an approved literal default or a different decision.', rule.location);
   const value = compose && typeof row.value === 'string' ? row.value.replaceAll('$$', '$') : row.value;
   return literal(value);
 }
 
-export function classifyEnvironment(inventory, plans, config, rules, defaults, issues, values, recipes) {
-  const generated = new Map();
-  function generation(spec, location) {
+export function classifyEnvironment(inventory: PlanInventory, plans: Plans, config: Overlay, rules: Rules,
+  defaults: string, issues: Issue[], values: Values, recipes: Recipes): void {
+  const generated = new Map<string, Generate>();
+  function generation(spec: Generate, location: SourceLocation): Generated {
     const previous = generated.get(spec.id);
     if (previous && (previous.bytes !== spec.bytes || previous.encoding !== spec.encoding)) {
       fail('GENERATION_CONFLICT', 'Consumers of a generated ID must agree on its byte count and encoding.', location);
@@ -137,10 +152,11 @@ export function classifyEnvironment(inventory, plans, config, rules, defaults, i
   }
   for (const source of inventory.workloads) {
     const workload = plans.get(source.id);
+    if (!workload) fail('INVALID_REFERENCE', 'Missing workload classification.', source.location);
     const job = own(config.data.jobs, workload.id);
     const override = own(config.data.services, workload.id);
     const useDefaults = defaults === 'compose-local' && workload.origin === 'compose';
-    const at = (...keys) => config.at('services', workload.id, ...keys);
+    const at: Locate = (...keys) => config.at('services', workload.id, ...keys);
     const ruleTable = rules.get(workload.id);
     const known = new Set(source.environment.map(({ key }) => key));
     const additions = entries(override?.addEnv);
@@ -150,7 +166,7 @@ export function classifyEnvironment(inventory, plans, config, rules, defaults, i
     for (const row of source.environment) {
       const { key, location, origin } = row;
       const priorities = ruleTable?.get(key);
-      const rule = priorities?.get('exact') ?? priorities?.get('group')
+      const rule: Rule | undefined = priorities?.get('exact') ?? priorities?.get('group')
         ?? (job && { action: 'bind', value: own(job.environment, key), priority: 'exact', location })
         ?? (useDefaults ? defaultRule(row, workload, plans) : undefined);
       if (!rule) {
@@ -161,10 +177,16 @@ export function classifyEnvironment(inventory, plans, config, rules, defaults, i
         continue;
       }
       const { action, value, ...ruleSource } = rule;
-      const decision = { key, action, location, origin, rule: ruleSource };
+      const decision: Decision = { key, action, location, origin, rule: ruleSource };
       if (action === 'keep') decision.value = keptValue(row, rule, workload.origin === 'compose');
-      if (action === 'bind') decision.value = values.compile(value, workload, rule.location, { identityPassword: true });
-      if (action === 'generate') decision.value = generation(value, rule.location);
+      if (action === 'bind') {
+        if (value === undefined || typeof value === 'object') fail('INVALID_INPUT', 'Expected a scalar binding.', rule.location);
+        decision.value = values.compile(value, workload, rule.location, { identityPassword: true });
+      }
+      if (action === 'generate') {
+        if (typeof value !== 'object' || !('id' in value)) fail('INVALID_INPUT', 'Expected a generation rule.', rule.location);
+        decision.value = generation(value, rule.location);
+      }
       workload.environment.push(decision);
     }
     for (const [key, value] of additions) {
