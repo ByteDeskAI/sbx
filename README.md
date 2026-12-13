@@ -143,6 +143,31 @@ npm install -g https://github.com/Helms-AI/sbx/releases/download/v0.1.0-alpha.1/
 `@ryanhelms/sbx` is not on an npm registry, so `npm install @ryanhelms/sbx`
 does not work. See [Packaging](#packaging).
 
+### Settings compatibility across alpha releases
+
+Both alpha.0 and alpha.1 read `sbx.config/v1alpha1`. Alpha.0 rejects the
+`spi`, `ai.default` and `ai.harnesses` fields with `INVALID_SETTINGS`.
+If the checkout accepts a config that the installed command rejects, check
+which executable your shell selects with `command -v sbx`. Alpha.0 predates
+the version flag. For a managed installation, run the following from this
+checkout to upgrade the shim and check the installed command.
+
+```sh
+node scripts/ensure-sbx.mjs --expected-version 0.1.0-alpha.1 --no-shell-rc
+sbx --version
+sbx providers ls
+```
+
+For an npm installation, use the alpha.1 tarball above. These settings work
+without editing the config. The published alpha.1 tarball predates persistent
+volumes and the zero-port Docker fix, even though this checkout has the same
+package version.
+
+To repeat the offline comparison, place the two published tarballs and their
+`.sha256` files in one directory. Run
+`SBX_TEST_RELEASE_DIR="$release_dir" node --test test/settings-upgrade.test.js`.
+The test pins the release digests and upgrades only a temporary home.
+
 ## Quick start
 
 From a checkout, install the locked dependencies and look at two fixtures. These
