@@ -1,21 +1,22 @@
+import type { Files, Frontend } from './contracts.ts';
 import { realpath } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { isWithin } from '../files.ts';
-import { runTool } from './host.js';
-import { refuse, walkSources } from './scan.js';
+import { runTool } from './host.ts';
+import { refuse, walkSources } from './scan.ts';
 
 const imported = /\b(?:import\*?|amends|extends)\s*\(?\s*"([^"\\\n]*)"/g;
 
 // Pkl loads its standard library whatever `--allowed-modules` says. Two of its modules report the
 // machine and the evaluator, so the scan refuses them in the file and in the modules it imports by
 // a plain relative path. Everything else is confined by the flags below.
-async function check({ root, file, maxBytes }) {
+async function check({ root, file, maxBytes }: Files) {
   await walkSources({ root, file, maxBytes }, async (text, path) => {
     const banned = /\bpkl:(?:platform|release)\b/.exec(text);
     if (banned) refuse('The pkl:platform and pkl:release modules are not allowed.', root, path, text, banned.index);
     const next = [];
     for (const match of text.matchAll(imported)) {
-      if (!match[1].endsWith('.pkl') || /^[\w+.-]+:|^\/|^@|\*/.test(match[1])) continue; // not a relative file: the flags decide
+      if (!match[1]?.endsWith('.pkl') || /^[\w+.-]+:|^\/|^@|\*/.test(match[1])) continue; // not a relative file: the flags decide
       // The pattern can match text in a comment, so a path that is absent or linked is left to the flags.
       const target = resolve(dirname(path), match[1]);
       const real = await realpath(target).catch(() => null);
@@ -27,7 +28,7 @@ async function check({ root, file, maxBytes }) {
 
 // Tested with pkl 0.33.1. No `--property`, `--env-var`, `--module-path`, `--external-*-reader`,
 // `--project-dir` or HTTP option is passed.
-export const pkl = {
+export const pkl: Frontend = {
   type: 'pkl',
   extensions: ['.pkl'],
   version: ['--version'],
