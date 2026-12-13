@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { processAdapter } from '../run/processes.ts';
-import { declare } from './harness.js';
+import { declare } from './harness.ts';
 
 const listening = `const server = require('node:net').createServer();
 server.listen(0, '127.0.0.1', () => console.log('port=' + server.address().port));`;
