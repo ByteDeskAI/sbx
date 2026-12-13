@@ -32,7 +32,7 @@ function isKubernetes(value: unknown): value is Kubernetes {
       'create', 'image', 'remove', 'forward'].every(key => typeof Reflect.get(value, key) === 'function');
 }
 
-export interface Authority { launcher: string; grantStore: string; providers?: object }
+export interface Authority { launcher: string; grantStore: string; providers?: import("../src/wiring/bindings.ts").Records }
 export interface Context { run: { create(kind: string, name: string, options?: object): Promise<string> } }
 export interface Live { stop: AbortController; running: Promise<unknown>; id?: string }
 interface Resource { id: string; name: string; kind: string }

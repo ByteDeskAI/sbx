@@ -11,7 +11,7 @@ import { listRuns, runWorkloads } from '../src/run/runtime.js';
 import { canTransition, enter, transition, transitions } from '../src/run/state.js';
 import { openRunStore, states } from '../src/run/store.js';
 import { downRun } from '../src/run/supervisor.js';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const ref = (name) => '$' + '{identities.lark.' + name + '}';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { DockerApi } from '../../src/run/docker-contracts.ts';
 import { runtimeProviders } from '../../src/run/providers.js';
 import { downRun, startDockerRun } from '../../src/run/supervisor.js';
-import { enrollTrust, reviewTrust } from '../../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../../src/trust/index.ts';
 
 type Engine = Pick<DockerApi, 'type' | 'exec' | 'close'>;
 interface Factory { open(options: { socket?: string }): unknown }

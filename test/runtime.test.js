@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const reference = (key) => '$' + '{' + key + '}';

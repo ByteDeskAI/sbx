@@ -15,7 +15,7 @@ import { prepareRuntime } from '../src/run/preflight.js';
 import { engineOptionErrors, requiredCapabilities, runtimeCapabilities, runtimeProviders, supports } from '../src/run/providers.js';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { runtimeValues } from '../src/run/values.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { checkCapabilities } from '../src/wiring/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 

@@ -50,7 +50,7 @@ import { dockerBackend } from '../src/run/docker.ts';
 import { workloadHealth } from '../src/run/probes.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { runtimeValues } from '../src/run/values.js';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 // The requests in the golden file were recorded from the launcher as it was before engines were
 // asked for neutral resources. The Docker adapter must keep sending exactly these for the same plans.

@@ -19,7 +19,7 @@ import {
   invokeSpiAgent, listInvocationTargets, publishRunNotification, resolveRunSecrets,
   resolveVoiceDirectives, sanitizeForAi, spiStatusReport,
 } from '../src/spi/contracts.ts';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
