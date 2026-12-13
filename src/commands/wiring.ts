@@ -36,7 +36,7 @@ export const wiringCommands: Action[] = [
       : !rest.length && values.profile === undefined && values['docker-socket'] === undefined),
     async execute({ values, positionals: [action, setting] }) {
       if (action === 'render') {
-        const { renderReport } = await import('../frontends/report.js');
+        const { renderReport } = await import('../frontends/report.ts');
         return renderReport(values);
       }
       const { report, layers } = await wiring(values);

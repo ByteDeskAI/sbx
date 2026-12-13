@@ -6,7 +6,7 @@ import next from '../../schema/sandbox-v1alpha2.json' with { type: 'json' };
 import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath, isWithin, readText } from '../files.ts';
-import { frontendFor, frontends, renderConfig } from '../frontends/index.js';
+import { frontendFor, frontends, renderConfig } from '../frontends/index.ts';
 
 export const apiVersion = schema.properties.apiVersion.const;
 export const defaultConfig = 'sandbox.yaml';
