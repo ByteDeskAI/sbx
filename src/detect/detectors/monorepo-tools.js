@@ -1,8 +1,8 @@
 import { decodeYaml } from '../../compose/yaml.ts';
-import { fact } from '../facts.js';
-import { matcher } from '../ignore.js';
+import { fact } from '../facts.ts';
+import { matcher } from '../ignore.ts';
 import { basename, dirname, eachFile, invalidFile, isObject, keyLine, lines, parseJson, parseToml, workloadId, yamlList, yamlMap,
-  yamlScalar } from '../text.js';
+  yamlScalar } from '../text.ts';
 
 const globs = (value) => (Array.isArray(value) ? value : []).filter((item) => typeof item === 'string' && item.trim());
 const tidy = (pattern) => `/${pattern.trim().replace(/^!/, '').replace(/^\.\//, '').replace(/\/+$/, '')}`;

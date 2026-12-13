@@ -1,5 +1,5 @@
-import { imageCapabilities } from '../images/index.js';
-import { snapshotContext } from '../images/context.js';
+import { imageCapabilities } from '../images/index.ts';
+import { snapshotContext } from '../images/context.ts';
 import { readManifest } from '../plugins/manifest.ts';
 import { selectPlugin } from '../plugins/provider.ts';
 

@@ -16,7 +16,7 @@ interface Dialect<T> {
 type Statement<T> = (sql: string) => Promise<T>;
 import { performance } from 'node:perf_hooks';
 import { RunError } from '../run/errors.ts';
-import { GenerationError } from './generate.js';
+import { GenerationError } from './generate.ts';
 
 export const maxStatement = 96 * 1024; // One argv element must also fit the Linux exec limit.
 const defaultJobMs = 120_000;

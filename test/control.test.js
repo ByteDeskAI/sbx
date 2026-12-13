@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
-import { checkRun } from '../src/run/checks.js';
+import { checkRun } from '../src/run/checks.ts';
 import { callControl } from '../src/run/control.js';
 import { runWorkloads } from '../src/run/runtime.js';
 import { readRunStatus, watchRunEvents } from '../src/run/status.js';

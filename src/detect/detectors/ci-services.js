@@ -1,7 +1,7 @@
 import { decodeYaml } from '../../compose/yaml.ts';
-import { fact } from '../facts.js';
-import { plainVersion, runtimeOfImage } from '../hints.js';
-import { eachFile } from '../text.js';
+import { fact } from '../facts.ts';
+import { plainVersion, runtimeOfImage } from '../hints.ts';
+import { eachFile } from '../text.ts';
 
 const declared = (item) => ({ ...item, tier: 'declared' });
 const configured = (item) => ({ ...item, tier: 'configured' });

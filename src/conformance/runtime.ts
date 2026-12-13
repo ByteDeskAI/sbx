@@ -152,7 +152,7 @@ export function runtimeChecks(name: string, options: RuntimeOptions): Suite {
   return declare((api) => options.workloads === 'native' ? processSuite(api, name, options) : containerSuite(api, name, options));
 }
 
-export function shape(runtime: Engine | Native, workloads: 'container' | 'native'): void {
+export function shape(runtime: Pick<Engine, 'type' | 'capabilities'>, workloads: 'container' | 'native'): void {
   assert.match(runtime.type, /^[a-z][a-z0-9-]{0,31}$/);
   const declared = runtime.capabilities();
   assert.ok(Array.isArray(declared) && declared.length > 0);

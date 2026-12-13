@@ -1,6 +1,6 @@
-import { fact } from '../facts.js';
-import { plainVersion } from '../hints.js';
-import { basename, eachFile, invalidFile, lines, parseToml } from '../text.js';
+import { fact } from '../facts.ts';
+import { plainVersion } from '../hints.ts';
+import { basename, eachFile, invalidFile, lines, parseToml } from '../text.ts';
 
 // The names version managers use for a runtime.
 const tools = {

@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { availableTargets, detectionIds, notification, voice } from './roles.ts';
 import { validScan, validRedaction, validSecrets, verdict } from './enforcement.ts';
 import { type BindingSpec, type ContractOperation, consumers, network } from './bindings.ts';
-import { redact as redactString } from '../detect/facts.js';
+import { redact as redactString } from '../detect/facts.ts';
 import { DiscoveryError } from '../errors.ts';
 import { RunError } from '../run/errors.ts';
 import { runVersion, scopedTree } from '../run/store.js';
