@@ -58,7 +58,6 @@ src/trust/store.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js
-test/conformance.test.js
 test/control.test.js
 test/detect.test.js
 test/detectors.test.js
@@ -89,7 +88,6 @@ test/plan-schema.test.js
 test/plan.test.js
 test/plugin-kinds.test.js
 test/plugins.test.js
-test/podman.test.js
 test/ports.test.js
 test/positive-profiles.test.js
 test/providers.test.js
