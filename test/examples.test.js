@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
-import { proposeOverlay } from '../src/detect/propose.js';
+import { proposeOverlay } from '../src/detect/propose.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.js');

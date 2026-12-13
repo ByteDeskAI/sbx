@@ -1,3 +1,22 @@
+import type { WiringOptions, Flags } from '../wiring/bindings.ts';
+interface Query { names: string[]; args: string[] }
+export interface Tool {path: string; version: string}
+type Tools = Record<string, Tool>;
+type Run = (path: string, args: string[], directories: string[]) => Promise<string | undefined>;
+interface Engine {
+  port: 'runtime'; instance?: string; type?: string; capabilities?: string[];
+  status: 'missing' | 'ready'; identity?: string; code?: string; message?: string;
+}
+interface Engines { engine: Engine; images: string[] }
+export interface Machine { version: 1; engines: Engine[]; runtimes: Tools; managers: Tools; images: string[] }
+interface Scan {
+  tree?: string; profile?: string | undefined; flags?: Flags | undefined; repositories?: string[];
+  env?: NodeJS.ProcessEnv; run?: Run; wiring?: WiringOptions | undefined;
+}
+interface Probe { identify(): Promise<string>; images?(): Promise<string[]>; close?(): void }
+function canProbe(engine: object): engine is Probe {
+  return 'identify' in engine && typeof engine.identify === 'function';
+}
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, readdir, realpath, stat } from 'node:fs/promises';
@@ -13,7 +32,7 @@ export const machineVersion = 1;
 
 // The scan asks each tool one fixed question. The names and arguments are constants: nothing a repo
 // holds can add a tool, change an argument or name a path.
-const tool = (names, args = ['--version']) => ({ names, args });
+const tool = (names: string[], args = ['--version']) => ({ names, args });
 export const runtimeTools = Object.freeze({
   node: tool(['node']), python: tool(['python3', 'python']), ruby: tool(['ruby']), go: tool(['go'], ['version']),
   java: tool(['java']), rust: tool(['rustc']), php: tool(['php']), bun: tool(['bun']), deno: tool(['deno']),
@@ -30,9 +49,9 @@ const maxOutput = 16 * 1024;
  * The directories of `PATH` that a tool may be taken from: absolute, existing, and outside the tree.
  * A relative or empty entry means "the current folder", which could be the repo, so it is dropped.
  */
-export async function safePath(root, env = process.env) {
-  const kept = [];
-  for (const entry of String(env.PATH ?? '').split(':')) {
+export async function safePath(root: string, env = process.env): Promise<string[]> {
+  const kept: string[] = [];
+  for (const entry of String(env['PATH'] ?? '').split(':')) {
     if (!isAbsolute(entry) || entry.includes('\0')) continue;
     const real = await realpath(entry).catch(() => null);
     if (!real || isWithin(root, real) || isWithin(root, entry) || kept.includes(real)) continue;
@@ -41,12 +60,12 @@ export async function safePath(root, env = process.env) {
   return kept;
 }
 
-const present = (path) => stat(path).then(() => true, () => false);
-const entries = (path) => readdir(path).catch(() => []);
+const present = (path: string) => stat(path).then(() => true, () => false);
+const entries = (path: string) => readdir(path).catch(() => []);
 
 // macOS keeps placeholders in /usr/bin that offer to install the real tool when they are run. Asking
 // one for its version would open that offer, so a placeholder counts as not installed.
-async function placeholder(real) {
+async function placeholder(real: string) {
   if (process.platform !== 'darwin' || !real.startsWith('/usr/bin/')) return false;
   if (basename(real) === 'java') {
     const homes = ['/Library/Java/JavaVirtualMachines', join(homedir(), 'Library/Java/JavaVirtualMachines')];
@@ -58,7 +77,7 @@ async function placeholder(real) {
 
 // The first match on the path whose real file is also outside the tree. A link that leads into the
 // repo is passed over, like the repo's own folders.
-async function locate(root, directories, names) {
+async function locate(root: string, directories: string[], names: string[]) {
   for (const directory of directories) {
     for (const name of names) {
       const real = await realpath(join(directory, name)).catch(() => null);
@@ -77,16 +96,16 @@ const offline = {
 
 // No shell, a short time limit, bounded output, and an environment that names no preload, option or
 // startup file. It starts outside the tree, so nothing is resolved against the repo.
-const ask = (path, args, directories) => new Promise((resolve) => {
+const ask: Run = (path, args, directories) => new Promise((resolve) => {
   const env = { PATH: directories.join(':'), HOME: homedir(), LC_ALL: 'C', ...offline };
   execFile(path, args, { env, cwd: '/', timeout: timeoutMs, maxBuffer: maxOutput, shell: false, windowsHide: true },
     (error, stdout, stderr) => resolve(error ? undefined : `${stdout}\n${stderr}`));
 });
 
-const versionIn = (text) => /(?:^|[^\d.])v?(\d+\.\d+(?:\.\d+)?)/.exec(text ?? '')?.[1];
+const versionIn = (text?: string) => /(?:^|[^\d.])v?(\d+\.\d+(?:\.\d+)?)/.exec(text ?? '')?.[1];
 
-async function tools(root, table, directories, run) {
-  const found = {};
+async function tools(root: string, table: Record<string, Query>, directories: string[], run: Run): Promise<Tools> {
+  const found: Tools = {};
   for (const [name, { names, args }] of Object.entries(table)) {
     const path = await locate(root, directories, names);
     if (!path) continue;
@@ -99,20 +118,21 @@ async function tools(root, table, directories, run) {
 
 // Opens the bound engine and asks who it is, as `providers test` does. Nothing is created, pulled,
 // started or removed. `repositories` limits the image list to the names the repo's needs mention.
-async function engines({ tree, profile, flags, repositories, wiring }) {
+async function engines({ tree, profile, flags = {}, repositories, wiring }: Scan): Promise<Engines> {
   const { resolveProviders } = await import('../wiring/index.ts');
   let providers;
   try {
     providers = await resolveProviders({ tree, profile, flags, ...wiring });
   } catch (error) {
     if (!(error instanceof DiscoveryError)) throw error;
-    return { engine: { port: 'runtime', status: 'missing', code: error.code, message: error.message }, images: [] };
+    return { engine: { port: 'runtime', status: 'missing', code: String(error.code), message: error.message }, images: [] };
   }
   const { instance, capabilities } = providers.runtime;
-  const entry = { port: 'runtime', instance: instance.name, type: instance.type, capabilities };
-  let engine;
+  const entry = { port: 'runtime' as const, instance: instance.name, type: instance.type, capabilities };
+  let engine: Probe | undefined;
   try {
-    engine = providers.open('runtime');
+    const candidate = providers.open('runtime');
+    engine = candidate && canProbe(candidate) ? candidate : undefined;
     if (!engine) return { engine: { ...entry, status: 'missing', code: 'ENGINE_SOCKET_REQUIRED' }, images: [] };
     const identity = await engine.identify();
     const local = typeof engine.images === 'function' ? await engine.images() : [];
@@ -123,7 +143,7 @@ async function engines({ tree, profile, flags, repositories, wiring }) {
     };
   } catch (error) {
     if (!(error instanceof RunError) && !(error instanceof DiscoveryError)) throw error;
-    return { engine: { ...entry, status: 'missing', code: error.code, message: error.message }, images: [] };
+    return { engine: { ...entry, status: 'missing', code: String(error.code), message: error.message }, images: [] };
   } finally {
     engine?.close?.();
   }
@@ -135,7 +155,7 @@ async function engines({ tree, profile, flags, repositories, wiring }) {
  * It reads only. It installs nothing, pulls nothing and changes nothing, and it never runs a file
  * from the tree. `run`, `env` and `wiring` (where machine settings live) are seams for tests.
  */
-export async function scanMachine(options = {}) {
+export async function scanMachine(options: Scan = {}): Promise<Machine> {
   const { tree = process.cwd(), profile, flags = {}, repositories = [], env = process.env, run = ask, wiring } = options;
   const { root } = await readTree(tree);
   const directories = await safePath(root, env);

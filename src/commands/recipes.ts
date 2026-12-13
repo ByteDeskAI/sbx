@@ -6,7 +6,7 @@ export const recipeCommands: Action[] = [{
   usage: ['recipes [--tree <directory>]'],
   options: { tree: text, 'plugin-store': text },
   async execute({ values }) {
-    const { recipeReport } = await import('../recipes/report.js');
+    const { recipeReport } = await import('../recipes/report.ts');
     return recipeReport(values);
   },
   failure: failures.plan,
