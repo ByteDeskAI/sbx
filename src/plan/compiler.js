@@ -10,13 +10,13 @@ import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from '.
 import { compileEngineOptions } from './engines.js';
 import { classifyEnvironment, coverEnvFiles, makeEnvironmentRules } from './environment.js';
 import { expandOverlay, parseCliInputs, resolvePositiveSelection } from './expand.ts';
-import { checkGraph, runnable } from './graph.js';
+import { checkGraph, runnable } from './graph.ts';
 import {
   compileChecks, compileJobs, compileListeners, compileOutputs, compileRoutes, compileWorkloadValues, matchRouteTarget, readListeners,
 } from './runtime.js';
 import { compileInputs, valueCompiler } from './values.js';
 import { walkPlan } from './walk.js';
-import { classifyWorkload, createInventory, isSelected, planProfiles } from './workloads.js';
+import { classifyWorkload, createInventory, isSelected, planProfiles } from './workloads.ts';
 
 export const planVersion = 1;
 

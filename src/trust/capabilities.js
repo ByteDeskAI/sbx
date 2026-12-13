@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { projectPath } from '../plan/config.ts';
-import { treeMount } from '../plan/workloads.js';
+import { treeMount } from '../plan/workloads.ts';
 import { walkPlan } from '../plan/walk.js';
 import { deny, digest, outsideCheckouts, resolveExecutable } from './identity.js';
 
