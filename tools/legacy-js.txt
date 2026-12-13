@@ -10,7 +10,6 @@ src/agent/suggest.js
 src/plan/compiler.js
 src/plan/engines.js
 src/plan/environment.js
-src/plan/expand.js
 src/plan/graph.js
 src/plan/images.js
 src/plan/report.js

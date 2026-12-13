@@ -1,33 +1,10 @@
+import { checkCycles } from './cycles.ts';
+export { checkCycles };
 import { fail } from './config.ts';
 import { isSelected } from './workloads.js';
 
 export function runnable(plan) {
   return plan && ['native', 'container', 'seed'].includes(plan.run);
-}
-
-export function checkCycles(nodes, edgesFor, code, message) {
-  const finished = new Set();
-  for (const id of nodes) {
-    if (finished.has(id)) continue;
-    const active = new Set([id]);
-    const stack = [{ id, iterator: edgesFor(id)[Symbol.iterator]() }];
-    while (stack.length) {
-      const frame = stack.at(-1);
-      const next = frame.iterator.next();
-      if (next.done) {
-        stack.pop();
-        active.delete(frame.id);
-        finished.add(frame.id);
-        continue;
-      }
-      const { target, location } = next.value;
-      if (active.has(target)) fail(code, message, location);
-      if (!finished.has(target)) {
-        active.add(target);
-        stack.push({ id: target, iterator: edgesFor(target)[Symbol.iterator]() });
-      }
-    }
-  }
 }
 
 export function checkGraph(plans, sources, profiles, chosen, config) {
