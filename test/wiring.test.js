@@ -12,8 +12,8 @@ import { createRegistry } from '../src/providers/registry.ts';
 import { runCommand } from '../src/run/cli.js';
 import { doctor } from '../src/run/doctor.js';
 import { runtimeProviders } from '../src/run/providers.js';
-import { checkCapabilities, engineFlags, layerOrder, loadWiring, resolvePort, resolveProviders } from '../src/wiring/index.js';
-import { explainSettings, listProviders, testProviders } from '../src/wiring/report.js';
+import { checkCapabilities, engineFlags, layerOrder, loadWiring, resolvePort, resolveProviders } from '../src/wiring/index.ts';
+import { explainSettings, listProviders, testProviders } from '../src/wiring/report.ts';
 import { machineSettings, privateSettings, readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -239,6 +239,9 @@ test('an unmet binding fails with PROVIDER_UNBOUND, PROVIDER_UNKNOWN or PROVIDER
   checkCapabilities(plan, await resolveProviders({ tree: env.tree, registry }));
   await env.repo(shared, 'bindings:\n  runtime: podman-c\n');
   const wiring = await loadWiring({ tree: env.tree, registry });
+  registry.register({ type: 'later', workloads: 'container', capabilities: ['containers'], open: () => ({ type: 'later' }) });
+  assert.equal(wiring.registry.has('later'), false);
+  assert.equal((await loadWiring({ tree: env.tree, registry })).registry.has('later'), true);
   assert.throws(() => checkCapabilities(plan, { runtime: resolvePort(wiring, 'runtime'), processes: resolvePort(wiring, 'processes') }),
     (error) => coded('PROVIDER_CAPABILITY', 'sandbox.yaml', 9)(error) && /"podman-c" cannot provide "volumes", which "db" needs/.test(error.message));
   checkCapabilities({ capabilities: { containers: [], native: [{ id: 'web' }] } }, await resolveProviders({ tree: env.tree, registry }));
@@ -670,7 +673,7 @@ test('an engine location that is not on this machine is refused with PROVIDER_RE
 test('each bound port yields the record a grant and a journal keep: instance, type, version and options', async (t) => {
   const env = await setup(t, { fixture: 'kiln', global: 'providers:\n  here: {type: docker, socket: /machine/here.sock}\nbindings:\n  runtime: here\n' });
   const { builtinVersion } = await import('../src/run/providers.js');
-  const { builtinProviders } = await import('../src/wiring/index.js');
+  const { builtinProviders } = await import('../src/wiring/index.ts');
   const native = { instance: 'native', type: 'native', version: builtinVersion, options: {} };
   assert.deepEqual((await resolveProviders({ tree: env.tree })).records, {
     runtime: { instance: 'here', type: 'docker', version: builtinVersion, options: { socket: '/machine/here.sock' } }, processes: native,

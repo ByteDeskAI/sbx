@@ -38,6 +38,7 @@ import { references } from '../run/values.js';
  * @property {(check: object, host: CheckHost) => Promise<CheckResult>} run A thrown error fails the check. The
  *   stage keeps only its code.
  */
+/** @type {import('../providers/registry.ts').Registry<CheckRunner>} */
 export const checkRunners = createRegistry('check runner', ['run']);
 
 /** The kind of a compiled check: 'command' or 'http'. */

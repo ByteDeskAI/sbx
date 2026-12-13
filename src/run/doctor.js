@@ -1,7 +1,7 @@
 import { compilePlan } from '../plan/compiler.js';
 import { RunError } from './errors.ts';
 import { missingCapabilities } from './providers.js';
-import { engineFlags, resolveProviders } from '../wiring/index.js';
+import { engineFlags, resolveProviders } from '../wiring/index.ts';
 
 export async function doctor(options) {
   const plan = await compilePlan(options);

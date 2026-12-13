@@ -1,3 +1,4 @@
+import type { Intent, ResourceRequest } from '../run/providers.js';
 export interface ReaderRow {
   id: string;
   location: { file: string; line: number; column?: number };
@@ -8,13 +9,13 @@ import type { Data, DataObject } from '../compose/yaml.ts';
 import type { PluginSession } from './host.ts';
 import type { PluginKind, ports } from './protocol.ts';
 
-type Fields = Readonly<Record<string, string>>;
+export type Fields = Readonly<Record<string, string>>;
 export type Settings = Readonly<Record<string, string | boolean | number>>;
-type Resource = 'network' | 'volume' | 'container';
+export type Resource = 'network' | 'volume' | 'container';
 interface Engine { engine: Settings }
 interface ById extends Engine { id: string }
 interface Lookup extends ById { kind: Resource }
-interface LiveObject {
+export interface LiveObject {
   id: string;
   labels: Fields;
   stamp?: string;
@@ -28,7 +29,7 @@ export interface Listeners { complete: boolean; listeners: Listener[]; leader?: 
 export interface Output { code: number; stdout: string; stderr: string }
 interface Image { reference: string; settings: Settings }
 interface Context { directory: string; sha256: string; files: number; bytes: number }
-interface Publish { target: number; protocol: string; host: string; port: number }
+export interface Publish { target: number; protocol: string; host: string; port: number }
 export interface Seed {
   op: 'catalog' | 'hasRows' | 'keys' | 'insert';
   phase: 'build' | 'parse';
@@ -47,8 +48,8 @@ interface Methods {
   recipes: Exchange<Empty, { recipes: DataObject[] }>;
   identify: Exchange<Engine, { identity: string }>;
   image: Exchange<Engine & { reference: string }, { id: string; volumes: string[] }>;
-  plan: Exchange<Engine & { requests: DataObject[] }, { intents: DataObject[] }>;
-  create: Exchange<Engine & { intent: DataObject }, { id: string; stamp?: string }>;
+  plan: Exchange<Engine & { requests: ResourceRequest[] }, { intents: Intent[] }>;
+  create: Exchange<Engine & { intent: Intent }, { id: string; stamp?: string }>;
   inspect: Exchange<Lookup, { object: LiveObject | null }>;
   remove: Exchange<Lookup, Empty>;
   start: Exchange<ById, { ports: Publish[] }>;
