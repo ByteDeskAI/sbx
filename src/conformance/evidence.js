@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { processAdapter } from '../run/processes.js';
+import { processAdapter } from '../run/processes.ts';
 import { declare } from './harness.js';
 
 const listening = `const server = require('node:net').createServer();
