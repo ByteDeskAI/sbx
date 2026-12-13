@@ -18,24 +18,46 @@ import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 import { engineFlags, resolveProviders } from '../src/wiring/index.ts';
 import { testProviders } from '../src/wiring/report.ts';
 
+import type { TestContext } from 'node:test';
+import type { Runtime, RuntimeFactory } from '../src/plugins/runtime-port.ts';
+import type { ResourceKind, WorkloadRequest, DockerApi, WorkloadIntent, ResourceRequest } from '../src/run/docker-contracts.ts';
+import { createBody, filters, grantData, reviewData, testedData, listedData, journalData, workload as workloadData,
+  startedData, isEngine, supervised, issues, downData, type Body, type Fixture } from './podman-contracts.ts';
+
+interface Port { PrivatePort: number; Type: string; IP: string; PublicPort: number }
+interface Item { group: string; id: string; labels: object; state: string; body: Body; ports?: Port[] }
+interface Made { kind: ResourceKind; id: string; stamp?: string; labels: Record<string, string> }
+interface Supervisor {
+  run: { create(kind: string, name: string, options?: object): Promise<string>; startContainer(id: string): Promise<object[]> };
+}
+
+function acceptsWire(value: unknown): value is { create(input: unknown): Promise<unknown> } {
+  return !!value && typeof value === 'object' && 'create' in value && typeof value.create === 'function';
+}
+
+function adapter(candidate: unknown): DockerApi {
+  assert.ok(isEngine(candidate));
+  return candidate;
+}
+
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const podman = runtimeProviders.get('podman');
 const linux = { platform: 'linux' };
 const onLinux = process.platform === 'linux';
-const hex = (text) => createHash('sha256').update(text).digest('hex');
+const hex = (text: string) => createHash('sha256').update(text).digest('hex');
 const head = 'apiVersion: sbx.config/v1alpha1\n';
 const compose = 'services:\n  lamp:\n    image: busybox:1.37\n';
 
 const name = 'workbench-run-11111111-1111-4111-8111-111111111111-44444444-4444-4444-8444-444444444444';
 const marks = { 'io.sandbox.store': 's', 'io.sandbox.run': 'r', 'io.sandbox.generation': 'g', 'io.sandbox.object': 'o' };
-const loopback = (target, port = 'auto') => ({ target, protocol: 'tcp', host: '127.0.0.1', port });
-const request = (extra) => ({
+const loopback = (target: number, port: number | 'auto' = 'auto') => ({ target, protocol: 'tcp', host: '127.0.0.1', port } as const);
+const request = (extra: object = {}): WorkloadRequest => ({
   kind: 'workload', name, marks, image: 'sha256:' + 'a'.repeat(64), argv: ['serve'], env: { LAMP: 'lit' },
   network: { id: 'b'.repeat(64), aliases: ['lamp'] }, mounts: [{ volume: name, target: '/data' }],
   endpoints: [loopback(8080)], ...extra,
 });
 
-async function scratch(t, prefix = 'sbx-podman-') {
+async function scratch(t: TestContext, prefix = 'sbx-podman-') {
   const base = await realpath(await mkdtemp(join(tmpdir(), prefix)));
   t.after(() => rm(base, { recursive: true, force: true }));
   return base;
@@ -43,28 +65,31 @@ async function scratch(t, prefix = 'sbx-podman-') {
 
 // A Podman service as the adapter sees it. `service` holds what a test changes: who answers, and
 // which address a started container reports for its publications.
-async function podmanDaemon(t) {
+async function podmanDaemon(t: TestContext) {
   const socket = join(await scratch(t), 's');
+  const overrides: { ports?: object | string | null; components?: object; brokenInfo?: boolean } = {};
   const service = {
     engine: 'Podman Engine', version: '6.2.1', libpod: true, rootless: true, remote: false, os: 'linux', hostname: 'bench',
     root: '/home/op/.local/share/containers/storage', libpodVersion: undefined, bind: '127.0.0.1', settled: undefined,
   };
-  const objects = new Map();
-  const requests = [];
+  const objects = new Map<string, Item>();
+  const requests: string[] = [];
   let created = 0;
   let port = 30_000;
   const server = createServer(async (incoming, response) => {
-    const chunks = [];
-    for await (const chunk of incoming) chunks.push(chunk);
-    const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : undefined;
+    const chunks: Buffer[] = [];
+    for await (const chunk of incoming) { assert.ok(Buffer.isBuffer(chunk)); chunks.push(chunk); }
+    const raw: unknown = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : undefined;
+    assert.ok(incoming.url);
     const url = new URL(incoming.url, 'http://daemon.invalid');
     requests.push(`${incoming.method} ${url.pathname}`);
-    const reply = (status, value) => {
+    const reply = (status: number, value?: object) => {
       response.writeHead(status, { 'Content-Type': 'application/json' });
       response.end(value === undefined ? undefined : JSON.stringify(value));
     };
     const { engine, version, root } = service;
     if (url.pathname === '/v5.0.0/libpod/info') {
+      if (overrides.brokenInfo) return response.end('{');
       return service.libpod ? reply(200, {
         host: { hostname: service.hostname, os: service.os, serviceIsRemote: service.remote, security: { rootless: service.rootless } },
         store: { graphRoot: root, runRoot: '/run/user/1000/containers', volumePath: root + '/volumes' },
@@ -74,20 +99,24 @@ async function podmanDaemon(t) {
     if (!url.pathname.startsWith('/v1.44/')) return reply(404, { message: 'page not found' });
     const path = url.pathname.slice('/v1.44'.length);
     if (path === '/version') {
-      return reply(200, { Version: version, ApiVersion: '1.44', Os: service.os, Components: [{ Name: engine, Version: version }] });
+      return reply(200, { Version: version, ApiVersion: '1.44', Os: service.os, Components: overrides.components ?? [{ Name: engine, Version: version }] });
     }
     // Podman answers `/info` with a new ID each time. The adapter must not name the engine by it.
     if (path === '/info') return reply(200, { ID: randomUUID(), OSType: 'linux', ServerVersion: version, OperatingSystem: 'fedora' });
     const [, group, item, action] = path.split('/').map(decodeURIComponent);
+    assert.ok(group && item);
     if (group === 'images') return reply(200, { Id: 'sha256:' + hex(item), Os: 'linux', Config: {} });
     if (incoming.method === 'POST' && item === 'create') {
+      const body = createBody(raw);
       const id = group === 'volumes' ? body.Name : hex('object-' + ++created);
+      assert.ok(id);
       objects.set(id, { group, id, labels: body.Labels, state: 'created', body });
       return reply(201, group === 'volumes'
         ? { Name: id, Driver: 'local', CreatedAt: '2026-01-01T00:00:00Z', Labels: body.Labels } : { Id: id });
     }
     if (group === 'containers' && item === 'json') {
-      const [id] = JSON.parse(url.searchParams.get('filters')).id;
+      const [id] = filters(JSON.parse(url.searchParams.get('filters') ?? 'null')).id;
+      assert.ok(id);
       const found = objects.get(id);
       return reply(200, found?.group === 'containers'
         ? [{ Id: id, Labels: found.labels, State: found.state, Ports: found.ports ?? [] }] : []);
@@ -97,8 +126,9 @@ async function podmanDaemon(t) {
     if (action === 'start') {
       if (found.state === 'running') return reply(304);
       found.state = 'running';
-      found.ports = Object.keys(found.body.HostConfig.PortBindings).map((key) => {
+      found.ports = Object.keys(found.body.HostConfig?.PortBindings ?? {}).map((key) => {
         const [target, protocol] = key.split('/');
+        assert.ok(protocol);
         return { PrivatePort: Number(target), Type: protocol, IP: service.bind, PublicPort: port++ };
       });
       return reply(204);
@@ -110,8 +140,8 @@ async function podmanDaemon(t) {
     if (action === 'json') {
       return reply(200, {
         Id: item, Config: { Labels: found.labels }, State: { Running: found.state === 'running', ExitCode: 0 },
-        HostConfig: { PortBindings: found.body.HostConfig.PortBindings },
-        NetworkSettings: { Ports: Object.fromEntries((found.ports ?? []).map(({ PrivatePort, Type, IP, PublicPort }) =>
+        HostConfig: { PortBindings: found.body.HostConfig?.PortBindings ?? {} },
+        NetworkSettings: { Ports: 'ports' in overrides ? overrides.ports : Object.fromEntries((found.ports ?? []).map(({ PrivatePort, Type, IP, PublicPort }) =>
           [`${PrivatePort}/${Type}`, [{ HostIp: service.settled ?? IP, HostPort: String(PublicPort) }]])) },
       });
     }
@@ -122,13 +152,13 @@ async function podmanDaemon(t) {
     if (group === 'networks') return reply(200, { Id: item, Labels: found.labels });
     return reply(200, { Name: item, Labels: found.labels, CreatedAt: '2026-01-01T00:00:00Z' });
   });
-  await new Promise((resolve) => server.listen(socket, resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  return { socket, service, objects, requests };
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  return { socket, service, objects, requests, overrides };
 }
 
 // Each call is a new command: its own connection, and no remembered identity.
-async function identityOf(socket, options = linux) {
+async function identityOf(socket: string, options = linux) {
   const engine = podmanBackend(socket, options);
   try {
     return await engine.identify();
@@ -139,16 +169,28 @@ async function identityOf(socket, options = linux) {
 
 // The real provider type, opened as on Linux, so these tests run on every platform.
 function linuxRegistry() {
-  const registry = createRegistry('runtime', ['open']);
+  const registry = createRegistry<RuntimeFactory>('runtime', ['open']);
   registry.register({
-    ...podman, open: ({ socket } = {}) => ({ type: 'podman', capabilities: () => [...podman.capabilities], ...podmanBackend(socket, linux) }),
+    ...podman, open: (options = {}): Runtime => {
+      assert.ok('socket' in options && typeof options['socket'] === 'string');
+      const backend = podmanBackend(options['socket'], linux);
+      return {
+        ...backend, capabilities: () => [...podman.capabilities],
+        async state(id, expected) {
+          const state = await backend.state(id, expected);
+          if (!state) return null;
+          const { health, ...status } = state;
+          return health === undefined ? status : { ...status, health };
+        },
+      };
+    },
   });
   registry.register(runtimeProviders.get('docker'));
   registry.register(runtimeProviders.get('native'));
   return registry;
 }
 
-test('Podman is recognised by its version and its own info endpoint, and named by its host and storage', async (t) => {
+void test('Podman is recognised by its version and its own info endpoint, and named by its host and storage', async (t) => {
   const d = await podmanDaemon(t);
   const engine = podmanBackend(d.socket, linux);
   t.after(() => engine.close());
@@ -176,8 +218,14 @@ test('Podman is recognised by its version and its own info endpoint, and named b
   assert.equal(seen.size, 4);
 });
 
-test('another engine, an older Podman, a remote service and another platform are refused', async (t) => {
+void test('another engine, an older Podman, a remote service and another platform are refused', async (t) => {
   const d = await podmanDaemon(t);
+  d.overrides.components = {};
+  await assert.rejects(identityOf(d.socket), { code: 'ENGINE_UNSUPPORTED' });
+  delete d.overrides.components;
+  d.overrides.brokenInfo = true;
+  await assert.rejects(identityOf(d.socket), { code: 'ENGINE_RESPONSE' });
+  delete d.overrides.brokenInfo;
   const original = { ...d.service };
   const [major, minor] = podmanFloor;
   assert.deepEqual([major, minor], [6, 2]);
@@ -204,7 +252,7 @@ test('another engine, an older Podman, a remote service and another platform are
   }
   assert.deepEqual(d.requests, []);
   if (!onLinux) {
-    const real = podman.open({ socket: d.socket });
+    const real = adapter(podman.open({ socket: d.socket }));
     await assert.rejects(real.identify(), { code: 'ENGINE_UNSUPPORTED' });
     real.close();
   }
@@ -216,13 +264,13 @@ test('another engine, an older Podman, a remote service and another platform are
   await assert.rejects(identityOf(join(tmpdir(), 'sbx-no-such-socket')), { code: 'ENGINE_UNAVAILABLE' });
 });
 
-test('Podman plans the Docker request, with only its own differences', async (t) => {
+void test('Podman plans the Docker request, with only its own differences', async (t) => {
   const engine = podmanBackend(join(tmpdir(), 'sbx-no-such-socket'), linux);
   t.after(() => engine.close());
-  const docker = runtimeProviders.get('docker').open({ socket: join(tmpdir(), 'sbx-no-such-socket') });
+  const docker = adapter(runtimeProviders.get('docker').open({ socket: join(tmpdir(), 'sbx-no-such-socket') }));
   t.after(() => docker.close());
   const health = { argv: ['true'], interval: 1e9, timeout: 2e9, startPeriod: 3e9, startInterval: 4e8, retries: 5 };
-  const asked = [
+  const asked: ResourceRequest[] = [
     { kind: 'network', name, marks }, { kind: 'volume', name, marks },
     request({ health, mounts: [
       { volume: name, target: '/data' }, { volume: name, target: '/plates', readOnly: true, noCopy: true },
@@ -232,6 +280,9 @@ test('Podman plans the Docker request, with only its own differences', async (t)
   const [network, volume, workload] = await engine.plan(asked);
   const [dockerNetwork, dockerVolume, dockerWorkload] = await docker.plan(asked);
 
+  assert.ok(network?.kind === 'network' && volume?.kind === 'volume' && workload?.kind === 'workload');
+  assert.ok(dockerNetwork?.kind === 'network' && dockerVolume?.kind === 'volume' && dockerWorkload?.kind === 'workload');
+  assert.ok('Mounts' in dockerWorkload.body.HostConfig);
   // A Podman network takes none of Docker's bridge options.
   assert.deepEqual(network, { ...dockerNetwork, engine: 'podman', body: { ...dockerNetwork.body, Options: {} } });
   assert.deepEqual(volume, { ...dockerVolume, engine: 'podman' });
@@ -262,7 +313,7 @@ test('Podman plans the Docker request, with only its own differences', async (t)
   }
 });
 
-test('engineOptions.podman is Docker\'s allow-list without platform, and holds nothing unsafe', async (t) => {
+void test('engineOptions.podman is Docker\'s allow-list without platform, and holds nothing unsafe', async (t) => {
   const engine = podmanBackend(join(tmpdir(), 'sbx-no-such-socket'), linux);
   t.after(() => engine.close());
   assert.equal(podman.engineOptions, podmanEngineOptions);
@@ -276,7 +327,9 @@ test('engineOptions.podman is Docker\'s allow-list without platform, and holds n
   };
   assert.equal(engineOptionErrors(podman, tuning), null);
   assert.equal(engineOptionErrors(podman, {}), null);
-  const [{ body }] = await engine.plan([request({ engineOptions: tuning })]);
+  const [intent] = await engine.plan([request({ engineOptions: tuning })]);
+  assert.ok(intent?.kind === 'workload');
+  const { body } = intent;
   assert.deepEqual(body.HostConfig.Tmpfs, { '/tmp': 'size=16777216', '/run/lock': '' });
   assert.deepEqual([body.HostConfig.NanoCpus, body.HostConfig.PidsLimit, body.HostConfig.ShmSize], [1.5e9, 256, 64 * 1024 ** 2]);
 
@@ -305,83 +358,106 @@ test('engineOptions.podman is Docker\'s allow-list without platform, and holds n
     /Podman does not accept the engine option "platform"/);
 });
 
-test('Podman refuses a forged intent before it sends anything', async (t) => {
+void test('Podman refuses a forged intent before it sends anything', async (t) => {
   // The socket does not exist. A forged intent fails on the check and never on the connection.
   const engine = podmanBackend(join(tmpdir(), 'sbx-no-such-socket'), linux);
   t.after(() => engine.close());
   const [good] = await engine.plan([request({ engineOptions: { memory: '64m' } })]);
-  const change = (edit) => {
+  assert.ok(good?.kind === 'workload');
+  const binding = (intent: WorkloadIntent) => {
+    const field = intent.body.HostConfig.PortBindings['8080/tcp']?.[0];
+    assert.ok(field);
+    return field;
+  };
+  const change = (edit: (intent: WorkloadIntent) => void) => {
     const copy = structuredClone(good);
     edit(copy);
     return copy;
   };
-  const [dockerIntent] = await runtimeProviders.get('docker').open({ socket: '/nonexistent/sbx.sock' }).plan([request()]);
+  const docker = adapter(runtimeProviders.get('docker').open({ socket: '/nonexistent/sbx.sock' }));
+  t.after(() => docker.close());
+  const [dockerIntent] = await docker.plan([request()]);
   const forged = [
     dockerIntent,
     change((intent) => { intent.engine = 'docker'; }), change((intent) => { intent.name = 'lamp'; }),
-    change((intent) => { intent.body.HostConfig.Privileged = true; }),
-    change((intent) => { intent.body.HostConfig.NetworkMode = 'host'; }),
-    change((intent) => { intent.body.HostConfig.NetworkMode = 'pasta'; }),
-    change((intent) => { intent.body.HostConfig.PidMode = 'host'; }),
-    change((intent) => { intent.body.HostConfig.UsernsMode = 'keep-id'; }),
-    change((intent) => { intent.body.HostConfig.CapAdd = ['SYS_ADMIN']; }),
-    change((intent) => { intent.body.HostConfig.SecurityOpt = ['label=disable']; }),
-    change((intent) => { intent.body.HostConfig.Devices = [{ PathOnHost: '/dev/fuse' }]; }),
-    change((intent) => { intent.body.HostConfig.Binds = ['/:/host:rw']; }),
-    change((intent) => { intent.body.HostConfig.Binds = ['/etc:/data:ro']; }),
-    change((intent) => { intent.body.HostConfig.Binds = ['./relative:/data:rw']; }),
-    change((intent) => { intent.body.HostConfig.Binds = ['someone-elses-volume:/data:rw']; }),
-    change((intent) => { intent.body.HostConfig.Binds = [`${name}:/data:rw,z`]; }),
-    change((intent) => { intent.body.HostConfig.Binds = [`${name}:/data:rw:/etc`]; }),
-    change((intent) => { intent.body.HostConfig.Binds = [`${name}:/data`]; }),
-    change((intent) => { intent.body.HostConfig.Binds = [{ Type: 'bind', Source: '/etc', Target: '/host' }]; }),
-    change((intent) => { intent.body.HostConfig.Mounts = [{ Type: 'bind', Source: '/etc', Target: '/host' }]; }),
-    change((intent) => { intent.body.HostConfig.PortBindings['8080/tcp'][0].HostIp = '0.0.0.0'; }),
-    change((intent) => { intent.body.HostConfig.PortBindings['8080/tcp'][0].HostIp = ''; }),
-    change((intent) => { intent.body.HostConfig.PortBindings['8080/tcp'].push({ HostIp: '0.0.0.0', HostPort: '' }); }),
-    change((intent) => { intent.body.HostConfig.PublishAllPorts = true; }),
-    change((intent) => { intent.body.NetworkingConfig.EndpointsConfig.host = {}; }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Privileged: true }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { NetworkMode: 'host' }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { NetworkMode: 'pasta' }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { PidMode: 'host' }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { UsernsMode: 'keep-id' }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { CapAdd: ['SYS_ADMIN'] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { SecurityOpt: ['label=disable'] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Devices: [{ PathOnHost: '/dev/fuse' }] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: ['/:/host:rw'] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: ['/etc:/data:ro'] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: ['./relative:/data:rw'] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: ['someone-elses-volume:/data:rw'] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: [`${name}:/data:rw,z`] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: [`${name}:/data:rw:/etc`] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: [`${name}:/data`] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Binds: [{ Type: 'bind', Source: '/etc', Target: '/host' }] }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { Mounts: [{ Type: 'bind', Source: '/etc', Target: '/host' }] }); }),
+    change((intent) => { binding(intent).HostIp = '0.0.0.0'; }),
+    change((intent) => { binding(intent).HostIp = ''; }),
+    change((intent) => { intent.body.HostConfig.PortBindings['8080/tcp']?.push({ HostIp: '0.0.0.0', HostPort: '' }); }),
+    change((intent) => { Object.assign(intent.body.HostConfig, { PublishAllPorts: true }); }),
+    change((intent) => { Object.assign(intent.body.NetworkingConfig.EndpointsConfig, { host: {} }); }),
     change((intent) => { intent.platform = 'linux/amd64'; }),
-    change((intent) => { intent.path = '/libpod/containers/create'; }),
+    change((intent) => { Object.assign(intent, { path: '/libpod/containers/create' }); }),
     { ...(await engine.plan([{ kind: 'network', name, marks }]))[0], body: { Name: name, Driver: 'host', Labels: marks } },
     (() => {
       const intent = structuredClone(good);
       return { ...intent, kind: 'network' };
     })(),
   ];
-  for (const intent of forged) await assert.rejects(engine.create(intent), { code: 'ENGINE_REQUEST' }, JSON.stringify(intent).slice(0, 300));
+  // Submit malformed wire objects to the real runtime validator.
+  const endpoint: unknown = engine;
+  assert.ok(acceptsWire(endpoint));
+  for (const intent of forged) await assert.rejects(endpoint.create(intent), { code: 'ENGINE_REQUEST' }, JSON.stringify(intent).slice(0, 300));
   await assert.rejects(engine.create(good), { code: 'ENGINE_UNAVAILABLE' });
 });
 
-test('a started workload is stopped and refused when Podman reports a binding off 127.0.0.1', async (t) => {
+void test('a started workload is stopped and refused when Podman reports a binding off 127.0.0.1', async (t) => {
   const d = await podmanDaemon(t);
   const engine = podmanBackend(d.socket, linux);
   t.after(() => engine.close());
-  const { id: network } = await engine.create((await engine.plan([{ kind: 'network', name, marks }]))[0]);
+  const [networkIntent] = await engine.plan([{ kind: 'network', name, marks }]);
+  assert.ok(networkIntent);
+  const { id: network } = await engine.create(networkIntent);
   const { id: image } = await engine.image('busybox:1.37');
   const launch = async () => {
     const [intent] = await engine.plan([request({ image, network: { id: network, aliases: ['lamp'] }, mounts: [] })]);
+    assert.ok(intent);
     return (await engine.create(intent)).id;
   };
-  const sent = (id, action) => d.requests.filter((line) => line === `POST /v1.44/containers/${id}/${action}`).length;
+  const sent = (id: string, action: string) => d.requests.filter((line) => line === `POST /v1.44/containers/${id}/${action}`).length;
 
   const lit = await launch();
   const publications = await engine.start(lit, { id: lit, labels: marks });
   assert.deepEqual(publications, [{ target: 8080, protocol: 'tcp', host: '127.0.0.1', port: 30_000 }]);
-  assert.deepEqual([d.objects.get(lit).state, sent(lit, 'stop')], ['running', 0]);
+  assert.deepEqual([d.objects.get(lit)?.state, sent(lit, 'stop')], ['running', 0]);
   // A second start of a running workload proves the same thing again.
   assert.deepEqual(await engine.start(lit, { id: lit, labels: marks }), publications);
 
+  for (const ports of [null, 'invalid', { '8080/tcp': null }, { '8080/tcp': {} }]) {
+    d.overrides.ports = ports;
+    const id = await launch();
+    await assert.rejects(engine.start(id, { id, labels: marks }), { code: 'ENGINE_PUBLICATION' });
+    assert.equal(sent(id, 'stop'), 1);
+    assert.equal(d.objects.get(id)?.state, 'exited');
+    await engine.remove('container', id, { id, labels: marks });
+  }
+  delete d.overrides.ports;
   // The list and the container's own settings must both say loopback.
   const wide = [[undefined], ['0.0.0.0'], ['127.0.0.1', '0.0.0.0'], ['127.0.0.1', ''], ['::'], ['192.0.2.7'], ['127.0.0.2'], ['0.0.0.0', '127.0.0.1']];
   for (const [bind, settled] of wide) {
     Object.assign(d.service, { bind, settled });
     const id = await launch();
     await assert.rejects(engine.start(id, { id, labels: marks }),
-      (error) => error.code === 'ENGINE_PUBLICATION' && /other than 127\.0\.0\.1/.test(error.message), `${bind} ${settled}`);
-    assert.deepEqual([d.objects.get(id).state, sent(id, 'stop')], ['exited', 1], `${bind} ${settled}`);
+      (error) => error instanceof Error && 'code' in error && error.code === 'ENGINE_PUBLICATION' && /other than 127\.0\.0\.1/.test(error.message), `${bind} ${settled}`);
+    assert.deepEqual([d.objects.get(id)?.state, sent(id, 'stop')], ['exited', 1], `${bind} ${settled}`);
     // The workload stays where the journal can find and remove it.
-    assert.equal((await engine.inspect('container', id)).running, false);
+    assert.equal((await engine.inspect('container', id))?.running, false);
     await engine.remove('container', id, { id, labels: marks });
   }
   // Another owner's marks still stop a start before anything is read.
@@ -390,29 +466,31 @@ test('a started workload is stopped and refused when Podman reports a binding of
 });
 
 // One machine home with a Podman instance, and a tree with one container workload.
-async function machine(t, d) {
+async function machine(t: TestContext, d: { socket: string }) {
   const base = await scratch(t, 'sbx-podman-wiring-');
   const [configHome, tree, store, grantStore] = ['xdg', 'tree', 'runs', 'grants'].map((part) => join(base, part));
+  assert.ok(configHome && tree && grantStore);
+  assert.ok(store);
   await Promise.all([join(configHome, 'sbx'), tree, store, grantStore].map((path) => mkdir(path, { recursive: true, mode: 0o700 })));
   await writeFile(join(tree, 'compose.yaml'), compose);
   const file = join(configHome, 'sbx', 'config.yaml');
-  const settings = (text) => writeFile(file, head + text);
+  const settings = (text: string) => writeFile(file, head + text);
   await settings(`providers:\n  podman-local: {type: podman, socket: ${d.socket}}\nbindings:\n  runtime: podman-local\n`);
-  const before = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = configHome;
-  t.after(() => { if (before === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = before; });
+  const before = process.env['XDG_CONFIG_HOME'];
+  process.env['XDG_CONFIG_HOME'] = configHome;
+  t.after(() => { if (before === undefined) delete process.env['XDG_CONFIG_HOME']; else process.env['XDG_CONFIG_HOME'] = before; });
   return { base, tree, store, grantStore, file, settings };
 }
 
-async function sbx(...argv) {
-  const stdout = [];
-  const stderr = [];
+async function sbx(...argv: string[]) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
   const exitCode = await dispatch(commands, argv, { out: (line) => stdout.push(line), err: (line) => stderr.push(line) });
-  const parsed = (lines) => (lines.length ? JSON.parse(lines[0]) : undefined);
-  return { exitCode, result: parsed(stdout), error: parsed(stderr)?.error };
+  const result: unknown = stdout[0] ? JSON.parse(stdout[0]) : undefined;
+  return { exitCode, result };
 }
 
-test('settings select Podman as they select Docker, and doctor and providers test report it', async (t) => {
+void test('settings select Podman as they select Docker, and doctor and providers test report it', async (t) => {
   const d = await podmanDaemon(t);
   const m = await machine(t, d);
   const record = { instance: 'podman-local', type: 'podman', version: builtinVersion, options: { socket: d.socket } };
@@ -423,6 +501,7 @@ test('settings select Podman as they select Docker, and doctor and providers tes
   assert.deepEqual(bound.runtime.capabilities, runtimeProviders.get('docker').capabilities.filter((item) => !['mount', 'persistent-volumes'].includes(item)));
   assert.deepEqual(bound.records.runtime, record);
   const opened = bound.open('runtime');
+  assert.ok(isEngine(opened));
   assert.equal(opened.type, 'podman');
   opened.close();
 
@@ -436,6 +515,7 @@ test('settings select Podman as they select Docker, and doctor and providers tes
   const probed = await testProviders({ tree: m.tree, registry: linuxRegistry() }, 'podman-local');
   assert.deepEqual(probed.results.map(({ instance, type, status, capabilities }) => [instance, type, status, capabilities]),
     [['podman-local', 'podman', 'ready', podman.capabilities]]);
+  assert.ok(probed.results[0]?.identity);
   assert.match(probed.results[0].identity, /^podman:rootless:[a-f0-9]{64}$/);
   assert.deepEqual(d.requests, ['GET /v1.44/version', 'GET /v5.0.0/libpod/info']);
 
@@ -443,14 +523,16 @@ test('settings select Podman as they select Docker, and doctor and providers tes
   const expected = onLinux ? { status: 'ready' } : { status: 'missing', code: 'ENGINE_UNSUPPORTED' };
   const tested = await sbx('providers', 'test', '--tree', m.tree);
   assert.equal(tested.exitCode, onLinux ? 0 : 1);
-  assert.deepEqual(tested.result.results.map(({ instance, type, status, code }) => ({ instance, type, status, ...(code && { code }) })),
+  assert.deepEqual(testedData(tested.result).results.map(({ instance, type, status, code }) => ({ instance, type, status, ...(code && { code }) })),
     [{ instance: 'podman-local', type: 'podman', ...expected }, { instance: 'native', type: 'native', status: 'ready' }]);
-  const { message: _message, ...prerequisite } = (await doctor({ tree: m.tree })).prerequisites.at(-1);
+  const last = (await doctor({ tree: m.tree })).prerequisites.at(-1);
+  assert.ok(last);
+  const prerequisite = Object.fromEntries(Object.entries(last).filter(([key]) => key !== 'message'));
   assert.deepEqual(prerequisite,
     { id: 'podman', instance: 'podman-local', source: { layer: 'global', file: m.file, line: 5, column: 3 }, ...expected });
   const listed = await sbx('providers', 'ls', '--tree', m.tree);
-  assert.deepEqual(listed.result.ports[0].types, ['docker', 'kubernetes', 'podman']);
-  assert.deepEqual(listed.result.instances.filter(({ type }) => type === 'podman').map(({ name, located, ports }) => [name, located, ports]),
+  assert.deepEqual(listedData(listed.result).ports[0]?.types, ['docker', 'kubernetes', 'podman']);
+  assert.deepEqual(listedData(listed.result).instances.filter(({ type }) => type === 'podman').map(({ name, located, ports }) => [name, located, ports]),
     [['podman', false, []], ['podman-local', true, ['runtime']]]);
 
   // A service that is not Podman is reported, not used.
@@ -489,16 +571,18 @@ test('settings select Podman as they select Docker, and doctor and providers tes
   assert.equal(reopenProvider({ type: 'podman', options: {} }), undefined);
 });
 
-test('a run on Podman records its provider in the grant and the journal, and down reopens it from the record', async (t) => {
+void test('a run on Podman records its provider in the grant and the journal, and down reopens it from the record', async (t) => {
   const d = await podmanDaemon(t);
   const m = await machine(t, d);
   const registry = linuxRegistry();
   const providers = await resolveProviders({ tree: m.tree, registry });
   const authority = { launcher, grantStore: m.grantStore, providers: providers.records };
-  const review = await reviewTrust({ tree: m.tree }, authority);
+  const review = reviewData(await reviewTrust({ tree: m.tree }, authority));
   assert.deepEqual(review.providers, { runtime: { instance: 'podman-local', type: 'podman', version: builtinVersion } });
   await enrollTrust({ tree: m.tree }, authority, review.reviewId);
-  const grant = JSON.parse(await readFile(join(m.grantStore, (await readdir(m.grantStore))[0]), 'utf8'));
+  const [grantName] = await readdir(m.grantStore);
+  assert.ok(grantName);
+  const grant = grantData(JSON.parse(await readFile(join(m.grantStore, grantName), 'utf8')));
   assert.deepEqual(grant.policy.providers, { runtime: { type: 'podman', version: builtinVersion } });
   // The grant is for Podman. The same tree on Docker needs its own.
   const onDocker = { instance: 'docker', type: 'docker', version: builtinVersion, options: {} };
@@ -507,8 +591,9 @@ test('a run on Podman records its provider in the grant and the journal, and dow
 
   const begin = async () => {
     const engine = providers.open('runtime');
+    assert.ok(isEngine(engine));
     try {
-      return await superviseRun({ tree: m.tree }, authority, { store: m.store, engine }, async ({ run }) => {
+      return supervised(await superviseRun({ tree: m.tree }, authority, { store: m.store, engine, processes: undefined, preflight: undefined, events: undefined }, async ({ run }: Supervisor) => {
         const network = await run.create('network', 'private');
         const volume = await run.create('volume', 'paper');
         const container = await run.create('container', 'lamp', {
@@ -516,20 +601,20 @@ test('a run on Podman records its provider in the grant and the journal, and dow
           network: { id: network, aliases: ['lamp'] }, mounts: [{ volume, target: '/www', noCopy: true }], endpoints: [loopback(8093)],
         });
         return run.startContainer(container);
-      });
+      }));
     } finally {
       engine.close();
     }
   };
   const { record, result: publications } = await begin();
   assert.deepEqual(publications.map(({ host, target }) => [host, target]), [['127.0.0.1', 8093]]);
-  const journal = JSON.parse(await readFile(join(m.store, record.id + '.json'), 'utf8'));
+  const journal = journalData(JSON.parse(await readFile(join(m.store, record.id + '.json'), 'utf8')));
   assert.deepEqual(journal.providers.runtime,
     { instance: 'podman-local', type: 'podman', version: builtinVersion, options: { socket: d.socket } });
   assert.match(journal.engine, /^podman:rootless:[a-f0-9]{64}$/);
   assert.deepEqual(journal.resources.map(({ kind, state, intent }) => [kind, state, intent.engine]),
     [['network', 'recorded', 'podman'], ['volume', 'recorded', 'podman'], ['container', 'recorded', 'podman']]);
-  assert.deepEqual(journal.resources[2].intent.body.HostConfig.Binds, [`${journal.resources[1].name}:/www:rw,nocopy`]);
+  assert.deepEqual(workloadData(journal.resources[2].intent).body.HostConfig.Binds, [`${journal.resources[1].name}:/www:rw,nocopy`]);
   assert.ok(!JSON.stringify(journal).includes('LAMP=lit'));
   assert.equal(d.objects.size, 3);
 
@@ -537,18 +622,18 @@ test('a run on Podman records its provider in the grant and the journal, and dow
   await m.settings('providers:\n  away: {type: docker, socket: /nonexistent/sbx.sock}\nbindings:\n  runtime: away\n');
   // The socket answers as another Podman store: nothing is removed.
   d.service.root = '/var/lib/containers/storage';
-  const changed = await downRun({ store: m.store, tree: m.tree, registry, id: record.id });
+  const changed = issues(await downRun({ store: m.store, tree: m.tree, registry, id: record.id }));
   assert.deepEqual(changed.issues.map(({ code }) => code), ['ENGINE_CHANGED']);
   assert.equal(d.objects.size, 3);
   // Or as Docker. An engine that cannot be verified is not touched either.
   Object.assign(d.service, { root: '/home/op/.local/share/containers/storage', engine: 'Engine' });
-  const unverified = await downRun({ store: m.store, tree: m.tree, registry, id: record.id });
+  const unverified = issues(await downRun({ store: m.store, tree: m.tree, registry, id: record.id }));
   assert.deepEqual(unverified.issues.map(({ code }) => code), ['ENGINE_UNAVAILABLE']);
   assert.equal(d.objects.size, 3);
   d.service.engine = 'Podman Engine';
 
   d.requests.length = 0;
-  const stopped = await downRun({ store: m.store, tree: m.tree, registry, id: record.id });
+  const stopped = downData(await downRun({ store: m.store, tree: m.tree, registry, id: record.id }));
   assert.deepEqual([stopped.issues, stopped.record.status], [[], 'stopped']);
   assert.deepEqual(stopped.record.resources.map(({ state }) => state), ['removed', 'removed', 'removed']);
   assert.equal(d.objects.size, 0);
@@ -560,14 +645,15 @@ test('a run on Podman records its provider in the grant and the journal, and dow
 
 // The tests below need a local Podman service, 6.2 or newer, that holds busybox:1.37. They run on Linux,
 // beside the service: SBX_TEST_PODMAN=1 SBX_TEST_PODMAN_SOCKET=/run/user/1000/podman/podman.sock.
-const real = { skip: process.env.SBX_TEST_PODMAN !== '1' && 'set SBX_TEST_PODMAN=1 and SBX_TEST_PODMAN_SOCKET', timeout: 120_000 };
-const socket = process.env.SBX_TEST_PODMAN_SOCKET;
+const real = { skip: process.env['SBX_TEST_PODMAN'] !== '1' && 'set SBX_TEST_PODMAN=1 and SBX_TEST_PODMAN_SOCKET', timeout: 120_000 };
+const socket = process.env['SBX_TEST_PODMAN_SOCKET'];
 
-test('local Podman publishes on loopback, comes down leaving nothing, and leaves a foreign sentinel running', real, async (t) => {
+void test('local Podman publishes on loopback, comes down leaving nothing, and leaves a foreign sentinel running', real, async (t) => {
   const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
   const base = await scratch(t, 'sbx-podman-run-');
   const [configHome, tree, grantStore] = ['xdg', 'tree', 'grants'].map((part) => join(base, part));
+  assert.ok(configHome && tree && grantStore);
   await Promise.all([join(configHome, 'sbx'), tree, grantStore].map((path) => mkdir(path, { recursive: true, mode: 0o700 })));
   await writeFile(join(configHome, 'sbx', 'config.yaml'),
     head + `providers:\n  podman-local: {type: podman, socket: ${socket}}\nbindings:\n  runtime: podman-local\n`);
@@ -599,78 +685,81 @@ checks:
   const providers = await resolveProviders({ tree, configHome });
   assert.equal(providers.runtime.instance.type, 'podman');
   const authority = { launcher, grantStore, providers: providers.records };
-  const { reviewId } = await reviewTrust({ tree }, authority);
+  const { reviewId } = reviewData(await reviewTrust({ tree }, authority));
   await enrollTrust({ tree }, authority, reviewId);
   const probe = providers.open('runtime');
+  assert.ok(isEngine(probe));
   t.after(() => probe.close());
   const identity = await probe.identify();
   t.diagnostic('engine ' + identity);
 
-  const runs = [];
-  const remove = async (fixture) => {
+  const runs: Fixture[] = [];
+  const remove = async (fixture: Fixture) => {
     if (fixture.stop && !fixture.id) {
       fixture.stop.abort();
       await fixture.running?.catch(() => {});
     }
     if (!fixture.id) return;
     // No engine is handed in: `down` reopens Podman from the journal.
-    const result = await downRun({ store: fixture.store, tree, id: fixture.id });
+    const result = downData(await downRun({ store: fixture.store, tree, id: fixture.id }));
     assert.deepEqual(result.issues, []);
-    await fixture.running?.catch((error) => {
-      if (error.runId !== fixture.id) throw error;
+    await fixture.running?.catch((error: unknown) => {
+      if (!error || typeof error !== 'object' || !('runId' in error) || error.runId !== fixture.id) throw error;
     });
     for (const { kind, id } of result.record.resources) assert.equal(await probe.inspect(kind, id), null, `${kind} ${id}`);
     const ofRun = { 'io.sandbox.store': result.record.storeId, 'io.sandbox.run': result.record.id };
-    for (const kind of ['container', 'volume', 'network']) assert.deepEqual(await probe.find(kind, ofRun), [], kind);
+    for (const kind of ['container', 'volume', 'network'] as const) assert.deepEqual(await probe.find(kind, ofRun), [], kind);
     t.diagnostic('removed ' + JSON.stringify(result.record.resources.map(({ kind, id }) => ({ kind, id }))));
-    fixture.id = undefined;
+    delete fixture.id;
   };
   try {
     for (const label of ['sentinel', 'subject']) {
       const store = join(base, label);
       await mkdir(store, { mode: 0o700 });
-      const fixture = { store, tree };
+      const fixture: Fixture = { store, tree };
       runs.push(fixture);
       const engine = providers.open('runtime');
-      const ready = Promise.withResolvers();
+      assert.ok(isEngine(engine));
+      const ready = Promise.withResolvers<unknown>();
       const stop = new AbortController();
       fixture.stop = stop;
       try {
         fixture.running = runWorkloads({ tree }, authority, { ...fixture, engine, signal: stop.signal, onReady: ready.resolve })
           .finally(() => engine.close());
-        const started = await Promise.race([
+        const started = startedData(await Promise.race([
           ready.promise, fixture.running.then(() => { throw new Error('The Podman fixture stopped before readiness.'); }),
-        ]);
+        ]));
         fixture.id = started.id;
         assert.equal(started.status, 'ready');
         fixture.ports = started.endpoints;
-        fixture.journal = JSON.parse(await readFile(join(store, started.id + '.json'), 'utf8'));
+        fixture.journal = journalData(JSON.parse(await readFile(join(store, started.id + '.json'), 'utf8')));
       } catch (error) {
-        fixture.id ??= error.runId;
+        if (error && typeof error === 'object' && 'runId' in error && typeof error.runId === 'string') fixture.id ??= error.runId;
         throw error;
       }
     }
     const [sentinel, subject] = runs;
+    assert.ok(subject?.journal && subject.ports?.[0] && sentinel?.journal && sentinel.ports?.[0]);
     const { journal } = subject;
     assert.equal(journal.engine, identity);
     assert.deepEqual(journal.providers.runtime, { instance: 'podman-local', type: 'podman', version: builtinVersion, options: { socket } });
     assert.deepEqual(journal.resources.map(({ kind, intent }) => [kind, intent.engine]),
       [['network', 'podman'], ['volume', 'podman'], ['container', 'podman']]);
     // Only Podman's options reached the workload, and the start interval Podman ignores was left out.
-    const { body } = journal.resources[2].intent;
+    const { body } = workloadData(journal.resources[2].intent);
     assert.deepEqual([body.HostConfig.Memory, body.HostConfig.PidsLimit], [64 * 1024 ** 2, 64]);
-    assert.equal(journal.resources[2].intent.platform, undefined);
+    assert.equal(workloadData(journal.resources[2].intent).platform, undefined);
 
-    const [{ host, port }] = subject.ports;
+    const { host, port } = subject.ports[0];
     assert.equal(host, '127.0.0.1');
     assert.ok(Number.isInteger(port) && port > 0);
     const response = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) });
     assert.equal(response.status, 404); // BusyBox responds, and the run-owned document root is empty.
-    await response.body.cancel();
+    await response.body?.cancel();
     assert.deepEqual((await checkRun(subject)).checks.map(({ status, actualStatus }) => [status, actualStatus]), [['passed', 404]]);
-    for (const { family, address, internal } of Object.values(networkInterfaces()).flat()) {
+    for (const { family, address, internal } of Object.values(networkInterfaces()).flatMap(values => values ?? [])) {
       if (family === 'IPv4' && !internal) {
-        await assert.rejects(new Promise((resolve, reject) => {
+        await assert.rejects(new Promise<void>((resolve, reject) => {
           const connection = createConnection({ host: address, port, signal: AbortSignal.timeout(1200) });
           connection.once('error', reject);
           connection.once('connect', () => { connection.destroy(); resolve(); });
@@ -682,40 +771,46 @@ checks:
       'io.sandbox.store': journal.storeId, 'io.sandbox.run': journal.id, 'io.sandbox.generation': journal.generation,
       'io.sandbox.object': container.token,
     } };
-    assert.equal((await probe.state(container.id, expected)).health, 'healthy');
+    assert.equal((await probe.state(container.id, expected))?.health, 'healthy');
 
     await remove(subject);
-    const [{ port: sentinelPort }] = sentinel.ports;
+    const { port: sentinelPort } = sentinel.ports[0];
     const alive = await fetch(`http://127.0.0.1:${sentinelPort}/`, { signal: AbortSignal.timeout(2000) });
     assert.equal(alive.status, 404);
-    await alive.body.cancel();
+    await alive.body?.cancel();
     assert.ok((await checkRun(sentinel)).checks.every(({ status }) => status === 'passed'));
     for (const { kind, id } of sentinel.journal.resources) assert.ok(await probe.inspect(kind, id), `sentinel ${kind}`);
   } finally {
     const cleaned = await Promise.allSettled(runs.toReversed().map(remove));
-    const failures = cleaned.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+    const failures = cleaned.flatMap((item): unknown[] => item.status === 'rejected' ? [item.reason] : []);
     if (failures.length) throw new AggregateError(failures, 'Podman cleanup is pending in ' + base);
   }
 });
 
-test('local Podman resolves aliases on the run network, honours noCopy and read-only, and keeps a wide bind off', real, async (t) => {
-  const engine = podman.open({ socket });
+void test('local Podman resolves aliases on the run network, honours noCopy and read-only, and keeps a wide bind off', real, async (t) => {
+  const engine = adapter(podman.open({ socket }));
   t.after(() => engine.close());
-  const made = [];
+  const made: Made[] = [];
   const labels = { 'io.sandbox.test': randomUUID() };
-  const make = async (kind, extra) => {
-    const [intent] = await engine.plan([{ kind, name: `workbench-run-${randomUUID()}-${randomUUID()}`, marks: labels, ...extra }]);
+  const { id: image } = await engine.image('busybox:1.37');
+  let network: Made;
+  const make = async (kind: 'network' | 'volume' | 'workload', extra: object = {}) => {
+    const base = { name: `workbench-run-${randomUUID()}-${randomUUID()}`, marks: labels };
+    const spec: ResourceRequest = kind === 'workload'
+      ? { kind, ...base, image, network: { id: network.id, aliases: [] }, mounts: [], endpoints: [], env: {}, ...extra }
+      : { kind, ...base };
+    const [intent] = await engine.plan([spec]);
+    assert.ok(intent);
     const reply = await engine.create(intent);
-    const item = { kind: kind === 'workload' ? 'container' : kind, id: reply.id, stamp: reply.stamp, labels };
+    const item: Made = { kind: kind === 'workload' ? 'container' : kind, id: reply.id, ...(reply.stamp && { stamp: reply.stamp }), labels };
     made.push(item);
     return item;
   };
   try {
     assert.match(await engine.identify(), /^podman:(rootless|rootful):[a-f0-9]{64}$/);
-    const { id: image } = await engine.image('busybox:1.37');
-    const network = await make('network');
+    network = await make('network');
     const [copied, bare] = [await make('volume'), await make('volume')];
-    const run = async (extra) => {
+    const run = async (extra: object) => {
       const item = await make('workload', { image, env: {}, network: { id: network.id, aliases: [] }, mounts: [], endpoints: [], ...extra });
       await engine.start(item.id, item);
       return item;
@@ -729,14 +824,14 @@ test('local Podman resolves aliases on the run network, honours noCopy and read-
       argv: ['sleep', '300'], network: { id: network.id, aliases: ['moth'] },
       mounts: [{ volume: bare.id, target: '/etc', noCopy: true }, { volume: copied.id, target: '/seen', readOnly: true }],
     });
-    const exec = async (item, ...argv) => (await engine.exec(item.id, item, argv)).code;
+    const exec = async (item: Made, ...argv: string[]) => (await engine.exec(item.id, item, argv)).code;
     assert.equal(await exec(lamp, 'test', '-f', '/etc/passwd'), 0, 'a volume receives the image files');
     assert.equal(await exec(moth, 'test', '-f', '/seen/passwd'), 0, 'and another workload sees them');
     assert.notEqual(await exec(moth, 'test', '-f', '/etc/passwd'), 0, 'a noCopy volume stays empty');
     assert.notEqual(await exec(moth, 'touch', '/seen/x'), 0, 'a read-only mount refuses a write');
     assert.equal(await exec(moth, 'touch', '/etc/x'), 0);
     // The document root is empty, so 404 is the answer. A name that does not resolve gets none.
-    const fetched = async (host) => (await engine.exec(moth.id, moth, ['wget', '-T', '2', '-O', '/dev/null', `http://${host}:8093/`])).stderr;
+    const fetched = async (host: string) => (await engine.exec(moth.id, moth, ['wget', '-T', '2', '-O', '/dev/null', `http://${host}:8093/`])).stderr;
     for (const alias of ['lamp', 'lantern']) {
       let answer = '';
       for (let attempt = 0; attempt < 20 && !/404/.test(answer); attempt++) answer = await fetched(alias);
@@ -751,12 +846,13 @@ test('local Podman resolves aliases on the run network, honours noCopy and read-
     }
     const [intent] = await engine.plan([{ kind: 'workload', name: `workbench-run-${randomUUID()}-${randomUUID()}`, marks: labels,
       ...wide, endpoints: [loopback(8094)] }]);
+    assert.ok(intent?.kind === 'workload' && intent.body.HostConfig.PortBindings['8094/tcp']?.[0]);
     intent.body.HostConfig.PortBindings['8094/tcp'][0].HostIp = '0.0.0.0';
     await assert.rejects(engine.create(intent), { code: 'ENGINE_REQUEST' });
     assert.equal(made.length, before);
     assert.equal((await engine.find('container', labels)).length, 2);
   } finally {
     for (const item of made.toReversed()) await engine.remove(item.kind, item.id, item);
-    for (const kind of ['container', 'volume', 'network']) assert.deepEqual(await engine.find(kind, labels), [], kind);
+    for (const kind of ['container', 'volume', 'network'] as const) assert.deepEqual(await engine.find(kind, labels), [], kind);
   }
 });
