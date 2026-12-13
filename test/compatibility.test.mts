@@ -47,7 +47,7 @@ async function installRecords(path: string, tree: string): Promise<void> {
   await save(legacy, { ...common, id: legacy, engine: null, status: 'stopped', createdAt: 1 });
 }
 
-test('CLI preserves the v1 plan, approval scope and historical journals', async (t) => {
+await test('CLI preserves the v1 plan, approval scope and historical journals', async (t) => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'sbx-baseline-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   const tree = join(home, 'tree');
@@ -60,7 +60,7 @@ test('CLI preserves the v1 plan, approval scope and historical journals', async 
     const start = performance.now();
     const result = execFileSync(process.execPath, [cli, ...args], {
       cwd: tree, encoding: 'utf8', timeout: 60000,
-      env: { HOME: home, XDG_CONFIG_HOME: join(home, 'config'), PATH: process.env.PATH },
+      env: { HOME: home, XDG_CONFIG_HOME: join(home, 'config'), PATH: process.env['PATH'] },
     });
     t.diagnostic(args[0] + ' ' + Math.round(performance.now() - start) + ' ms');
     return result;

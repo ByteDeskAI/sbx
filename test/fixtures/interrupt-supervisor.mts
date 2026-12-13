@@ -16,9 +16,17 @@ interface Checkpoint {
 }
 
 const [, , phase, tree, grantStore, store] = process.argv;
-const socket = process.env.SBX_TEST_DOCKER_SOCKET;
+const socket = process.env['SBX_TEST_DOCKER_SOCKET'];
 assert.ok(tree && grantStore && store && socket && (phase === 'lease' || phase === 'started'));
-const engine = runtimeProviders.get('docker').open({ socket });
+interface DockerOptions { readonly socket: string }
+interface DockerProvider { open(options: DockerOptions): unknown }
+function provider(value: unknown): value is DockerProvider {
+  return typeof value === 'object' && value !== null && 'open' in value && typeof value.open === 'function';
+}
+const docker: unknown = runtimeProviders.get('docker');
+assert.ok(provider(docker));
+const engine = docker.open({ socket });
+assert.ok(engine && typeof engine === 'object' && 'type' in engine && engine.type === 'docker');
 const launcher = fileURLToPath(new URL('../../bin/sbx.js', import.meta.url));
 
 // Terminate this child at a deterministic boundary while the run lock is held.
