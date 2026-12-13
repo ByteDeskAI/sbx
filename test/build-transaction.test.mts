@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { outputTransaction, withBuildLock } from '../src/run/builds.ts';
 
-test('an interrupted output replacement restores prior files and removes new ones', async (t) => {
+void test('an interrupted output replacement restores prior files and removes new ones', async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'sbx-transaction-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const first = join(root, 'first');
@@ -27,7 +27,7 @@ test('an interrupted output replacement restores prior files and removes new one
   assert.equal(await readFile(first, 'utf8'), 'ready');
 });
 
-test('build coordination excludes a second publisher and releases the lock after failure', async (t) => {
+void test('build coordination excludes a second publisher and releases the lock after failure', async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'sbx-lock-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   await assert.rejects(withBuildLock(root, async () => {
