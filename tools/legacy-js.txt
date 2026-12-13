@@ -121,7 +121,6 @@ test/fixtures/plugins/sample-seeder/main.js
 test/fixtures/procfile-app/server.js
 test/frontends.test.js
 test/gateway.test.js
-test/image-source.test.js
 test/init-detect.test.js
 test/jetstream.test.js
 test/journal.test.js
