@@ -135,7 +135,7 @@ import { processAdapter } from './processes.js';
 
 export const runtimeCapabilities = Object.freeze([
   'processes', 'containers', 'networks', 'volumes', 'scoped-volumes', 'images', 'publish', 'forward', 'exec', 'state', 'logs',
-  'find', 'mount',
+  'find', 'mount', 'persistent-volumes',
 ]);
 
 /** Methods an opened runtime must have, by the kind of workload it runs. */
@@ -241,7 +241,7 @@ export function supports(engine, capability) {
   if (!engine) return false;
   if (typeof engine.capabilities === 'function') return engine.capabilities().includes(capability);
   // Mounting a host directory is never assumed. An engine has it only by saying so.
-  if (capability === 'mount') return false;
+  if (capability === 'mount' || capability === 'persistent-volumes') return false;
   const method = methodFor[capability];
   return method ? typeof engine[method] === 'function' : capability !== 'scoped-volumes';
 }
@@ -259,6 +259,7 @@ export function requiredCapabilities(plan) {
     need('images', id);
     if (ports?.length) need('publish', direct?.id ?? id);
     if (storage?.length) need('volumes', id);
+    if (storage?.some(({ lifetime }) => lifetime === 'persistent')) need('persistent-volumes', id);
     if (mount) need('mount', id);
   }
   for (const { id, probe } of plan.capabilities?.probes ?? []) {

@@ -512,6 +512,26 @@ environment entries take precedence. Use `{replace: true}` to discard the
 file’s contributions and supply any sandbox-only bindings through `addEnv`.
 The compiler does not open these files, dotenv files, or shell environments.
 
+### Planning persistent storage
+
+In a `sandbox/v1alpha2` service, request retention for an individual named volume.
+
+```yaml
+storage:
+  - source: state
+    target: /data
+    lifecycle: persistent
+```
+
+`sbx plan` shows `lifetime: persistent` and `noCopy: true`. This prevents the engine
+from copying files from the image into an empty volume. Application startup code
+can still write files. Check any seed scripts before reusing storage.
+
+**Planning only.** No runtime currently implements `persistent-volumes`.
+Provider validation and startup refuse this request. Omitting `lifecycle` or
+setting it to `run` keeps the existing disposable behavior. A run-scoped volume
+can be deleted by teardown or garbage collection.
+
 ### The default Compose plan
 
 `compose-local` keeps conventional commands, ordered dependencies, numeric and

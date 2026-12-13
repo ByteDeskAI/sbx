@@ -272,6 +272,22 @@ The flags are `--tree`, `--compose`, `--config`, `--profile`, `--input`, `--dock
 
 Store run records outside the source directory in a private, per-user store. Give each installation/store, run and lifetime generation an opaque independent ID. Capture engine identity and immutable engine object IDs. Write an intent before creating an object, then retain its returned ID and ownership marks. Use atomic state updates, a narrow per-run mutation lock, and verified process start identities/handles. Teardown verifies the current engine, the exact ID and run marks. Never delete by display name, PID alone, image or broad label. Leave ambiguous objects alone and report them. Keep pending work if the engine is unreachable. Record the provider behind each port at `up`: instance name, type, version and the options that reach it on this machine. `down` and `gc` reopen that provider through the registry, from the journal alone. They need no tree, settings file or flag. A flag is an explicit override. Records without this field still load and fall back to the flag or the machine's settings. Remove nothing unless the engine reports the recorded identity. A runtime may offer `find(kind, marks)`, declared as the `find` capability. Use it only to settle a journaled create intent with no reply: adopt one exact match, close the intent in a later command when nothing matches, and otherwise leave it `CREATION_UNCERTAIN`. Never use it to discover objects. Stop only owned process trees. After an abrupt exit, reconcile on the next safe invocation. TTL runs while the supervisor is alive. Other runs stay available during cleanup. No machine-wide sandbox count gate.
 
+### Named volume lifetimes
+
+Only explicit `sandbox/v1alpha2` storage entries, including template entries, accept
+`lifecycle: run` or `lifecycle: persistent`. Normalize the field to `lifetime` on
+the plan mount. Omission means `run`. Compose defaults, recipe-generated storage
+and implicit image volumes remain run-owned. For a persistent mount set
+`noCopy: true` and reject an explicit false. Within the selected profile all active
+mounts of a source must agree on lifetime. A persistent source permits at most one
+writable mount, including across services.
+
+Persistent mounts require the explicit `persistent-volumes` runtime capability.
+Until separate storage grants, project and profile ownership, and exclusive
+leases are implemented, no provider advertises it. Refuse startup with
+`PROVIDER_CAPABILITY` before allocating run resources. Never downgrade retained
+storage to a run-owned volume.
+
 ## Settings and provider wiring
 
 Settings choose which provider fills each port. They use `apiVersion: sbx.config/v1alpha1` and `schema/config-v1alpha1.json`. The keys are `providers`, `defaults`, `bindings`, `profiles.<name>.bindings`, `tools`, `ai`, `spi` and `supports`. `spi` configures machine/private Harness SPI integrations (`harness-discovery@1`, `harness-catalog@1`, `agent-invocation@0.1`, `dlp-sanitizer@0.1`, `secret-provider@0.1` for `${secrets.<NAME>}` in `sandbox/v1alpha2`, `policy-guard@1`, `voice-profile@0.1` and `agent-messaging@1`). `supports.<port>` lists the provider types a repo is tested on. It is advisory: `providers ls` reports it and nothing is refused. There are three files: machine settings at `~/.config/sbx/config.yaml` (`XDG_CONFIG_HOME` is honoured when absolute), shared repo settings at `.sbx/config.yaml`, and private settings for one checkout at `<config home>/sbx/trees/<SHA-256 hex of the tree root's real path>.yaml`. The private file is kept on the machine, outside every checkout, so no file in a repo can define an instance or a location. Read all three as static, bounded data. The shared file must be a regular file at that exact path inside the tree. Refuse links. Read no other path, and ignore any other settings-like file in the tree.

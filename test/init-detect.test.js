@@ -576,6 +576,7 @@ test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) =>
   for (const name of ['templateId', 'templateMounts', 'treeMount', 'inlineRoute', 'serviceRoute', 'inlineCheck', 'serviceCheck', 'templateService']) {
     expected.definitions[name] = added[name];
   }
+  expected.definitions.mounts.items.properties.lifecycle = { enum: ['run', 'persistent'] };
   expected.definitions.service.properties.use = { $ref: '#/definitions/id' };
   expected.definitions.service.properties.mount = { $ref: '#/definitions/treeMount' };
   expected.definitions.service.properties.route = { $ref: '#/definitions/serviceRoute' };

@@ -13,7 +13,17 @@ function command(raw, location) {
   return raw;
 }
 
+// A retained mount must never enter the run-owned volume allocator, even for direct runtime callers.
+/** @param {{storage?: ReadonlyArray<{lifetime?: string, location?: object}>}} workload @returns {void} */
+function requireRunStorage(workload) {
+  const retained = workload.storage?.find(({ lifetime }) => lifetime === 'persistent');
+  if (retained) {
+    throw new RunError('PROVIDER_CAPABILITY', 'This runtime cannot provide persistent-volumes.', { location: retained.location });
+  }
+}
+
 export function validateContainer(workload) {
+  requireRunStorage(workload);
   if (workload.build && !imageSource().capabilities.includes('build')) {
     unsupported('Container images must already be loaded in the accepted local engine.', workload.location);
   }
@@ -80,6 +90,7 @@ export function containerLauncher(run, engine, values, source = imageSource(), g
     // Asks the engine for neutral resources: the run's private network, run volumes, then the workload
     // with its endpoints. The engine turns each into its own objects.
     async start(workload, health) {
+      requireRunStorage(workload);
       const argv = values.argv(workload.argvData, workload) ?? workload.argv;
       const image = images.get(keyOf(workload));
       network ??= await run.create('network', 'private');

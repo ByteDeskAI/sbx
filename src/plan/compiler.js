@@ -20,6 +20,32 @@ import { classifyWorkload, createInventory, isSelected, planProfiles } from './w
 
 export const planVersion = 1;
 
+/**
+ * @typedef {object} VolumeBinding
+ * @property {string} source
+ * @property {'run' | 'persistent'} lifetime
+ * @property {boolean} [readOnly]
+ * @property {{file: string, line: number, column: number}} location
+ */
+
+/** @param {ReadonlyArray<VolumeBinding>} mounts @returns {void} */
+function checkVolumeBindings(mounts) {
+  /** @type {Map<string, VolumeBinding['lifetime']>} */
+  const lifetimes = new Map();
+  /** @type {Set<string>} */
+  const writers = new Set();
+  for (const { source, lifetime, readOnly, location } of mounts) {
+    if (lifetimes.has(source) && lifetimes.get(source) !== lifetime) {
+      fail('INVALID_ATTACHMENT', 'A named volume cannot mix run and persistent lifetimes.', location);
+    }
+    lifetimes.set(source, lifetime);
+    if (lifetime === 'persistent' && !readOnly) {
+      if (writers.has(source)) fail('INVALID_ATTACHMENT', 'A persistent volume permits one writable mount.', location);
+      writers.add(source);
+    }
+  }
+}
+
 // Builds the capability scopes from the plan walk, so a scope cannot name a part the walk does not visit.
 function capabilities(plan) {
   const scopes = {
@@ -52,6 +78,7 @@ function capabilities(plan) {
     },
   });
   if (scopes.containers.length) scopes.network = { kind: 'private', lifetime: 'run' };
+  checkVolumeBindings(scopes.containers.flatMap(({ storage }) => storage));
   return scopes;
 }
 
