@@ -7,13 +7,13 @@ import { selectPlugin } from '../plugins/provider.ts';
 import { loadRecipes } from '../recipes/index.ts';
 import { readTree } from '../tree.ts';
 import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.ts';
-import { compileEngineOptions } from './engines.js';
+import { compileEngineOptions } from './engines.ts';
 import { classifyEnvironment, coverEnvFiles, makeEnvironmentRules } from './environment.ts';
 import { expandOverlay, parseCliInputs, resolvePositiveSelection } from './expand.ts';
 import { checkGraph, runnable } from './graph.ts';
 import {
   compileChecks, compileJobs, compileListeners, compileOutputs, compileRoutes, compileWorkloadValues, matchRouteTarget, readListeners,
-} from './runtime.js';
+} from './runtime.ts';
 import { compileInputs, valueCompiler } from './values.ts';
 import { walkPlan } from './walk.js';
 import { classifyWorkload, createInventory, isSelected, planProfiles } from './workloads.ts';

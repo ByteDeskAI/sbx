@@ -200,6 +200,11 @@ const optionSchemas = new WeakMap();
 const ajv = new Ajv({ allErrors: true, ownProperties: true, strict: true, strictRequired: false, strictTypes: false });
 
 /** Checks a workload's `engineOptions.<type>` against the schema that provider type owns. Null when they fit. */
+/**
+ * @param {Readonly<RuntimeProvider>} provider
+ * @param {object} options
+ * @returns {readonly import('ajv').ErrorObject[] | null | undefined}
+ */
 export function engineOptionErrors(provider, options) {
   if (!optionSchemas.has(provider)) {
     optionSchemas.set(provider, ajv.compile(provider.engineOptions ?? { type: 'object', additionalProperties: false }));
