@@ -13,13 +13,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { DiscoveryError } from '../errors.ts';
 import { openRunStore } from '../store/index.ts';
 import { withApprovedPlan } from '../trust/index.ts';
-import { callControl } from './control.js';
+import { callControl } from './control.ts';
 import { RunError } from './errors.ts';
 import { eligible, expiryReason, reconcile } from './recovery.ts';
 import { createEvents, runEmitter } from './events.ts';
 import { runVersion, scopedTree, selectRun } from './store.ts';
 import { launchContainers } from './containers.js';
-import { openEventLog, openRunLog } from './logs.js';
+import { openEventLog, openRunLog } from './logs.ts';
 import { reopenProvider } from './providers.ts';
 
 import { issue, journalController, move } from './controller.ts';
@@ -175,9 +175,7 @@ export async function downRun({ store: path, tree: input, id: requested, ...prov
   // acceptance in time, leave the stop file it also watches. Either way the wait below is the same.
   const deadline = Date.now() + 20_000;
   const accepted = await callControl(store, record, 'drain', drainTimeout)
-    .then((reply: unknown) => !!reply && typeof reply === 'object' && 'statusCode' in reply && reply.statusCode === 200 &&
-      'result' in reply && !!reply.result && typeof reply.result === 'object' && 'accepted' in reply.result &&
-      reply.result.accepted === true, () => false);
+    .then(({statusCode, result}) => statusCode === 200 && result['accepted'] === true, () => false);
   if (!accepted) await store.requestStop(id);
   while (true) {
     try {

@@ -10,11 +10,8 @@ src/agent/suggest.js
 src/run/builds.js
 src/run/cli.js
 src/run/containers.js
-src/run/control.js
 src/run/doctor.js
 src/run/exports.js
-src/run/logins.js
-src/run/logs.js
 src/run/preflight.js
 src/run/runtime.js
 src/run/stages/builds.js
@@ -26,7 +23,6 @@ src/run/stages/lifecycle.js
 src/run/stages/listeners.js
 src/run/stages/readiness.js
 src/run/stages/start.js
-src/run/status.js
 src/run/values.js
 src/secrets/index.js
 test/acp-enhance.test.js

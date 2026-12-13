@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { checkRun } from '../src/run/checks.ts';
-import { readRunLog } from '../src/run/logs.js';
+import { readRunLog } from '../src/run/logs.ts';
 import { runWorkloads } from '../src/run/runtime.js';
 import type { TestContext } from 'node:test';
 import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
@@ -420,7 +420,7 @@ function writable(value: unknown): value is Filter {
 }
 
 void test('identity log redaction handles passwords split between chunks', async () => {
-  const { redactLogStream } = await import('../src/run/logs.js');
+  const { redactLogStream } = await import('../src/run/logs.ts');
   const chunks: Buffer[] = [];
   const write: unknown = redactLogStream((chunk: Buffer) => chunks.push(chunk), ['invented-iris-password']);
   assert.ok(writable(write));

@@ -137,7 +137,8 @@ checks:
       }
     }
     await remove(subject);
-    const { readRunLog } = await import('../src/run/logs.js');
+    const { readRunLog } = await import('../src/run/logs.ts');
+    assert.ok(subject.removedId);
     const log: unknown = await readRunLog({ ...subject, id: subject.removedId });
     assert.ok(log && typeof log === 'object' && 'text' in log && typeof log.text === 'string');
     assert.match(log.text, /404|connected|url:/i);
