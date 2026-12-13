@@ -133,7 +133,7 @@ jobs:
           docker save --platform linux/amd64 busybox:1.37 -o "$RUNNER_TEMP/busybox.tar"
           kind load image-archive "$RUNNER_TEMP/busybox.tar" --name sbx
       - run: echo "SBX_TEST_KUBECTL=$(command -v kubectl)" >> "$GITHUB_ENV"
-      - run: node --test test/kubernetes.test.js test/conformance.test.js
+      - run: node --test test/kubernetes.test.mts test/conformance.test.js
 
   frontends:
     runs-on: ubuntu-latest

@@ -11,12 +11,19 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { enrollTrust, reviewTrust } from '../src/trust/index.js';
 
+import { engine as checkedEngine, recorded, loneRun, startedData, namespaceData, serviceList, podList,
+  reviewData, stoppedData, type Context, type Live, type Authority } from './kubernetes-contracts.ts';
+
 const exec = promisify(execFile);
+
+function readable(value: unknown): value is { read(id: string): Promise<unknown> } {
+  return !!value && typeof value === 'object' && 'read' in value && typeof value.read === 'function';
+}
 
 // Needs a local cluster, such as one made by kind, with busybox:1.37 loaded on its nodes:
 //   SBX_TEST_KUBERNETES=1 SBX_TEST_KUBECTL=/abs/kubectl SBX_TEST_KUBE_CONTEXT=kind-<name> [SBX_TEST_KUBECONFIG=/abs/kubeconfig]
-test('a local cluster runs a workload in its own namespace, reached on 127.0.0.1 through a forwarder that sbx owns', {
-  skip: process.env.SBX_TEST_KUBERNETES !== '1' && 'set SBX_TEST_KUBERNETES=1 to use a local Kubernetes cluster',
+void test('a local cluster runs a workload in its own namespace, reached on 127.0.0.1 through a forwarder that sbx owns', {
+  skip: process.env['SBX_TEST_KUBERNETES'] !== '1' && 'set SBX_TEST_KUBERNETES=1 to use a local Kubernetes cluster',
   timeout: 300_000,
 }, async (t) => {
   const { builtinVersion, runtimeProviders } = await import('../src/run/providers.js');
@@ -25,25 +32,30 @@ test('a local cluster runs a workload in its own namespace, reached on 127.0.0.1
   const { runWorkloads } = await import('../src/run/runtime.js');
   const { openRunStore } = await import('../src/run/store.js');
   const { downRun, superviseRun } = await import('../src/run/supervisor.js');
+  const binary = process.env['SBX_TEST_KUBECTL'];
+  const context = process.env['SBX_TEST_KUBE_CONTEXT'];
+  assert.ok(binary && context);
   const options = {
-    kubectl: process.env.SBX_TEST_KUBECTL, context: process.env.SBX_TEST_KUBE_CONTEXT,
-    ...(process.env.SBX_TEST_KUBECONFIG && { kubeconfig: process.env.SBX_TEST_KUBECONFIG }),
+    kubectl: binary, context,
+    ...(process.env['SBX_TEST_KUBECONFIG'] && { kubeconfig: process.env['SBX_TEST_KUBECONFIG'] }),
   };
-  const open = () => runtimeProviders.get('kubernetes').open(options);
+  const open = () => checkedEngine(runtimeProviders.get('kubernetes').open(options));
   // The test's own view of the cluster, beside the provider under test.
-  const kubectl = (...args) => exec(options.kubectl, ['--kubeconfig', options.kubeconfig ?? join(homedir(), '.kube', 'config'),
+  const kubectl = (...args: string[]) => exec(options.kubectl, ['--kubeconfig', options.kubeconfig ?? join(homedir(), '.kube', 'config'),
     '--context', options.context, '--request-timeout=20s', ...args], { env: {} });
-  const namespaceOf = async (name) => kubectl('get', '--raw', '/api/v1/namespaces/' + name)
-    .then(({ stdout }) => JSON.parse(stdout), (error) => (/NotFound/.test(error.stderr) ? null : Promise.reject(error)));
-  const sendJson = (verb, path, body) => new Promise((resolve, reject) => {
+  const namespaceOf = async (name: string) => kubectl('get', '--raw', '/api/v1/namespaces/' + name)
+    .then(({ stdout }) => namespaceData(JSON.parse(stdout)), (error: unknown) =>
+      (error instanceof Error && 'stderr' in error && typeof error.stderr === 'string' && /NotFound/.test(error.stderr) ? null : Promise.reject(error)));
+  const sendJson = (verb: string, path: string, body: object) => new Promise<unknown>((resolve, reject) => {
     const child = execFile(options.kubectl, ['--kubeconfig', options.kubeconfig ?? join(homedir(), '.kube', 'config'), '--context',
       options.context, '--request-timeout=20s', verb, '--raw', path, '-f', '-'], { env: {} },
     (error, stdout) => (error ? reject(error) : resolve(JSON.parse(stdout))));
+    assert.ok(child.stdin);
     child.stdin.end(JSON.stringify(body));
   });
-  const makeNamespace = (name, labels = {}) => sendJson('create', '/api/v1/namespaces',
-    { apiVersion: 'v1', kind: 'Namespace', metadata: { name, labels } });
-  const dropNamespace = async (name) => {
+  const makeNamespace = (name: string, labels: Record<string, string> = {}) => sendJson('create', '/api/v1/namespaces',
+    { apiVersion: 'v1', kind: 'Namespace', metadata: { name, labels } }).then(namespaceData);
+  const dropNamespace = async (name: string) => {
     const live = await namespaceOf(name);
     if (!live) return;
     await sendJson('delete', '/api/v1/namespaces/' + name, { preconditions: { uid: live.metadata.uid } });
@@ -52,9 +64,10 @@ test('a local cluster runs a workload in its own namespace, reached on 127.0.0.1
 
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-kubernetes-')));
   const [tree, store, grantStore] = ['tree', 'runs', 'grants'].map((part) => join(base, part));
-  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
-  const foreign = [];
-  let live;
+  assert.ok(tree && store && grantStore);
+  const authority: Authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const foreign: string[] = [];
+  let live: Live | undefined;
   try {
     await Promise.all([tree, store, grantStore].map((path) => mkdir(path, { mode: 0o700 })));
     await writeFile(join(tree, 'compose.yaml'), `services:
@@ -107,23 +120,25 @@ checks:
       runtime: { instance: 'kind-test', type: 'kubernetes', version: builtinVersion, options, executables: { kubectl: await engine.pin() } },
       processes: { instance: 'native', type: 'native', version: builtinVersion, options: {} },
     };
-    const { reviewId } = await reviewTrust({ tree }, authority);
+    const { reviewId } = reviewData(await reviewTrust({ tree }, authority));
     await enrollTrust({ tree }, authority, reviewId);
 
-    const ready = Promise.withResolvers();
+    const ready = Promise.withResolvers<unknown>();
     const stop = new AbortController();
-    live = { stop };
-    live.running = runWorkloads({ tree }, authority, { store, tree, engine, signal: stop.signal, onReady: ready.resolve });
-    const started = await Promise.race([ready.promise,
-      live.running.then(() => { throw new Error('The run stopped before readiness.'); })]);
+    live = { stop, running: runWorkloads({ tree }, authority, { store, tree, engine, signal: stop.signal, onReady: ready.resolve }) };
+    const started = startedData(await Promise.race([ready.promise,
+      live.running.then(() => { throw new Error('The run stopped before readiness.'); })]));
     live.id = started.id;
     assert.equal(started.status, 'ready');
-    const record = await (await openRunStore(store)).read(started.id);
+    const journal: unknown = await openRunStore(store);
+    assert.ok(readable(journal));
+    const record = recorded(await journal.read(started.id));
     assert.deepEqual(record.resources.map(({ kind }) => kind), ['network', 'volume', 'container', 'container']);
     assert.match(record.engine, /^kubernetes:[^/]+\/[a-f0-9-]{36}@https:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+$/);
     const [network] = record.resources;
+    assert.ok(network);
     const { namespace, uid } = parseId('network', network.id);
-    assert.equal((await namespaceOf(namespace)).metadata.uid, uid);
+    assert.equal((await namespaceOf(namespace))?.metadata.uid, uid);
     // The forwarder was journaled as a process of the run.
     assert.equal(record.processes.filter(({ state }) => state === 'recorded').length, 1);
 
@@ -132,19 +147,21 @@ checks:
     for (const name of foreign) await makeNamespace(name);
 
     assert.equal(started.endpoints.length, 1);
-    const [{ host, port, target }] = started.endpoints;
+    assert.ok(started.endpoints[0]);
+    const { host, port, target } = started.endpoints[0];
     assert.deepEqual([host, target], ['127.0.0.1', 8093]);
     const fetchLamp = async () => {
       const response = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(3000) });
+      assert.ok(response.body);
       await response.body.cancel();
       return response.status;
     };
     assert.equal(await fetchLamp(), 404); // BusyBox answers, and the run's volume is empty.
     assert.deepEqual((await checkRun({ store, tree })).checks.map(({ status, actualStatus }) => [status, actualStatus]),
       [['passed', 404], ['passed', 404]]);
-    for (const { family, address, internal } of Object.values(networkInterfaces()).flat()) {
+    for (const { family, address, internal } of Object.values(networkInterfaces()).flatMap(items => items ?? [])) {
       if (family === 'IPv4' && !internal) {
-        await assert.rejects(new Promise((resolve, reject) => {
+        await assert.rejects(new Promise<void>((resolve, reject) => {
           const socket = createConnection({ host: address, port, signal: AbortSignal.timeout(1200) });
           socket.once('error', reject);
           socket.once('connect', () => { socket.destroy(); resolve(); });
@@ -152,10 +169,10 @@ checks:
       }
     }
     // Nothing in the cluster publishes the port: no NodePort, LoadBalancer or host port.
-    const services = JSON.parse((await kubectl('get', '--raw', `/api/v1/namespaces/${namespace}/services`)).stdout).items;
+    const services = serviceList(JSON.parse((await kubectl('get', '--raw', `/api/v1/namespaces/${namespace}/services`)).stdout)).items;
     assert.deepEqual(services.map(({ metadata, spec }) => [metadata.name, spec.type, spec.clusterIP]).sort(),
       [['lamp', 'ClusterIP', 'None'], ['moth', 'ClusterIP', 'None']]);
-    const pods = JSON.parse((await kubectl('get', '--raw', `/api/v1/namespaces/${namespace}/pods`)).stdout).items;
+    const pods = podList(JSON.parse((await kubectl('get', '--raw', `/api/v1/namespaces/${namespace}/pods`)).stdout)).items;
     assert.equal(pods.length, 2);
     for (const { spec } of pods) {
       assert.ok(!spec.hostNetwork && !spec.hostPID && !spec.hostIPC && spec.restartPolicy === 'Never');
@@ -179,35 +196,42 @@ checks:
     }
 
     // \`down\` is given no engine: it reopens the provider the journal names.
-    const result = await downRun({ store, tree, id: live.id });
+    const result = stoppedData(await downRun({ store, tree, id: live.id }));
     assert.deepEqual(result.issues, []);
     assert.equal(result.record.status, 'stopped');
-    await live.running.catch((error) => { if (error.runId !== live.id) throw error; });
+    await live.running.catch((error: unknown) => {
+      if (!error || typeof error !== 'object' || !('runId' in error) || error.runId !== started.id) throw error;
+    });
     live = undefined;
     assert.equal(await namespaceOf(namespace), null, 'the namespace of the run is gone');
     await assert.rejects(fetchLamp(), 'the forwarder is gone');
     for (const name of foreign) assert.ok(await namespaceOf(name), `foreign namespace ${name} is untouched`);
 
     // A namespace is recreated under the recorded name. It has another UID, so it is not the run's.
-    const lone = await superviseRun({ tree }, authority, { store, engine }, ({ run }) => run.create('network', 'private'));
+    const lone = loneRun(await superviseRun({ tree }, authority, {
+      store, engine, processes: undefined, events: undefined, preflight: undefined,
+    }, ({ run }: Context) => run.create('network', 'private')));
     const again = parseId('network', lone.result);
     await dropNamespace(again.namespace);
-    const recreated = await makeNamespace(again.namespace, (await engine.plan([{
+    assert.ok(lone.record.resources[0]);
+    const [intent] = await engine.plan([{
       kind: 'network', name: lone.record.resources[0].name, marks: {},
-    }]))[0].namespace.metadata.labels);
+    }]);
+    assert.ok(intent?.kind === 'network');
+    const recreated = await makeNamespace(again.namespace, intent.namespace.metadata.labels);
     foreign.push(again.namespace);
     assert.notEqual(recreated.metadata.uid, again.uid);
     assert.equal(await engine.inspect('network', lone.result), null);
-    const closed = await downRun({ store, tree, id: lone.record.id });
+    const closed = stoppedData(await downRun({ store, tree, id: lone.record.id }));
     assert.deepEqual(closed.issues, []);
-    assert.equal((await namespaceOf(again.namespace)).metadata.uid, recreated.metadata.uid, 'the recreated namespace is untouched');
+    assert.equal((await namespaceOf(again.namespace))?.metadata.uid, recreated.metadata.uid, 'the recreated namespace is untouched');
   } finally {
     if (live) {
       live.stop.abort();
       await live.running?.catch(() => {});
-      if (live.id) await downRun({ store, tree, id: live.id }).catch((error) => t.diagnostic('cleanup: ' + error.message));
+      if (live.id) await downRun({ store, tree, id: live.id }).catch((error: unknown) => t.diagnostic('cleanup: ' + String(error)));
     }
-    for (const name of foreign) await dropNamespace(name).catch((error) => t.diagnostic(`cleanup of ${name}: ${error.message}`));
+    for (const name of foreign) await dropNamespace(name).catch((error: unknown) => t.diagnostic(`cleanup of ${name}: ${String(error)}`));
     await rm(base, { force: true, recursive: true });
   }
 });

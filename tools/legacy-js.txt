@@ -108,8 +108,6 @@ test/image-source.test.js
 test/init-detect.test.js
 test/jetstream.test.js
 test/journal.test.js
-test/kubernetes-provider.test.js
-test/kubernetes.test.js
 test/mount.test.js
 test/ownership.test.js
 test/package.test.js
