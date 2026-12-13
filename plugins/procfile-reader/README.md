@@ -7,7 +7,7 @@ workload. It is plain Node.js with no dependencies. Copy it to start your own re
 
 - `sbx-plugin.yaml` is the manifest. It names the plug-in, its kind and how to start it. `reads`
   lists the files the plug-in is sent.
-- `main.js` is the program. It answers two calls, `initialize` and `read`.
+- `main.mts` is the program. It answers two calls, `initialize` and `read`.
 
 sbx reads the `Procfile` itself and sends its text. The plug-in never gets a file path.
 

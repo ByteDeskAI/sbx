@@ -6,11 +6,11 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
-import { fact, isFact, isReport, kinds, redact, tiers } from '../src/detect/facts.js';
+import { fact, isFact, isReport, kinds, redact, tiers } from '../src/detect/facts.ts';
 import { isIgnored, matcher, parseIgnore } from '../src/detect/ignore.ts';
-import { createDetectorRegistry, defaultLimits, detect, detectors, mergeFacts } from '../src/detect/index.js';
+import { createDetectorRegistry, defaultLimits, detect, detectors, mergeFacts } from '../src/detect/index.ts';
 import { secretReason, templateKeys } from '../src/detect/scan.ts';
-import { parseToml } from '../src/detect/text.js';
+import { parseToml } from '../src/detect/text.ts';
 import { readInventory } from '../src/inventory.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -776,4 +776,28 @@ test('facts match the schema, carry no environment values and come out the same 
     assert.equal(JSON.stringify({ ...third, tree: null }), JSON.stringify({ ...first, tree: null }));
     assert.equal(isReport({ ...first, extra: true }), false);
   }
+});
+
+test('detectors cannot change the files a later reader sees or invent a citation', async (t) => {
+  const tree = await treeOf(t, { 'notes.txt': 'original' });
+  const registry = createDetectorRegistry();
+  const files = ['notes.txt'];
+  registry.register({
+    type: 'first', tier: 'configured', files,
+    detect({ files: [file] }) {
+      file.path = 'invented.txt';
+      file.text = 'altered';
+      return [fact('framework', { framework: 'invented' }, file)];
+    },
+  });
+  const observed = [];
+  registry.register({
+    type: 'second', tier: 'configured', files,
+    detect({ files: [file] }) { observed.push(file); return []; },
+  });
+  files[0] = 'other.txt';
+  const report = await detect({ tree }, registry);
+  assert.deepEqual(observed, [{ path: 'notes.txt', text: 'original', truncated: false }]);
+  assert.deepEqual(report.facts, []);
+  assert.equal(report.warnings[0].code, 'DETECTOR_RESPONSE');
 });

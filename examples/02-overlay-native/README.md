@@ -6,7 +6,7 @@ three environment decisions.
 ## Files
 
 - `sandbox.yaml` is the overlay, with `source: {kind: overlay}`.
-- `server.js` is a stub app. It listens on `SBX_HOST` and `SBX_PORT`.
+- `server.mts` is a stub app. It listens on `SBX_HOST` and `SBX_PORT`.
 
 ## Commands
 

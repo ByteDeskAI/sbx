@@ -24,7 +24,7 @@
     "NOTICE.md"
   ],
   "scripts": {
-    "lint": "node tools/node_modules/eslint/bin/eslint.js --flag unstable_native_nodejs_ts_config --config tools/eslint.config.mts --no-error-on-unmatched-pattern \"{src,bin,test,tools}/**/*.{mts,ts}\"",
+    "lint": "node tools/node_modules/eslint/bin/eslint.js --flag unstable_native_nodejs_ts_config --config tools/eslint.config.mts --no-error-on-unmatched-pattern \"{src,bin,test,tools,plugins,examples}/**/*.{mts,ts}\"",
     "build": "node tools/build.mts",
     "typecheck": "node tools/node_modules/typescript/bin/tsc --noEmit && node tools/node_modules/typescript/bin/tsc -p tools/tsconfig.json",
     "test": "node --test --test-concurrency=4 test/*.test.js test/*.test.mts"
