@@ -18,7 +18,7 @@ import {
   discoverHarnesses, enforceCommandPolicy, enforceNetworkPolicy, handleContextProviderRequest,
   invokeSpiAgent, listInvocationTargets, publishRunNotification, resolveRunSecrets,
   resolveVoiceDirectives, sanitizeForAi, spiStatusReport,
-} from '../src/spi/contracts.js';
+} from '../src/spi/contracts.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 import { readSettings } from '../src/wiring/settings.ts';
 

@@ -1,5 +1,5 @@
 import { DiscoveryError } from '../errors.ts';
-import { applyDlp, resolveVoiceDirectives, sanitizeForAi } from '../spi/contracts.js';
+import { applyDlp, resolveVoiceDirectives, sanitizeForAi } from '../spi/contracts.ts';
 import { resolveHarnessChain } from './index.js';
 
 export const maxEnhancePayloadBytes = 128 * 1024;

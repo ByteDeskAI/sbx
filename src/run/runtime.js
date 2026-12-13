@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.js';
+import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.ts';
 import { openControl } from './control.js';
 import { RunError } from './errors.ts';
 import { createEvents } from './events.js';
