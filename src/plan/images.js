@@ -1,7 +1,7 @@
 import { imageCapabilities } from '../images/index.js';
 import { snapshotContext } from '../images/context.js';
 import { readManifest } from '../plugins/manifest.ts';
-import { selectPlugin } from '../plugins/provider.js';
+import { selectPlugin } from '../plugins/provider.ts';
 
 /**
  * Looks up the image plug-in each workload names. Only the machine installs one, and only a tested

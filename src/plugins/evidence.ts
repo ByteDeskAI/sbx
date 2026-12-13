@@ -1,10 +1,22 @@
+import type { Listeners, Session } from './methods.ts';
+import type { PluginProvider } from './provider.ts';
+
+interface Leader { guard: number; monitor: number }
+interface Handle extends Leader { pid: number }
+interface EvidenceOptions { callMs?: number }
+interface Evidence {
+  readonly type: string;
+  readonly plugin: PluginProvider<'evidence'>['plugin'];
+  listenerOwned(handle: Handle, port: number, signal?: AbortSignal): Promise<boolean>;
+  close(): Promise<void>;
+}
 import { pluginLimits } from './host.ts';
 
 const unknown = () => new Error('Incomplete listener ownership evidence.');
 
 // The plug-in reports what it saw. The core decides: the guard leads its own group under the
 // run's monitor, something listens, and every listener is in that group.
-export function ownedBy({ guard, monitor }, { complete, leader, listeners }) {
+export function ownedBy({ guard, monitor }: Leader, { complete, leader, listeners }: Listeners): boolean {
   if (!complete || !leader) throw unknown();
   if (!listeners.length) return false;
   if (leader.pid !== guard || leader.group !== guard || leader.parent !== monitor) throw unknown();
@@ -16,8 +28,8 @@ export function ownedBy({ guard, monitor }, { complete, leader, listeners }) {
  * counts as owned. A plug-in that hangs, exits, or answers anything else leaves the answer unknown,
  * which every caller treats as not owned.
  */
-export function pluginEvidence(provider, { callMs = 1_500 } = {}) {
-  let opening;
+export function pluginEvidence(provider: PluginProvider<'evidence'>, { callMs = 1_500 }: EvidenceOptions = {}): Evidence {
+  let opening: Promise<Session<'evidence'>> | undefined;
   async function drop() {
     const dead = opening;
     opening = undefined;

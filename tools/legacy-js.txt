@@ -79,16 +79,8 @@ src/plan/runtime.js
 src/plan/values.js
 src/plan/walk.js
 src/plan/workloads.js
-src/plugins/check-runner.js
 src/plugins/check.js
-src/plugins/evidence.js
-src/plugins/image.js
-src/plugins/provider.js
-src/plugins/reader.js
-src/plugins/recipe-pack.js
 src/plugins/runtime.js
-src/plugins/seeder.js
-src/plugins/store.js
 src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js
@@ -101,10 +93,6 @@ src/run/events.js
 src/run/exports.js
 src/run/forwards.js
 src/run/gateway.js
-src/run/kubernetes/images.js
-src/run/kubernetes/index.js
-src/run/kubernetes/kubectl.js
-src/run/kubernetes/manifests.js
 src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
@@ -127,7 +115,6 @@ src/run/store.js
 src/run/supervisor.js
 src/run/values.js
 src/secrets/index.js
-src/seed/client.js
 src/seed/generate.js
 src/seed/index.js
 src/seed/mysql.js

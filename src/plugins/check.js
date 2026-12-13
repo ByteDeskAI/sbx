@@ -8,15 +8,15 @@ import { pluginSeederChecks } from '../conformance/seeder.js';
 import { checkLocations, checkRows } from '../conformance/source.js';
 import { DiscoveryError } from '../errors.ts';
 import { loadRecipes, packSource } from '../recipes/index.js';
-import { maxStatement } from '../seed/client.js';
-import { runnerLimits } from './check-runner.js';
-import { pluginEvidence } from './evidence.js';
+import { maxStatement } from '../seed/client.ts';
+import { runnerLimits } from './check-runner.ts';
+import { pluginEvidence } from './evidence.ts';
 import { readManifest } from './manifest.ts';
-import { pluginProvider } from './provider.js';
-import { inventoryRows } from './reader.js';
-import { packProvider } from './recipe-pack.js';
+import { pluginProvider } from './provider.ts';
+import { inventoryRows } from './reader.ts';
+import { packProvider } from './recipe-pack.ts';
 import { openPluginRuntime } from './runtime.js';
-import { installedPlugin, recordConformance, storeVersion, suiteVersion } from './store.js';
+import { installedPlugin, recordConformance, storeVersion, suiteVersion } from './store.ts';
 
 /**
  * A seam for further checks. A suite is `async (session, plugin) => checks`, where each check is

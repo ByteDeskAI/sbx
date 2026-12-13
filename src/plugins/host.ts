@@ -17,7 +17,7 @@ export interface InstalledPlugin {
 }
 interface VerifiedPlugin { readonly manifest: PluginManifest; readonly argv: Args }
 interface Limits extends LineLimits { readonly startMs: number; readonly callMs: number }
-interface HostOptions { readonly limits?: Partial<Limits>; readonly signal?: AbortSignal }
+export interface HostOptions { readonly limits?: Partial<Limits>; readonly signal?: AbortSignal }
 interface Pending {
   readonly method: string;
   readonly timer: NodeJS.Timeout;

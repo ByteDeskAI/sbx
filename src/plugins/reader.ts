@@ -1,15 +1,44 @@
+import type { Options } from './provider.ts';
+import type { ReaderRow } from './methods.ts';
+import type { SourceLocation } from '../errors.ts';
+
+interface Selection { reader: string; location: SourceLocation }
+interface InventoryRow {
+  id: string;
+  role: 'long-running';
+  location: SourceLocation;
+  profile: { anyOf: string[] };
+  ports: [];
+  dependencies: [];
+  storage: [];
+  environment: [];
+  environmentFiles: [];
+  image?: string;
+  command?: string[];
+}
+interface ReaderResult { workloads: ReaderRow[] }
+interface Inventory {
+  source: {
+    kind: 'plugin'; reader: string; version: string; sha256: string;
+    reads: readonly string[]; files: string[];
+  };
+  workloads: InventoryRow[];
+  storage: [];
+}
+interface Reader { type: string; read(): Promise<Inventory> }
+type Files = Record<string, string>;
 import { resolve } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath, readText } from '../files.js';
 import { fail } from './errors.ts';
-import { selectPlugin } from './provider.js';
+import { selectPlugin } from './provider.ts';
 
 const maxFileBytes = 512 * 1024;
 
 // The core opens each file the manifest asks for: a literal path inside the tree, no links out of
 // it, and a size limit. A file that is absent is left out.
-async function gather(root, reads) {
-  const files = {};
+async function gather(root: string, reads: readonly string[]): Promise<Files> {
+  const files: Files = {};
   for (const name of reads) {
     const location = { file: name, line: 1, column: 1 };
     let path;
@@ -26,7 +55,7 @@ async function gather(root, reads) {
 
 // Turns the reply into the inventory rows every reader returns. The schema already bounded the
 // reply. These checks need the request: a row must point into a file the plug-in was sent.
-export function inventoryRows(reply, files, name) {
+export function inventoryRows(reply: ReaderResult, files: Files, name: string): InventoryRow[] {
   const ids = new Set();
   return reply.workloads.map(({ id, argv, image, location: { file, line, column = 1 } }) => {
     if (ids.has(id) || !Object.hasOwn(files, file)) {
@@ -46,14 +75,14 @@ export function inventoryRows(reply, files, name) {
  * The source reader port, filled by an installed reader plug-in. The overlay names the reader. The
  * machine's store supplies it. `plugins.pins` holds the versions a grant approved, when one applies.
  */
-export async function pluginSourceReader(root, { reader: name, location }, { roots = [root], ...options } = {}) {
+export async function pluginSourceReader(root: string, { reader: name, location }: Selection, { roots = [root], ...options }: Options = {}): Promise<Reader> {
   const provider = await selectPlugin('reader', name, { ...options, roots, location });
   return {
     type: name,
     async read() {
       const session = await provider.open();
       try {
-        const { reads } = session.manifest;
+        const { reads = [] } = session.manifest;
         const files = await gather(root, reads);
         if (!Object.keys(files).length) {
           fail('SOURCE_NOT_FOUND', `The tree holds none of the files the reader "${name}" reads: ${reads.join(', ')}.`,
