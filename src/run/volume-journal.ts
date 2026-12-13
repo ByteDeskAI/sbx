@@ -1,6 +1,6 @@
 import { open, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { validateVolume, type VolumeJournal, type VolumeRecord } from './volume-registry.ts';
+import { validateVolume, type VolumeJournal, type VolumeReader, type VolumeRecord } from './volume-registry.ts';
 
 interface JournalFiles {
   readJSON(target: string): Promise<unknown>;
@@ -10,9 +10,9 @@ interface JournalFiles {
   invalidRecord(): Error;
 }
 
-export interface VolumeFiles {
+export interface VolumeFiles<TJournal extends VolumeReader = VolumeJournal> {
   volumeKeys(): Promise<string[]>;
-  withVolume<T>(key: string, effect: (journal: VolumeJournal) => Promise<T>): Promise<T>;
+  withVolume<T>(key: string, effect: (journal: TJournal) => Promise<T>): Promise<T>;
 }
 
 function hasCode(error: unknown, code: string): boolean {

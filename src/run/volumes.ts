@@ -36,7 +36,7 @@ export interface VolumeReport {
   readonly removed?: string;
 }
 
-interface Inventory extends VolumeFiles {
+interface VolumeStore extends VolumeFiles {
   readonly id?: string | undefined;
 }
 
@@ -55,7 +55,7 @@ interface VolumeEngine extends VolumeInspector {
 }
 
 // Narrow the legacy JS providers at the boundary. Inventory requires no engine.
-function isInventory(value: unknown): value is Inventory {
+function isVolumeStore(value: unknown): value is VolumeStore {
   return typeof value === 'object' && value !== null &&
     (!('id' in value) || value.id === undefined || typeof value.id === 'string') &&
     'volumeKeys' in value && typeof value.volumeKeys === 'function' &&
@@ -81,10 +81,10 @@ function summary({ source, profile, id, lease, stamp }: VolumeRecord): VolumeSum
   return { source, profile, id, lease, state: lease ? 'attached' : stamp ? 'retained' : 'pending' };
 }
 
-async function list(store: Inventory, tree: string, profile?: string): Promise<VolumeReport> {
+async function list(store: VolumeFiles<VolumeReader>, tree: string, profile?: string): Promise<VolumeReport> {
   const volumes: VolumeSummary[] = [];
   for (const key of await store.volumeKeys()) {
-    const entry = await store.withVolume(key, (journal: VolumeReader) => journal.read());
+    const entry = await store.withVolume(key, (journal) => journal.read());
     if (entry?.tree === tree && (!profile || entry.profile === profile)) volumes.push(summary(entry));
   }
   return { version: 1, volumes };
@@ -127,7 +127,7 @@ export async function manageVolumes({ values, positionals: [action, source] }: V
     }
   }
   const store: unknown = await openRunStore(path, { roots: [tree] });
-  if (!isInventory(store)) throw new RunError('RUN_STORE', 'The run store cannot read persistent volumes.');
+  if (!isVolumeStore(store)) throw new RunError('RUN_STORE', 'The run store cannot read persistent volumes.');
   if (action === 'ls') return list(store, tree, values.profile);
   if (!store.id) throw new RunError('VOLUME_UNKNOWN', 'No volume has been recorded.');
   if (!source) throw new RunError('VOLUME_UNKNOWN', 'Name one volume.');
