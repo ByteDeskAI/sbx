@@ -3143,7 +3143,13 @@ The test creates a temporary checkout and private stores. SBX starts a broker
 and CLI client on a private network with no published ports. The fixture uses
 synthetic messages, a durable consumer and a separate backup volume. It checks
 acknowledged and pending sequences, duplicate suppression and new writes across
-teardown and expiry. It verifies checksums before restoring the backup to empty
+teardown and expiry. A child supervisor exits abruptly after lease acquisition
+and again after workload startup. The test checks that a competing run is refused
+until reconciliation, repeats teardown and verifies the original volume ID.
+The persistence CI job runs this test and the zero-port Node fixture with
+digest-pinned images and fails on skipped cases.
+
+The recovery test verifies checksums before restoring the backup to empty
 storage, then compares message payloads and resumes delivery. Cleanup targets
 only the fixture's journal and confirmed volume IDs.
 

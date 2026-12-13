@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,6 +96,28 @@ test('JetStream retains messages and durable positions with no host ports', {
     assert.equal(await exec([...next, '--no-ack']), 'second');
   });
   const original = await manageVolumes({ values, positionals: ['inspect', 'data'] });
+  for (const phase of ['lease', 'started']) {
+    const child = fileURLToPath(new URL('./fixtures/interrupt-supervisor.mts', import.meta.url));
+    const result = spawnSync(process.execPath, [child, phase, tree, grantStore, store], {
+      encoding: 'utf8', timeout: 30000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.signal, 'SIGKILL', result.stderr);
+    const id = result.stdout;
+    try {
+      const attached = await manageVolumes({ values, positionals: ['inspect', 'data'] });
+      assert.equal(attached.volumes[0].lease, id);
+      await assert.rejects(startDockerRun({ tree }, authority, { store, engine }), { code: 'VOLUME_BUSY' });
+    } finally {
+      assert.deepEqual((await downRun({ tree, store, engine, id })).issues, []);
+    }
+    assert.deepEqual((await downRun({ tree, store, engine, id })).issues, []);
+    // The rejected competing start has its own failed journal. Collect it before the expiry case.
+    const cleanup = await collectRuns({ tree, store, engine, apply: true });
+    assert.deepEqual(cleanup.candidates.map(({ reason }) => reason), ['failed']);
+    assert.deepEqual(cleanup.results.map(({ issues }) => issues), [[]]);
+    assert.deepEqual(await manageVolumes({ values, positionals: ['inspect', 'data'] }), original);
+  }
   await cycle('data', true, async (exec) => {
     const state = JSON.parse(await exec(info));
     assert.equal(state.ack_floor.stream_seq, 1);
