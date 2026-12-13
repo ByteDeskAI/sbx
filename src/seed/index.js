@@ -45,7 +45,7 @@ seeders.register(sqliteSeeder);
 export async function seedDatabase(type, settings, report, execute, signal, timeoutMs, plugins) {
   if (seeders.has(type) || !plugins) return seedWith(seeders.get(type), settings, report, execute, signal, timeoutMs);
   const { selectPlugin } = await import('../plugins/provider.ts');
-  const { pluginSeeder } = await import('../plugins/seeder.js');
+  const { pluginSeeder } = await import('../plugins/seeder.ts');
   let provider;
   try {
     provider = await selectPlugin('seeder', type, plugins);

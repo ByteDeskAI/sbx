@@ -1,6 +1,6 @@
 import { readCompose } from '../compose/reader.js';
 import { DiscoveryError } from '../errors.ts';
-import { pluginSourceReader } from '../plugins/reader.js';
+import { pluginSourceReader } from '../plugins/reader.ts';
 import { createRegistry } from '../providers/registry.ts';
 
 // Extension point 1: a source reader turns repo files into neutral inventory rows. The planner asks
