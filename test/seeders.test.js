@@ -485,7 +485,7 @@ test('a run uses the seeder the plan chose, from a repo recipe or the overlay', 
 // database container, found through the exact container ID in the run journal.
 const docker = { skip: process.env.SBX_TEST_DOCKER !== '1', timeout: 240_000 };
 const socket = process.env.SBX_TEST_DOCKER_SOCKET ?? '/var/run/docker.sock';
-const modules = ['docker', 'store'].map((id) => new URL('../src/run/' + id + '.js', import.meta.url).href);
+const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
 const migrationJob = (store, workload, argv) => `
   import { dockerBackend } from ${JSON.stringify(modules[0])};
   import { marks, openRunStore } from ${JSON.stringify(modules[1])};
