@@ -1,3 +1,4 @@
+import { validScan, validRedaction, validSecrets, verdict } from './enforcement.ts';
 import { consumers, network } from './bindings.ts';
 import { redact as redactString } from '../detect/facts.js';
 import { DiscoveryError } from '../errors.ts';
@@ -209,8 +210,11 @@ export async function sanitizeForAi(payload, { root, machine = {}, channel = 'ac
       };
     });
   }
-  current = scrubValue(current);
+  return applyDlp(scrubValue(current), { root, machine, channel, signal });
+}
 
+// Apply the configured stages to the complete prompt after assembling locally scrubbed inputs.
+export async function applyDlp(current, { root, machine, channel, signal }) {
   const spi = await readSpiSettings(root, machine);
   if (!spi.dlp) return current;
 
@@ -226,10 +230,10 @@ export async function sanitizeForAi(payload, { root, machine = {}, channel = 'ac
       { payload: isMap(current) ? current : { value: current }, direction: 'egress', channel },
       { roots, timeoutMs: 5_000, signal },
     );
-    if (!scan.ok || !isMap(scan.result)) {
+    if (!scan.ok || !validScan(scan.result)) {
       throw new DiscoveryError('DLP_UNAVAILABLE', `DLP provider "${stage.descriptor.id}" failed during scan-payload.`);
     }
-    if (scan.result.decision && scan.result.decision !== 'allow') {
+    if (scan.result.decision !== 'allow') {
       throw new DiscoveryError('DLP_DENIED', scan.result.reason ?? `DLP provider "${stage.descriptor.id}" blocked outbound payload.`);
     }
     const redacted = await invokeProviderRecord(
@@ -238,13 +242,21 @@ export async function sanitizeForAi(payload, { root, machine = {}, channel = 'ac
       { payload: isMap(current) ? current : { value: current }, replacement: '[redacted]', direction: 'egress', channel },
       { roots, timeoutMs: 5_000, signal },
     );
-    if (!redacted.ok || !isMap(redacted.result)) {
+    if (!redacted.ok || !validRedaction(redacted.result)) {
       throw new DiscoveryError('DLP_UNAVAILABLE', `DLP provider "${stage.descriptor.id}" failed during redact-payload.`);
     }
-    if (isMap(redacted.result.redactedPayload)) {
-      current = isMap(payload) ? redacted.result.redactedPayload : redacted.result.redactedPayload.value;
-    } else if (typeof redacted.result.redactedText === 'string' && typeof current === 'string') {
-      current = redacted.result.redactedText;
+    const { changed, clean, redactedPayload, redactedText } = redacted.result;
+    if (!clean || (!changed && !scan.result.clean)) {
+      throw new DiscoveryError('DLP_DENIED', 'DLP did not confirm a clean outbound payload.');
+    }
+    if (!changed) continue;
+    if (isMap(current) && isMap(redactedPayload)) current = redactedPayload;
+    else if (typeof current === 'string' && typeof redactedText === 'string') current = redactedText;
+    else if (!isMap(current) && isMap(redactedPayload) && Object.hasOwn(redactedPayload, 'value') &&
+        typeof redactedPayload.value === typeof current && Array.isArray(redactedPayload.value) === Array.isArray(current)) {
+      current = redactedPayload.value;
+    } else {
+      throw new DiscoveryError('DLP_UNAVAILABLE', 'DLP supplied no usable replacement.');
     }
   }
   return current;
@@ -274,13 +286,14 @@ export async function resolveRunSecrets(names, { namespace = null, root, machine
     { names: unique, namespace, repoRoot: root ?? null },
     { roots: root ? [root] : [], timeoutMs: 10_000, signal },
   );
-  if (!outcome.ok || !isMap(outcome.result) || !isMap(outcome.result.env)) {
-    throw new RunError('SECRET_UNAVAILABLE', outcome.error?.message ?? 'Secret provider failed to resolve secrets.');
+  if (!outcome.ok || !validSecrets(outcome.result)) {
+    throw new RunError('SECRET_UNAVAILABLE', 'Secret provider failed to resolve secrets.');
   }
   const map = new Map();
   for (const name of unique) {
     const val = outcome.result.env[name];
-    if (typeof val !== 'string') {
+    if (!outcome.result.resolvedNames.includes(name) || outcome.result.missingNames?.includes(name) ||
+        !Object.hasOwn(outcome.result.env, name) || typeof val !== 'string') {
       throw new RunError('SECRET_MISSING', `Secret "${name}" was not supplied by secret-provider@0.1.`);
     }
     map.set(name, val);
@@ -307,11 +320,10 @@ export async function enforceCommandPolicy({ executable, args = [], cwd, root, m
       { command: commandText, argv: [executable, ...args], cwd: cwd ?? root ?? null },
       { roots, timeoutMs: 5_000, signal },
     );
-    if (!outcome.ok || !isMap(outcome.result)) {
+    if (!outcome.ok || !verdict(outcome.result)) {
       throw new RunError('POLICY_UNAVAILABLE', `Policy guard "${stage.descriptor.id}" did not answer.`, { step });
     }
-    const verdict = outcome.result.verdict ?? outcome.result.decision;
-    if (verdict !== 'allow') {
+    if (outcome.result.decision !== 'allow') {
       throw new RunError('POLICY_DENIED', outcome.result.reason ?? `Policy guard "${stage.descriptor.id}" denied command execution.`, { step });
     }
   }
@@ -321,7 +333,9 @@ export async function enforceNetworkPolicy({ url, method = 'GET', root, machine 
   const spi = await readSpiSettings(root, machine);
   if (!spi.policyGuard) return;
   const stages = await resolveOrderedProviders(spi.spiHome, network.contract, network);
-  // Only stages declaring `evaluate-network` participate in network policy evaluation.
+  if (!stages.length) {
+    throw new RunError('POLICY_UNAVAILABLE', 'No policy guard covers HTTP checks.', { step });
+  }
   const roots = root ? [root] : [];
   for (const stage of stages) {
     const outcome = await invokeProviderRecord(
@@ -330,11 +344,10 @@ export async function enforceNetworkPolicy({ url, method = 'GET', root, machine 
       { url, method },
       { roots, timeoutMs: 5_000, signal },
     );
-    if (!outcome.ok || !isMap(outcome.result)) {
+    if (!outcome.ok || !verdict(outcome.result)) {
       throw new RunError('POLICY_UNAVAILABLE', `Policy guard "${stage.descriptor.id}" did not answer.`, { step });
     }
-    const verdict = outcome.result.verdict ?? outcome.result.decision;
-    if (verdict !== 'allow') {
+    if (outcome.result.decision !== 'allow') {
       throw new RunError('POLICY_DENIED', outcome.result.reason ?? `Policy guard "${stage.descriptor.id}" denied HTTP check.`, { step });
     }
   }

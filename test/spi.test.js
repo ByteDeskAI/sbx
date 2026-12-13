@@ -265,13 +265,13 @@ test('3: dlp-sanitizer@0.1 enforces built-in scrubbing and fail-closed egress DL
       const deny = text.includes('FORBIDDEN_MARKER');
       process.stdout.write(JSON.stringify({
         spi: '0.2', id: req.id, ok: true, provider: 'corp-dlp',
-        result: deny ? { decision: 'deny', reason: 'Blocked marker' } : { decision: 'allow' }
+        result: { decision: deny ? 'deny' : 'allow', clean: !deny, findings: [], findingCount: 0 }
       }) + '\\n');
     } else if (req.op === 'redact-payload') {
       const cleaned = JSON.parse(text.replaceAll('CUSTOM_PII', '[corp-redacted]'));
       process.stdout.write(JSON.stringify({
         spi: '0.2', id: req.id, ok: true, provider: 'corp-dlp',
-        result: { redactedPayload: cleaned }
+        result: { redactedPayload: cleaned, clean: true, changed: true, findings: [], findingCount: 0 }
       }) + '\\n');
     }
   `);
@@ -376,7 +376,7 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
     const req = JSON.parse(fs.readFileSync(0, 'utf8').trim());
     process.stdout.write(JSON.stringify({
       spi: '0.2', id: req.id, ok: true, provider: 'fake-vault',
-      result: { env: { VAULT_KEY: ${JSON.stringify(secretLiteral)} } }
+      result: { backend: 'fixture', resolvedNames: ['VAULT_KEY'], env: { VAULT_KEY: ${JSON.stringify(secretLiteral)} } }
     }) + '\\n');
   `);
   await f.registerProvider('secret-provider@0.1', 'fake-vault', {
@@ -396,13 +396,13 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
       const verdict = mode === 'deny-cmd' ? 'deny' : 'allow';
       process.stdout.write(JSON.stringify({
         spi: '0.2', id: req.id, ok: true, provider: 'fake-guard',
-        result: { verdict, reason: 'Command policy mode=' + mode }
+        result: { decision: verdict, reason: 'Command policy mode=' + mode }
       }) + '\\n');
     } else if (req.op === 'evaluate-network') {
       const verdict = mode === 'deny-net' ? 'deny' : 'allow';
       process.stdout.write(JSON.stringify({
         spi: '0.2', id: req.id, ok: true, provider: 'fake-guard',
-        result: { verdict, reason: 'Network policy mode=' + mode }
+        result: { decision: verdict, reason: 'Network policy mode=' + mode }
       }) + '\\n');
     }
   `);
@@ -541,4 +541,42 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
   assert.equal(status.spiHome, f.spiHome);
   assert.equal(status.contracts.length, 9);
   assert.ok(status.contracts.some((c) => c.contract === 'context-provider@1' && c.role === 'provider'));
+});
+
+test('enabled policy requires applicable coverage and canonical decisions', async (t) => {
+  const f = await makeSpiFixture(t);
+  const options = { root: f.tree, machine: f.machine, executable: '/bin/echo', url: 'http://127.0.0.1:8181' };
+  await f.writeSettings('spi:\n  policyGuard: true\n');
+  await assert.rejects(enforceNetworkPolicy(options), { code: 'POLICY_UNAVAILABLE' });
+  await f.registerProvider('policy-guard@1', 'command', {
+    features: ['evaluate-command'], static: { verdict: 'allow' },
+  });
+  await assert.rejects(enforceCommandPolicy(options), { code: 'POLICY_UNAVAILABLE' });
+  await assert.rejects(enforceNetworkPolicy(options), { code: 'POLICY_UNAVAILABLE' });
+  await f.registerProvider('policy-guard@1', 'network', {
+    features: ['evaluate-network'], static: { decision: 'ask' },
+  });
+  await assert.rejects(enforceNetworkPolicy(options), { code: 'POLICY_DENIED' });
+});
+
+test('incomplete scan, redaction and secret results stop enabled operations', async (t) => {
+  const f = await makeSpiFixture(t);
+  const options = { root: f.tree, machine: f.machine };
+  await f.writeSettings('spi:\n  dlp: true\n  secrets: true\n');
+  const clean = { clean: true, findings: [], findingCount: 0 };
+  for (const [scan, redact] of [[clean, { ...clean, changed: false }],
+    [{ ...clean, decision: 'allow' }, { ...clean, changed: true }]]) {
+    await f.registerProvider('dlp-sanitizer@0.1', 'pipeline', {
+      features: ['scan-payload', 'redact-payload'], static: { 'scan-payload': scan, 'redact-payload': redact },
+    });
+    await assert.rejects(sanitizeForAi('private', options), { code: 'DLP_UNAVAILABLE' });
+  }
+  await f.registerProvider('secret-provider@0.1', 'fixture', {
+    features: ['resolve-env'], static: { env: { KEY: 'synthetic' } },
+  });
+  await assert.rejects(resolveRunSecrets(['KEY'], options), { code: 'SECRET_UNAVAILABLE' });
+  await f.registerProvider('secret-provider@0.1', 'fixture', {
+    features: ['resolve-env'], static: { backend: 'fixture', env: { KEY: 'synthetic' }, resolvedNames: [] },
+  });
+  await assert.rejects(resolveRunSecrets(['KEY'], options), { code: 'SECRET_MISSING' });
 });

@@ -1,7 +1,7 @@
 import { DiscoveryError } from '../errors.ts';
 import { fact, isFact, kinds, redact } from '../detect/facts.js';
 import { matcher } from '../detect/ignore.js';
-import { sanitizeForAi } from '../spi/contracts.js';
+import { applyDlp, sanitizeForAi } from '../spi/contracts.js';
 import { agentBinding, resolveHarnessChain } from './index.js';
 
 export const agentDetector = 'agent';
@@ -184,6 +184,7 @@ export async function suggestFacts({
     return { facts: [], warnings, agent: baseAgent };
   }
 
+  const prompt = await applyDlp(buildPrompt(files, limits), { root, machine, channel: 'detect-prompt', signal });
   let answer;
   let chosen = primary;
   for (const candidate of candidates) {
@@ -195,7 +196,7 @@ export async function suggestFacts({
         target: candidate.target,
         root: candidate.root ?? root,
         machine: candidate.machine ?? machine,
-        prompt: buildPrompt(files, limits),
+        prompt,
         limits: agentLimits,
         signal,
       });
