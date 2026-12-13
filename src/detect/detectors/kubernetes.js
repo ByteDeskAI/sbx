@@ -1,5 +1,5 @@
-import { fact } from '../facts.js';
-import { eachFile, yamlDocuments, yamlList as list, yamlMap as map, yamlScalar as scalar } from '../text.js';
+import { fact } from '../facts.ts';
+import { eachFile, yamlDocuments, yamlList as list, yamlMap as map, yamlScalar as scalar } from '../text.ts';
 
 const folders = ['k8s', 'kubernetes', 'kube', 'deploy', 'deployment', 'deployments', 'manifests'];
 const workloadKinds = ['Deployment', 'StatefulSet', 'DaemonSet'];

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RunError } from '../errors.ts';
 import { fixtureFields, privateOutput } from '../exports.js';
-import { automaticPort, workloadHealth } from '../probes.js';
+import { automaticPort, workloadHealth } from '../probes.ts';
 import { startProcess } from './commands.js';
 import { runJob } from './jobs.js';
 

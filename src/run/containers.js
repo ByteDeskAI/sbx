@@ -1,6 +1,6 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { posix } from 'node:path';
-import { imageSource } from '../images/index.js';
+import { imageSource } from '../images/index.ts';
 import { RunError } from './errors.ts';
 import { supports } from './providers.js';
 import { runtimeValues, unsupported } from './values.js';

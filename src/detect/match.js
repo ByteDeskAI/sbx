@@ -1,6 +1,6 @@
-import { imageParts, repository, tagVersion } from './hints.js';
+import { imageParts, repository, tagVersion } from './hints.ts';
 import { frameworkServers, runtimeImages, runtimeOfCommand, serviceCatalog } from './services.js';
-import { satisfies } from './versions.js';
+import { satisfies } from './versions.ts';
 
 // Matching: the repo says what it needs, the machine scan says what is available, and each need gets
 // a runner with the rule that chose it. Nothing here reads a file, opens an engine or runs a tool.

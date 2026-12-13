@@ -1,6 +1,6 @@
-import { fact } from '../facts.js';
-import { imageParts, plainVersion, runtimeOfImage, runtimeOfName } from '../hints.js';
-import { dirname, eachFile, invalidFile, isObject, keyLine, parseJson } from '../text.js';
+import { fact } from '../facts.ts';
+import { imageParts, plainVersion, runtimeOfImage, runtimeOfName } from '../hints.ts';
+import { dirname, eachFile, invalidFile, isObject, keyLine, parseJson } from '../text.ts';
 
 // Resolves a path written in the file against the file's folder. Returns undefined outside the tree.
 function treePath(folder, path) {
