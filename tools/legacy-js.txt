@@ -91,8 +91,6 @@ src/run/control.js
 src/run/doctor.js
 src/run/events.js
 src/run/exports.js
-src/run/forwards.js
-src/run/gateway.js
 src/run/logins.js
 src/run/logs.js
 src/run/ownership.js

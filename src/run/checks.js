@@ -5,7 +5,7 @@ import { DiscoveryError } from '../errors.ts';
 import { openRunStore } from '../store/index.js';
 import { batchTimeout, callControl, readBody, receive } from './control.js';
 import { RunError } from './errors.ts';
-import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.js';
+import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.ts';
 import { ownershipCode } from './ownership.js';
 import { scopedTree, selectRun } from './store.js';
 import { references } from './values.js';

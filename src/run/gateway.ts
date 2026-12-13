@@ -1,3 +1,9 @@
+import type { IncomingMessage, OutgoingHttpHeaders } from 'node:http';
+import type { Http2ServerRequest } from 'node:http2';
+import type { RequestOptions } from 'node:https';
+import { Socket, type Server } from 'node:net';
+import type { Duplex, Writable } from 'node:stream';
+import type { SourceLocation } from '../errors.ts';
 import { once } from 'node:events';
 import { createServer, request, STATUS_CODES } from 'node:http';
 import { createSecureServer } from 'node:http2';
@@ -5,6 +11,37 @@ import { request as secureRequest } from 'node:https';
 import { checkServerIdentity, connect } from 'node:tls';
 import { RunError } from './errors.ts';
 import { ownershipCode } from './ownership.js';
+
+type Request = IncomingMessage | Http2ServerRequest;
+// Common surface of ServerResponse and the HTTP/2 compatibility response.
+interface Response extends Writable {
+  readonly headersSent: boolean;
+  writeHead(status: number, headers: OutgoingHttpHeaders): this;
+  flushHeaders(): void;
+}
+interface Listener { id: string; hostLabel?: string; location: SourceLocation }
+interface Route {
+  listener: string;
+  match: { kind: 'exact' | 'prefix'; path: string };
+  stripPrefix?: boolean;
+  reject?: number;
+  target: string;
+  websocket?: boolean;
+}
+interface Run { id: string; generation: string }
+type Decision = { status: number; invalid?: boolean } | { route: Route; path: string };
+interface Target {
+  origin?: string;
+  port: number;
+  current(): boolean;
+  failure(): string | undefined;
+}
+type ResolveTarget = (target: string) => Promise<Target | undefined> | Target | undefined;
+type Identity = Record<string, string>;
+interface Material { cert: string; key: string; ca: string }
+interface Destination { port: number; ca?: string | undefined }
+interface Binding { port: number; close(): Promise<void> }
+export interface Gateway extends Binding { id: string; host: string; origin: string; ca: string | undefined }
 
 export const loopback = '127.0.0.1';
 export const runHeader = 'x-sbx-run-id';
@@ -16,32 +53,34 @@ const hopHeaders = new Set(['connection', 'keep-alive', 'proxy-connection', 'pro
 const internalHeaders = new Set(['x-sbx-workload-token', runHeader, generationHeader, errorHeader, 'forwarded', 'via',
   'x-real-ip', 'x-original-url', 'x-rewrite-url']);
 
-function cleanHeaders(headers) {
+function cleanHeaders(headers: Request['headers']): OutgoingHttpHeaders {
   const nominated = new Set(String(headers.connection ?? '').toLowerCase().split(',').map((name) => name.trim()));
   return Object.fromEntries(Object.entries(headers).filter(([name]) =>
     !name.startsWith(':') && !name.startsWith('x-forwarded-') && !hopHeaders.has(name) &&
     !internalHeaders.has(name) && !nominated.has(name)));
 }
 
-export async function openLoopback(server) {
-  const sockets = new Set();
+export async function openLoopback(server: Server): Promise<Binding> {
+  const sockets = new Set<Socket>();
   server.on('connection', (socket) => {
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
   });
   server.listen(0, loopback);
   await once(server, 'listening');
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new RunError('LISTENER_BIND', 'No loopback port was assigned.');
   return {
-    port: server.address().port,
+    port: address.port,
     close: () => new Promise((resolve) => {
-      server.close(resolve);
+      server.close(() => resolve());
       for (const socket of sockets) socket.destroy();
     }),
   };
 }
 
 // Use the managed DNS name for Host, SNI and certificate identity, with a fixed loopback connection.
-export function requestOptions(url, details) {
+export function requestOptions(url: URL, details: Destination): RequestOptions {
   return {
     hostname: loopback, port: details.port, path: url.pathname + url.search, agent: false,
     ...(details.ca && { ca: details.ca }),
@@ -52,21 +91,23 @@ export function requestOptions(url, details) {
   };
 }
 
-function authorityMatches(req, expected) {
+function authorityMatches(req: Request, expected: string): boolean {
   const authorities = [];
   const hosts = [];
   for (let i = 0; i < req.rawHeaders.length; i += 2) {
-    const name = req.rawHeaders[i].toLowerCase();
-    if (name === ':authority') authorities.push(req.rawHeaders[i + 1]);
-    if (name === 'host') hosts.push(req.rawHeaders[i + 1]);
+    const name = req.rawHeaders[i]?.toLowerCase();
+    const value = req.rawHeaders[i + 1];
+    if (!name || value === undefined) return false;
+    if (name === ':authority') authorities.push(value);
+    if (name === 'host') hosts.push(value);
   }
-  return hosts.length <= 1 && authorities.length <= 1 && (hosts.length || authorities.length) &&
+  return hosts.length <= 1 && authorities.length <= 1 && (hosts.length > 0 || authorities.length > 0) &&
     [...authorities, ...hosts].every((value) => value.toLowerCase() === expected);
 }
 
-function routeRequest(req, authority, routes) {
+function routeRequest(req: Request, authority: string, routes: Route[]): Decision {
   if (!authorityMatches(req, authority)) return { status: 421, invalid: true };
-  const path = req.url;
+  const path = req.url ?? '';
   if (!/^\/(?!\/)/.test(path) || /[\\#\x00-\x20\x7f]/.test(path)) return { status: 400, invalid: true };
   const query = path.indexOf('?');
   const pathname = query === -1 ? path : path.slice(0, query);
@@ -78,8 +119,8 @@ function routeRequest(req, authority, routes) {
   return { route, path: forwarded };
 }
 
-function upstream(req, path, target, headers) {
-  const url = target.origin && new URL(target.origin);
+function upstream(req: Request, path: string, target: Target, headers: OutgoingHttpHeaders) {
+  const url = target.origin ? new URL(target.origin) : undefined;
   const send = url?.protocol === 'https:' ? secureRequest : request;
   return send({
     hostname: loopback, port: target.port, path, method: req.method, headers, agent: false,
@@ -87,20 +128,24 @@ function upstream(req, path, target, headers) {
   });
 }
 
-function refusalHeaders(code, identity) {
+function failureCode(error: unknown): unknown {
+  return error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+}
+
+function refusalHeaders(code: unknown, identity: Identity): Identity {
   if (code === ownershipCode) return { ...identity, [errorHeader]: code };
   return {};
 }
 
-function forward(req, res, path, target, identity) {
+function forward(req: Request, res: Response, path: string, target: Target, identity: Identity): void {
   const headers = cleanHeaders(req.headers);
-  delete headers.host;
-  delete headers.expect;
+  delete headers['host'];
+  delete headers['expect'];
   if (headers['content-length'] === undefined &&
       (req.httpVersionMajor === 2 && !req.readableEnded || req.headers['transfer-encoding'] !== undefined ||
         req.headers['content-length'] !== undefined)) headers['transfer-encoding'] = 'chunked';
   const outgoing = upstream(req, path, target, headers);
-  let incoming;
+  let incoming: IncomingMessage | undefined;
   res.once('close', () => {
     outgoing.destroy();
     incoming?.destroy();
@@ -120,7 +165,7 @@ function forward(req, res, path, target, identity) {
   outgoing.once('response', (response) => {
     incoming = response;
     response.once('error', fail);
-    if (!target.current()) {
+    if (!response.statusCode || !target.current()) {
       response.destroy();
       fail();
       return;
@@ -132,16 +177,16 @@ function forward(req, res, path, target, identity) {
   req.pipe(outgoing);
 }
 
-function endUpgrade(socket, code, headers = {}) {
+function endUpgrade(socket: Duplex, code: number, headers: Identity = {}) {
   const fields = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('');
   socket.end(`HTTP/1.1 ${code} ${STATUS_CODES[code]}\r\nConnection: close\r\nContent-Length: 0\r\n${fields}\r\n`);
 }
 
-function upgrade(req, socket, head, path, target, identity) {
+function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer, path: string, target: Target, identity: Identity) {
   const headers = cleanHeaders(req.headers);
-  delete headers.host;
+  delete headers['host'];
   delete headers['content-length'];
-  delete headers.expect;
+  delete headers['expect'];
   const outgoing = upstream(req, path, target, { ...headers, connection: 'Upgrade', upgrade: 'websocket' });
   const fail = () => {
     const code = target.failure();
@@ -162,8 +207,8 @@ function upgrade(req, socket, head, path, target, identity) {
       fail();
       return;
     }
-    peer.setTimeout(0);
-    socket.setTimeout(0);
+    if (peer instanceof Socket) peer.setTimeout(0);
+    if (socket instanceof Socket) socket.setTimeout(0);
     socket.once('close', () => peer.destroy());
     peer.once('close', () => socket.destroy());
     const fields = { ...cleanHeaders(response.headers), ...identity, connection: 'Upgrade', upgrade: 'websocket' };
@@ -177,7 +222,7 @@ function upgrade(req, socket, head, path, target, identity) {
   outgoing.end();
 }
 
-async function verifyCertificate(listener, signal) {
+async function verifyCertificate(listener: Gateway, signal: AbortSignal) {
   const socket = connect({
     host: loopback, port: listener.port, ca: listener.ca, rejectUnauthorized: true,
     servername: listener.host === loopback ? undefined : listener.host,
@@ -190,7 +235,8 @@ async function verifyCertificate(listener, signal) {
   }
 }
 
-export async function startGateway(listener, routes, run, tls, resolveTarget, signal) {
+export async function startGateway(listener: Listener, routes: Route[], run: Run, tls: Material | undefined,
+  resolveTarget: ResolveTarget, signal: AbortSignal): Promise<Gateway> {
   const { id, hostLabel, location } = listener;
   const host = hostLabel ? `${run.generation}.${hostLabel}.localhost` : loopback;
   const identity = { [runHeader]: run.id, [generationHeader]: run.generation };
@@ -203,13 +249,13 @@ export async function startGateway(listener, routes, run, tls, resolveTarget, si
   } catch {
     throw new RunError('TLS_CONFIG', 'Could not load the listener certificate and key.', { step: id, location });
   }
-  let authority;
-  let origin;
-  server.on('request', (req, res) => {
+  let authority: string;
+  let origin: string;
+  server.on('request', (req: Request, res: Response) => {
     req.on('error', () => res.destroy());
     res.on('error', () => res.destroy());
     const match = routeRequest(req, authority, ordered);
-    if (match.status) {
+    if ('status' in match) {
       req.resume();
       res.writeHead(match.status, match.invalid ? {} : identity).end();
       return;
@@ -218,15 +264,15 @@ export async function startGateway(listener, routes, run, tls, resolveTarget, si
       if (res.destroyed) return;
       if (target?.current()) forward(req, res, match.path, target, identity);
       else { req.resume(); res.writeHead(503, refusalHeaders(target?.failure(), identity)).end(); }
-    }).catch((error) => {
+    }).catch((error: unknown) => {
       req.resume();
-      if (!res.destroyed) res.writeHead(503, refusalHeaders(error.code, identity)).end();
+      if (!res.destroyed) res.writeHead(503, refusalHeaders(failureCode(error), identity)).end();
     });
   });
-  server.on('upgrade', (req, socket, head) => {
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => socket.destroy());
     const match = routeRequest(req, authority, ordered);
-    if (match.status) return endUpgrade(socket, match.status);
+    if ('status' in match) return endUpgrade(socket, match.status);
     if (req.headers.origin !== undefined && req.headers.origin !== origin) return endUpgrade(socket, 403);
     if (req.method !== 'GET' || !match.route.websocket || req.headers.upgrade?.toLowerCase() !== 'websocket' ||
         req.headers['sec-websocket-version'] !== '13' || !/^[+/0-9A-Za-z]{22}==$/.test(req.headers['sec-websocket-key'] ?? '') ||
@@ -236,11 +282,11 @@ export async function startGateway(listener, routes, run, tls, resolveTarget, si
       if (socket.destroyed) return;
       if (target?.current()) upgrade(req, socket, head, match.path, target, identity);
       else endUpgrade(socket, 503, refusalHeaders(target?.failure(), identity));
-    }).catch((error) => {
-      if (!socket.destroyed) endUpgrade(socket, 503, refusalHeaders(error.code, identity));
+    }).catch((error: unknown) => {
+      if (!socket.destroyed) endUpgrade(socket, 503, refusalHeaders(failureCode(error), identity));
     });
   });
-  server.on('connect', (_req, socket) => socket.destroy());
+  server.on('connect', (_req: IncomingMessage, socket: Duplex) => socket.destroy());
   server.on('sessionError', () => {});
   let bound;
   try {
