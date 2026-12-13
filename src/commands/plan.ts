@@ -1,7 +1,7 @@
 import type { CapabilityPlan } from '../wiring/bindings.ts';
 import { hasStatus, reportValue, rows } from './result.ts';
 import type { Action, Values } from './dispatch.ts';
-import { readInventory } from '../inventory.js';
+import { readInventory } from '../inventory.ts';
 import { failures, flag, list, text } from './options.ts';
 
 const source = { tree: text, compose: text };

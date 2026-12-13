@@ -1,15 +1,16 @@
+import type { SourceLocation } from './errors.ts';
 import { constants } from 'node:fs';
 import { open, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { DiscoveryError } from './errors.ts';
 
-export function isWithin(directory, path) {
+export function isWithin(directory: string, path: string): boolean {
   const rest = relative(directory, path);
   return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
 }
 
-export async function confinedPath(root, candidate, type, location) {
-  function assertWithin(path) {
+export async function confinedPath(root: string, candidate: string, type: 'file' | 'directory' | 'file or directory', location?: SourceLocation): Promise<string> {
+  function assertWithin(path: string) {
     if (!isWithin(root, path)) {
       throw new DiscoveryError('PATH_OUTSIDE_TREE', 'The path must be inside the selected tree.', location);
     }
@@ -24,12 +25,12 @@ export async function confinedPath(root, candidate, type, location) {
       return canonical;
     }
   } catch (error) {
-    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
   }
   throw new DiscoveryError('PATH_NOT_FOUND', `Expected an existing ${type} inside the selected tree.`, location);
 }
 
-export async function readText(path, maxBytes, location) {
+export async function readText(path: string, maxBytes: number, location?: SourceLocation): Promise<string> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = await file.stat();

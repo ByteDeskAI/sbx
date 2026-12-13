@@ -4,7 +4,7 @@ import type { SourceLocation } from '../errors.ts';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { readText } from '../files.js';
+import { readText } from '../files.ts';
 import { defaultPluginStore } from '../stores.js';
 import { fail } from './errors.ts';
 import { readManifest, startCommand } from './manifest.ts';

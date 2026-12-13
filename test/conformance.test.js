@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { checkRunners } from '../src/checks/index.js';
+import { checkRunners } from '../src/checks/index.ts';
 import { imageSources } from '../src/images/index.js';
 import { recipeProviders } from '../src/recipes/index.js';
 import { evidenceSources } from '../src/run/ownership.js';
@@ -9,10 +9,10 @@ import { seeders } from '../src/seed/index.js';
 import { stores } from '../src/store/index.js';
 import { checkConformance, commandCases, httpCases } from './conformance/checks.js';
 import { evidenceConformance } from './conformance/evidence.js';
-import { FakeEngine } from './conformance/fakes.js';
+import { FakeEngine } from './conformance/fakes.ts';
 import { imageConformance } from './conformance/images.js';
 import { recipeConformance } from './conformance/recipes.js';
-import { runtimeConformance } from './conformance/runtime.js';
+import { runtimeConformance } from './conformance/runtime.ts';
 import { secretConformance } from './conformance/secrets.js';
 import { postgresDialect, seederConformance } from './conformance/seeder.js';
 import { sourceConformance } from './conformance/source.js';
@@ -73,7 +73,7 @@ runtimeConformance('kubernetes', {
 runtimeConformance('native', { workloads: 'native', open: () => runtimeProviders.get('native').open() });
 
 // Source reader port.
-const sources = new URL('../src/sources/index.js', import.meta.url).href;
+const sources = new URL('../src/sources/index.ts', import.meta.url).href;
 const observatory = readFileSync(new URL('./fixtures/observatory/compose.yaml', import.meta.url), 'utf8');
 const lamp = 'services:\n  lamp:\n    image: example.invalid/lamp\n';
 

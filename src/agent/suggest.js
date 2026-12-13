@@ -1,6 +1,6 @@
 import { DiscoveryError } from '../errors.ts';
 import { fact, isFact, kinds, redact } from '../detect/facts.js';
-import { matcher } from '../detect/ignore.js';
+import { matcher } from '../detect/ignore.ts';
 import { applyDlp, sanitizeForAi } from '../spi/contracts.ts';
 import { agentBinding, resolveHarnessChain } from './index.js';
 

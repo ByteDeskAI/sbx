@@ -1,5 +1,5 @@
 import { compilePlan } from '../plan/compiler.js';
-import { readTree } from '../tree.js';
+import { readTree } from '../tree.ts';
 import { listRecipes } from './index.js';
 
 // Without a tree, the result lists the built-in recipes. With one, it adds the repo's own

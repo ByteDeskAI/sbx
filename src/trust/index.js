@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { commandName } from '../branding.ts';
 import { compilePlan } from '../plan/compiler.js';
 import { detectedVersion, readOverlay } from '../plan/config.js';
-import { readTree } from '../tree.js';
+import { readTree } from '../tree.ts';
 import { builtinProviders } from '../wiring/index.ts';
 import {
   approvedImageSources, approvedMounts, approvedPlugins, requireCapabilities, resolveCapabilities, summarizeCapabilities,

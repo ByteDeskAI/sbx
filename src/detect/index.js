@@ -1,9 +1,9 @@
 import { relative, resolve, sep } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { confinedPath } from '../files.js';
+import { confinedPath } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { loadRecipes, matchRecipe } from '../recipes/index.js';
-import { readTree } from '../tree.js';
+import { readTree } from '../tree.ts';
 import { composeDetector } from './detectors/compose.js';
 import { ciDetectors } from './detectors/ci-services.js';
 import { devContainersDetector } from './detectors/dev-containers.js';
@@ -20,13 +20,13 @@ import { runtimeVersionsDetector } from './detectors/runtime-versions.js';
 import { taskRunnersDetector } from './detectors/task-runners.js';
 import { isFact, isReport, tiers } from './facts.js';
 import { imageParts, tagVersion } from './hints.js';
-import { matcher } from './ignore.js';
+import { matcher } from './ignore.ts';
 import { evidence, mergeFacts } from './merge.js';
-import { defaultLimits, scanTree } from './scan.js';
+import { defaultLimits, scanTree } from './scan.ts';
 import { dirname } from './text.js';
 
 export { mergeFacts } from './merge.js';
-export { defaultLimits } from './scan.js';
+export { defaultLimits } from './scan.ts';
 
 export const detectVersion = 1;
 

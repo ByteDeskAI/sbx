@@ -11,7 +11,7 @@ import { RunError } from '../src/run/errors.ts';
 import { marks, objectName } from '../src/run/store.js';
 import { ownedDirectory } from '../src/trust/identity.js';
 import { enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { FakeEngine } from './conformance/fakes.js';
+import { FakeEngine } from './conformance/fakes.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const compose = 'services:\n  lantern:\n    image: busybox:1.37\n';

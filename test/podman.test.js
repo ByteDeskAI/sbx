@@ -564,7 +564,7 @@ const real = { skip: process.env.SBX_TEST_PODMAN !== '1' && 'set SBX_TEST_PODMAN
 const socket = process.env.SBX_TEST_PODMAN_SOCKET;
 
 test('local Podman publishes on loopback, comes down leaving nothing, and leaves a foreign sentinel running', real, async (t) => {
-  const { checkRun } = await import('../src/run/checks.js');
+  const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
   const base = await scratch(t, 'sbx-podman-run-');
   const [configHome, tree, grantStore] = ['xdg', 'tree', 'grants'].map((part) => join(base, part));

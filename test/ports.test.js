@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkRunners, checkType } from '../src/checks/index.js';
+import { checkRunners, checkType } from '../src/checks/index.ts';
 import { checkImageCapabilities, imageCapabilities, imageNeeds, imageSources, requireImageCapability } from '../src/images/index.js';
 import { compilePlan } from '../src/plan/compiler.js';
 import { createRegistry } from '../src/providers/registry.ts';

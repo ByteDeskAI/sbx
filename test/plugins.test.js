@@ -17,7 +17,7 @@ import { pluginProvider, pluginRegistry } from '../src/plugins/provider.ts';
 import { ports } from '../src/plugins/protocol.ts';
 import { addPlugin as install, installedPlugin, listPlugins, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
-import { readSource, sourceReaders } from '../src/sources/index.js';
+import { readSource, sourceReaders } from '../src/sources/index.ts';
 import { defaultPluginStore } from '../src/stores.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 

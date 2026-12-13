@@ -2,7 +2,7 @@ import type { Layer, SettingsData } from './contracts.ts';
 import type { Instance, Origin, Slot, Wiring, WiringOptions, Source, Candidate, Opened } from './bindings.ts';
 import type { SourceLocation } from '../errors.ts';
 import { slots, locationOf } from './index.ts';
-import { checkRunners } from '../checks/index.js';
+import { checkRunners } from '../checks/index.ts';
 import { DiscoveryError } from '../errors.ts';
 import { imageSources } from '../images/index.js';
 import { recipeProviders } from '../recipes/index.js';
@@ -10,7 +10,7 @@ import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
 import { secretSources } from '../secrets/index.js';
 import { seeders } from '../seed/index.js';
-import { sourceReaders } from '../sources/index.js';
+import { sourceReaders } from '../sources/index.ts';
 import { stores } from '../store/index.js';
 import { evidencePort, isLocated, layerOrder, loadWiring, openInstance, ports, resolveEvidence, resolvePort } from './index.ts';
 

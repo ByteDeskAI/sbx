@@ -2,7 +2,7 @@ import { lstat, realpath, rm } from 'node:fs/promises';
 import { loadFixture } from '../exports.js';
 import { ownershipCode } from '../ownership.js';
 import { edgesOf, targetOf } from '../preflight.js';
-import { probeEndpoint, problem, untilReady } from '../probes.js';
+import { probeEndpoint, problem, untilReady } from '../probes.ts';
 import { retire, startProcess, waitCommand } from './commands.js';
 import { evidenceLifetime, timeout } from './context.js';
 import { startNative } from './start.js';

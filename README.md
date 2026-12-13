@@ -230,8 +230,8 @@ and never names a tool itself.
 
 | Port | Built-in providers | Bindable in settings | Plug-in kind | Conformance suite | What a provider does |
 | --- | --- | --- | --- | --- | --- |
-| `runtime` | `docker`, `podman`, `kubernetes` | Yes: `bindings.runtime`, or `--docker-socket` | `runtime` | `test/conformance/runtime.js` | Creates, starts, watches and removes the container workloads of a run. One engine for each run. |
-| `processes` | `native` | Yes: `bindings.processes` | None | `test/conformance/runtime.js`, with `workloads: 'native'` | Starts, watches and stops native programs. It is the runtime port for native workloads. |
+| `runtime` | `docker`, `podman`, `kubernetes` | Yes: `bindings.runtime`, or `--docker-socket` | `runtime` | `test/conformance/runtime.ts` | Creates, starts, watches and removes the container workloads of a run. One engine for each run. |
+| `processes` | `native` | Yes: `bindings.processes` | None | `test/conformance/runtime.ts`, with `workloads: 'native'` | Starts, watches and stops native programs. It is the runtime port for native workloads. |
 | `source reader` | `compose`, `overlay` | No. The overlay's `source.kind` selects it. | `reader` | `test/conformance/source.js` | Turns repo files into inventory rows. |
 | `recipe` | `builtin`, `repo` | No. Every source is asked. | `recipe-pack` | `test/conformance/recipes.js` | Supplies safe defaults for known images. |
 | `seeder` | `postgres`, `mysql`, `sqlite` | No. `seed.seeder` on a job or a recipe selects it. | `seeder` | `test/conformance/seeder.js` | Fills an empty database with generated rows. |
@@ -2372,7 +2372,7 @@ under `skipped`, in plain words:
   reader never sees them.
 - `runtime`: the workload lifecycle, crash recovery and loopback connections.
   They need an image on a real engine. `plugin test` plans, creates, finds and
-  removes a network, and checks that unsafe workload requests are refused. Run the full suite from `test/conformance/runtime.js` against your
+  removes a network, and checks that unsafe workload requests are refused. Run the full suite from `test/conformance/runtime.ts` against your
   engine before you rely on it.
 - `seeder`: table order, limits, the report and cancellation. The core runs
   those steps for every seeder.

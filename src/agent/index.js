@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { discoverHarnesses, invokeSpiAgent, listInvocationTargets } from '../spi/contracts.ts';
 import { executableIdentity } from '../trust/identity.js';
