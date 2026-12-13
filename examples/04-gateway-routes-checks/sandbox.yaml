@@ -4,14 +4,14 @@ source: {kind: overlay}
 services:
   api:
     run: native
-    argv: [node, server.js, api]
+    argv: [node, server.mts, api]
     cwd: .
     endpoint: {port: auto}
     probe: {kind: http, url: "${services.api.origin}/ready"}
     workload: {}
   docs:
     run: native
-    argv: [node, server.js, docs]
+    argv: [node, server.mts, docs]
     cwd: .
     endpoint: {port: auto}
     probe: {kind: http, url: "${services.docs.origin}/ready"}
@@ -47,7 +47,7 @@ checks:
     url: "${listeners.front.origin}/admin"
     status: 403
   same-run:
-    argv: [node, scripts/same-run.js]
+    argv: [node, scripts/same-run.mts]
     environment:
       FRONT: "${listeners.front.origin}"
     timeoutMs: 5000

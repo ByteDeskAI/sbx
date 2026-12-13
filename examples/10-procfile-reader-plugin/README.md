@@ -8,7 +8,7 @@ turns each row into a workload, and the overlay decides how each one runs.
 - `Procfile` has three process types.
 - `sandbox.yaml` is the overlay, with `source: {kind: plugin, reader: procfile-reader}`. It runs `web` and
   `worker` natively and excludes `release`.
-- `server.js` and `worker.js` are stubs.
+- `server.mts` and `worker.mts` are stubs.
 
 ## Commands
 

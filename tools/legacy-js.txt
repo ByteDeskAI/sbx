@@ -1,12 +1,4 @@
 bin/sbx.js
-examples/02-overlay-native/server.js
-examples/03-postgres-seeding/scripts/create-test-login.js
-examples/03-postgres-seeding/server.js
-examples/04-gateway-routes-checks/scripts/same-run.js
-examples/04-gateway-routes-checks/server.js
-examples/07-detected-nextjs-prisma/next.config.mjs
-examples/10-procfile-reader-plugin/server.js
-examples/10-procfile-reader-plugin/worker.js
 scripts/ensure-sbx.mjs
 scripts/local-npm.js
 scripts/package-alpha.js
