@@ -75,7 +75,6 @@ test/fixtures/plugins/sample-runtime/main.js
 test/fixtures/plugins/sample-seeder/main.js
 test/fixtures/procfile-app/server.js
 test/frontends.test.js
-test/image-source.test.js
 test/init-detect.test.js
 test/journal.test.js
 test/kubernetes-provider.test.js
