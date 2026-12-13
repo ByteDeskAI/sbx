@@ -1,4 +1,4 @@
-import { failures, flag, list, text } from './options.js';
+import { failures, flag, list, text } from './options.ts';
 
 export const detectCommands = [{
   type: 'detect',

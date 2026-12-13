@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, relative } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin, readText } from '../files.js';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { executableIdentity } from '../trust/identity.js';
 import { readSettings } from '../wiring/settings.js';
 import { cue } from './cue.js';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRegistry } from '../src/providers/registry.js';
+import { createRegistry } from '../src/providers/registry.ts';
 import {
   missingCapabilities, requiredCapabilities, runtimeCapabilities, runtimeMethods, runtimeProviders, supports,
 } from '../src/run/providers.js';

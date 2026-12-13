@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 
 /**
  * The secret port. A secret source makes the test values of one run: generated environment values

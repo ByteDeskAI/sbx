@@ -4,7 +4,7 @@ import { opendir, readlink } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { endianness } from 'node:os';
 import { promisify } from 'node:util';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 
 export const ownershipCode = 'ENDPOINT_OWNERSHIP';
 const exec = promisify(execFile);

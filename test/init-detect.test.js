@@ -18,7 +18,7 @@ import { initDetected, proposeOverlay } from '../src/detect/propose.js';
 import { reconcileVersions, satisfies, versionsAgree } from '../src/detect/versions.js';
 import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
-import { createRegistry } from '../src/providers/registry.js';
+import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
 import { prepareRuntime } from '../src/run/preflight.js';
 import { runtimeValues } from '../src/run/values.js';

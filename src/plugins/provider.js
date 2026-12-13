@@ -1,5 +1,5 @@
 import { isWithin } from '../files.js';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { fail } from './errors.js';
 import { startPlugin } from './host.js';
 import { ports } from './protocol.js';

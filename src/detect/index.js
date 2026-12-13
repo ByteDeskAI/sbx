@@ -1,7 +1,7 @@
 import { relative, resolve, sep } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath } from '../files.js';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { loadRecipes, matchRecipe } from '../recipes/index.js';
 import { readTree } from '../tree.js';
 import { composeDetector } from './detectors/compose.js';

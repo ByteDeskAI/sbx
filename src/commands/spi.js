@@ -1,4 +1,4 @@
-import { failures, text } from './options.js';
+import { failures, text } from './options.ts';
 
 export const spiCommands = [{
   type: 'spi',

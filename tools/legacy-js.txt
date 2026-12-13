@@ -21,11 +21,9 @@ src/checks/index.js
 src/commands/detect.js
 src/commands/dispatch.js
 src/commands/index.js
-src/commands/options.js
 src/commands/plan.js
 src/commands/plugin.js
 src/commands/recipes.js
-src/commands/registry.js
 src/commands/run.js
 src/commands/schemas.js
 src/commands/spi.js
@@ -109,7 +107,6 @@ src/plugins/runtime.js
 src/plugins/seeder.js
 src/plugins/store.js
 src/plugins/tree.js
-src/providers/registry.js
 src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js

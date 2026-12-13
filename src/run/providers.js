@@ -1,7 +1,7 @@
 import Ajv from 'ajv';
 import manifest from '../../package.json' with { type: 'json' };
 import { DiscoveryError } from '../errors.ts';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { dockerEngineOptions } from './docker-intents.js';
 import { dockerBackend } from './docker.js';
 import { podmanBackend, podmanEngineOptions } from './podman.js';

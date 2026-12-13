@@ -1,4 +1,4 @@
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { openRunStore as openLocalRuns } from '../run/store.js';
 import * as grants from '../trust/store.js';
 

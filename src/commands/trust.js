@@ -1,4 +1,4 @@
-import { failures, list, text } from './options.js';
+import { failures, list, text } from './options.ts';
 
 const scope = '[--grant-store <directory>] [--tree <directory>]';
 const plan = `${scope} [--compose <file>]\n      [--config <file>] [--profile <name>] [--input <name=value>]...`;

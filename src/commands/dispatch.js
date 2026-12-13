@@ -6,7 +6,7 @@ import { DiscoveryError } from '../errors.ts';
 import { inventoryVersion } from '../inventory.js';
 import { RunError } from '../run/errors.ts';
 import { scopedTree } from '../run/store.js';
-import { failures, flag, list, text } from './options.js';
+import { failures, flag, list, text } from './options.ts';
 import { resolveCommandOutputSchema } from './schemas.js';
 
 export const usageText = (registry) => `Usage:
