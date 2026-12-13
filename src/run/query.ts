@@ -61,8 +61,8 @@ function fresh(summary: object | undefined, now: number): boolean {
 
 export function publicRun(record: RunRecord, now: number): PublicRun {
   const { id, generation, revision, status, tree, createdAt, expiresAt, summary } = record;
-  const result = { id, generation, revision, tree, createdAt, expiresAt, ...summary, status };
-  Object.assign(result, { id, tree, generation, revision, createdAt, expiresAt });
+  const identity = { id, generation, revision, tree, createdAt, expiresAt };
+  const result = { ...summary, ...identity, status };
   if ((status === 'ready' || status === 'degraded') &&
       (!fresh(summary, now) || (expiresAt !== null && now >= expiresAt))) {
     return { ...result, status: 'unknown', reason: 'EVIDENCE_STALE' };
