@@ -169,6 +169,7 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
     static: {
       definitions: [
         { id: 'antigravity', name: 'Google Antigravity', binaries: ['agy'] },
+        { id: 'antigravity', name: 'Duplicate' },
       ],
     },
   });
@@ -181,6 +182,7 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
 
   const discovered = await discoverHarnesses({ root: f.tree, machine: f.machine });
   assert.equal(discovered.ok, true);
+  assert.equal(discovered.catalogDefinitions.length, 1);
   assert.equal(discovered.provider, 'harness-detection');
   assert.deepEqual(discovered.detectedIds, ['claude', 'codex']);
   assert.equal(discovered.harnesses.claude.displayName, 'Claude Code');
@@ -193,7 +195,7 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
     if (req.op === 'list-targets') {
       process.stdout.write(JSON.stringify({
         spi: '0.2', id: req.id, ok: true, provider: 'fake-router',
-        result: { defaultTarget: 'claude', targets: [{ id: 'claude' }, { id: 'codex' }] }
+        result: { defaultTarget: 'claude', targets: ['claude', 'codex'].map(id => ({ id, harness: id, status: 'ready' })) }
       }) + '\\n');
     } else if (req.op === 'invoke-turn') {
       process.stdout.write(JSON.stringify({
@@ -223,6 +225,7 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
   const reply = await invokeSpiAgent({ target: 'codex', prompt: 'hello', root: f.tree, machine: f.machine });
   assert.equal(reply.text, 'SPI_REPLY:codex');
 
+  assert.equal(chain.candidates[1].binding, targets.binding);
   // Provider binary inside checkout tree MUST be refused
   const unsafePath = join(f.tree, 'evil-router.js');
   await writeFile(unsafePath, `#!${process.execPath}\nprocess.exit(0);\n`, { mode: 0o755 });
@@ -232,6 +235,10 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
     features: ['list-targets', 'invoke-turn'],
     exec: { command: unsafePath },
   });
+  await assert.rejects(
+    invokeSpiAgent({ binding: targets.binding, target: 'codex', prompt: 'hello', root: f.tree, machine: f.machine }),
+    { code: 'AGENT_UNAVAILABLE' },
+  );
   await assert.rejects(
     invokeSpiAgent({ target: 'codex', prompt: 'hello', root: f.tree, machine: f.machine }),
     { code: 'AGENT_ERROR' },
@@ -517,20 +524,29 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
 
   // Verify agent-messaging@1 received notifications without any secret values
   await publishRunNotification({
-    event: { type: 'status', run: 'test-run', to: 'ready' },
+    event: { type: 'status', run: 'test-run', generation: 2, to: 'ready', reason: secretLiteral },
     root: f.tree,
     machine: f.machine,
   });
   const sentMessages = await readFile(msgLog, 'utf8');
   assert.match(sentMessages, /room:\/\/sandbox-watch/);
   assert.equal(sentMessages.includes(secretLiteral), false);
+  assert.deepEqual(sentMessages.trim().split('\n').map(line => JSON.parse(line)).find(item => item.correlationId === 'test-run:2'), {
+    to: 'room://sandbox-watch', body: 'Sandbox run test-run moved to ready.', correlationId: 'test-run:2',
+  });
+  await f.registerProvider('agent-messaging@1', 'fake-bus', {
+    contractVersion: '1.0.0', features: ['send'], static: { delivered: false },
+  });
+  assert.deepEqual(await publishRunNotification({
+    event: { type: 'status', run: 'test-run', to: 'ready' }, root: f.tree, machine: f.machine,
+  }), { sent: false, provider: 'fake-bus' });
 
   // Verify voice-profile@0.1 directives and spiStatusReport
   await f.registerProvider('voice-profile@0.1', 'plain-english', {
     contractVersion: '0.1.0',
     priority: 100,
     features: ['render-directives'],
-    static: { directives: 'Write clear, active-voice sentences.' },
+    static: { profileId: 'plain', standard: 'plain', doRules: [], dontRules: [], checklist: [], systemPrompt: 'Write clear, active-voice sentences.' },
   });
   await f.writeSettings('spi:\n  voiceProfile: plain-english\n');
   const voice = await resolveVoiceDirectives({ root: f.tree, machine: f.machine });
