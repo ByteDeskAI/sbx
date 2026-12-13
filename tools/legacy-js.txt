@@ -7,13 +7,6 @@ src/agent/acp.js
 src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
-src/frontends/cue.js
-src/frontends/host.js
-src/frontends/index.js
-src/frontends/jsonnet.js
-src/frontends/pkl.js
-src/frontends/report.js
-src/frontends/scan.js
 src/plan/compiler.js
 src/plan/config.js
 src/plan/engines.js
