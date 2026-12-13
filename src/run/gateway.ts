@@ -25,7 +25,7 @@ interface Route {
   match: { kind: 'exact' | 'prefix'; path: string };
   stripPrefix?: boolean;
   reject?: number;
-  target: string;
+  target: string | undefined;
   websocket?: boolean;
 }
 interface Run { id: string; generation: string }
@@ -260,7 +260,7 @@ export async function startGateway(listener: Listener, routes: Route[], run: Run
       res.writeHead(match.status, match.invalid ? {} : identity).end();
       return;
     }
-    Promise.resolve(resolveTarget(match.route.target)).then((target) => {
+    Promise.resolve(match.route.target ? resolveTarget(match.route.target) : undefined).then((target) => {
       if (res.destroyed) return;
       if (target?.current()) forward(req, res, match.path, target, identity);
       else { req.resume(); res.writeHead(503, refusalHeaders(target?.failure(), identity)).end(); }
@@ -278,7 +278,7 @@ export async function startGateway(listener: Listener, routes: Route[], run: Run
         req.headers['sec-websocket-version'] !== '13' || !/^[+/0-9A-Za-z]{22}==$/.test(req.headers['sec-websocket-key'] ?? '') ||
         req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0) return endUpgrade(socket, 400);
     socket.pause();
-    Promise.resolve(resolveTarget(match.route.target)).then((target) => {
+    Promise.resolve(match.route.target ? resolveTarget(match.route.target) : undefined).then((target) => {
       if (socket.destroyed) return;
       if (target?.current()) upgrade(req, socket, head, match.path, target, identity);
       else endUpgrade(socket, 503, refusalHeaders(target?.failure(), identity));

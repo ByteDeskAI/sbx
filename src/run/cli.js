@@ -7,7 +7,7 @@ import { checkRun } from './checks.ts';
 import { RunError } from './errors.ts';
 import { readRunLogins } from './logins.ts';
 import { readRunLog } from './logs.ts';
-import { listRuns, runWorkloads } from './runtime.js';
+import { listRuns, runWorkloads } from './runtime.ts';
 import { readRunStatus, watchRunEvents } from './status.ts';
 import { collectRuns, downRun } from './supervisor.ts';
 import { runVersion, scopedTree } from './store.ts';

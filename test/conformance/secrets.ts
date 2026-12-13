@@ -19,7 +19,7 @@ import { compilePlan } from '../../src/plan/compiler.ts';
 import { planReport } from '../../src/plan/report.ts';
 import { readRunLogins } from '../../src/run/logins.ts';
 import { readRunLog } from '../../src/run/logs.ts';
-import { listRuns, runWorkloads } from '../../src/run/runtime.js';
+import { listRuns, runWorkloads } from '../../src/run/runtime.ts';
 import { readRunStatus } from '../../src/run/status.ts';
 import { enrollTrust, reviewTrust } from '../../src/trust/index.ts';
 import { FakeEngine, withTripwires } from './fakes.ts';

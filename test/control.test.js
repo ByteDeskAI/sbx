@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { checkRun } from '../src/run/checks.ts';
 import { callControl } from '../src/run/control.ts';
-import { runWorkloads } from '../src/run/runtime.js';
+import { runWorkloads } from '../src/run/runtime.ts';
 import { readRunStatus, watchRunEvents } from '../src/run/status.ts';
 import { openRunStore } from '../src/run/store.ts';
 import { downRun } from '../src/run/supervisor.ts';

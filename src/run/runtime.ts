@@ -1,3 +1,12 @@
+import type { Context, Options, Grant, Runtime } from './stages/contracts.ts';
+import type { CreationEngine } from './controller.ts';
+import type { RecoveryEngine, Resolution } from './recovery.ts';
+import type { Checked } from './supervisor.ts';
+import type { Prepared } from './preflight.ts';
+import type { RunEvent } from './events.ts';
+import type { Notification } from '../spi/ports.ts';
+import { failureCode } from './recovery.ts';
+import { references } from './values.ts';
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.ts';
@@ -7,28 +16,22 @@ import { createEvents } from './events.ts';
 import { listenerVerifier, ownershipCode } from './ownership.ts';
 import { prepareRuntime } from './preflight.ts';
 import { runtimeProviders } from './providers.ts';
-import { buildBatch, reload, signatures } from './stages/builds.js';
-import { executeChecks } from './stages/checks.js';
-import { captureContainerLogs, createContext, liveStatus, publish } from './stages/context.js';
-import { startControl } from './stages/lifecycle.js';
-import { launchListeners } from './stages/listeners.js';
-import { awaitReadiness, checkDependencies, health } from './stages/readiness.js';
-import { start } from './stages/start.js';
+import { buildBatch, reload, signatures } from './stages/builds.ts';
+import { executeChecks } from './stages/checks.ts';
+import { captureContainerLogs, required, createContext, liveStatus, publish } from './stages/context.ts';
+import { startControl } from './stages/lifecycle.ts';
+import { launchListeners } from './stages/listeners.ts';
+import { awaitReadiness, checkDependencies, health } from './stages/readiness.ts';
+import { start } from './stages/start.ts';
 import { runVersion } from './store.ts';
 import { superviseRun } from './supervisor.ts';
 
 export { publicRun, listRuns } from './query.ts';
 
-function collectPlanSecretNames(plan) {
-  const names = new Set();
-  const scan = (val) => {
-    if (!val || typeof val !== 'object') return;
-    if (val.kind === 'reference' && val.phase === 'secret') names.add(val.field);
-    if (val.kind === 'template') {
-      for (const part of val.parts) {
-        if (typeof part !== 'string' && part.phase === 'secret') names.add(part.field);
-      }
-    }
+function collectPlanSecretNames(plan: Context['plan']): string[] {
+  const names = new Set<string>();
+  const scan = (val: Parameters<typeof references>[0]) => {
+    for (const part of references(val)) if (part.phase === 'secret') names.add(part.field);
   };
   for (const w of plan.workloads) {
     if (!w.active) continue;
@@ -43,23 +46,48 @@ function collectPlanSecretNames(plan) {
   return [...names];
 }
 
-export function runWorkloads(options, authority, runtime) {
+interface Managed<T extends object> extends Runtime {
+  store: string;
+  createStore?: boolean;
+  engine?: NonNullable<Runtime['engine']> & CreationEngine<T> & RecoveryEngine;
+}
+function notification(event: RunEvent): Notification['event'] | undefined {
+  const {run, generation, type} = event;
+  if (type === 'status' && typeof event['to'] === 'string') return {run, generation, type, to: event['to']};
+  const items = event['checks'];
+  if (type !== 'check' || !Array.isArray(items)) return;
+  const checks = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || !('id' in item) || !('status' in item) ||
+        typeof item['id'] !== 'string' || typeof item['status'] !== 'string') return;
+    checks.push({id: item['id'], status: item['status']});
+  }
+  return {run, generation, type, checks};
+}
+export async function runWorkloads<T extends object>(options: Options, authority: Grant, runtime: Managed<T>): Promise<Resolution> {
   const processes = runtime.processes ?? runtimeProviders.get('native').open();
+  if (!('stop' in processes)) throw new RunError('PROVIDER_CAPABILITY', 'Missing process provider.');
   const verifyListener = listenerVerifier(runtime.verifyListener);
   const events = runtime.events ?? createEvents();
-  events.subscribe((event) => publishRunNotification({
-    event,
-    root: options?.tree,
-    machine: options?.machine,
-  }));
-  return superviseRun(options, authority, {
+  const unsubscribe = events.subscribe(async (update) => {
+    const event = notification(update);
+    if (event) await publishRunNotification({ event, root: options?.tree, machine: options?.machine });
+  });
+  try {
+    const finished = await superviseRun(options, authority, {
     ...runtime, events, managed: true, processes,
     preflight: (plan, executables, mounts) => prepareRuntime(plan, executables, runtime.engine, mounts),
   }, (checked) => execute(checked, options, authority, runtime, processes, verifyListener));
+    if (!('issues' in finished)) throw new RunError('RUN_START_FAILED', 'Managed run did not reconcile.');
+    return finished;
+  } finally {
+    unsubscribe();
+  }
 }
 
 // The steps of one managed run, in order. The stages in ./stages share their state through ctx.
-async function execute(checked, options, authority, runtime, processes, verifyListener) {
+async function execute(checked: Checked<Prepared>, options: Options, authority: Grant, runtime: Runtime,
+  processes: Context['processes'], verifyListener: Context['verifyListener']): Promise<void> {
   const secretNames = collectPlanSecretNames(checked.plan);
   const resolvedSecrets = secretNames.length
     ? await resolveRunSecrets(secretNames, {
@@ -99,7 +127,7 @@ async function execute(checked, options, authority, runtime, processes, verifyLi
       await checkDependencies(ctx, workload);
       await start(ctx, workload);
     }
-    for (const [id, current] of live) await awaitReadiness(ctx, workloads.get(id), current);
+    for (const [id, current] of live) await awaitReadiness(ctx, required(workloads, id), current);
     const failure = await health(ctx);
     if (failure) throw failure;
     const afterReady = order.filter(({ stage }) => stage === 'afterReady');
@@ -115,9 +143,10 @@ async function execute(checked, options, authority, runtime, processes, verifyLi
     const status = ctx.buildFailure ? 'degraded' : 'ready';
     checkable = true;
     await publish(ctx, status, ctx.buildFailure ? 'BUILD_FAILED' : null);
+    if (!ctx.lastSummary) throw new RunError('RUN_START_FAILED', 'Missing readiness summary.');
     await ctx.onReady?.({
       version: runVersion, id: run.id, generation: run.generation, status,
-      revision: plan.inventory.tree.git?.revision ?? null, ...ctx.lastSummary,
+      revision: plan.inventory.tree.kind === 'git' ? plan.inventory.tree.git.revision ?? null : null, ...ctx.lastSummary,
     });
     await captureContainerLogs(ctx);
     let probed = '';
@@ -127,7 +156,7 @@ async function execute(checked, options, authority, runtime, processes, verifyLi
         await reload(ctx);
       } catch (error) {
         if (signal.aborted) break;
-        ctx.reloadFailure = error;
+        ctx.reloadFailure = error instanceof RunError ? error : new RunError(failureCode(error) ?? 'RELOAD_FAILED', 'Reload failed.');
       }
       const evidence = await health(ctx);
       const observed = evidence ? evidence.code + ' ' + evidence.step : '';
@@ -144,7 +173,7 @@ async function execute(checked, options, authority, runtime, processes, verifyLi
     }
   } catch (error) {
     if (!signal.aborted) {
-      await publish(ctx, 'failed', error.code ?? 'RUN_START_FAILED', error.step).catch(() => {});
+      await publish(ctx, 'failed', failureCode(error) ?? 'RUN_START_FAILED', error instanceof RunError ? error.step : undefined).catch(() => {});
       throw error;
     }
     if (seeds.size && !ctx.lastSummary) await publish(ctx, 'starting', 'RUN_CANCELLED');

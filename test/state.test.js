@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { checkRun } from '../src/run/checks.ts';
 import { createEvents, runEmitter } from '../src/run/events.ts';
 import { openEventLog } from '../src/run/logs.ts';
-import { listRuns, runWorkloads } from '../src/run/runtime.js';
+import { listRuns, runWorkloads } from '../src/run/runtime.ts';
 import { canTransition, enter, transition, transitions } from '../src/run/state.ts';
 import { openRunStore, states } from '../src/run/store.ts';
 import { downRun } from '../src/run/supervisor.ts';

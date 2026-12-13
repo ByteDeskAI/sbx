@@ -1,14 +1,21 @@
+import type { ProcessHandle } from '../processes.ts';
+import type { SourceLocation } from '../../errors.ts';
+interface Command { id: string; cwd?: string; location: SourceLocation; environment: Parameters<Context['values']['environment']>[0]['environment'] }
+interface Exit {code: number | null}
+import type { Context } from './contracts.ts';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { enforceCommandPolicy } from '../../spi/contracts.ts';
 import { RunError } from '../errors.ts';
 import { redactLogStream } from '../logs.ts';
 
-export async function startProcess(ctx, workload, phase, args, settings, optionSignal) {
+export async function startProcess(ctx: Context, workload: Command, phase: string, args: string[] | undefined,
+  settings: Record<string, string> | undefined, optionSignal: AbortSignal): Promise<ProcessHandle> {
   const { root, paths, values, home, tmp, run, privateLogs, log, processes, passwords, options } = ctx;
+  if (!args || workload.cwd === undefined) throw new RunError('PROCESS_PATH_CHANGED', 'Missing approved command.');
   const cwd = join(root, workload.cwd);
   const path = paths.get(phase + ':' + workload.id);
-  if (await realpath(cwd) !== cwd || await realpath(path) !== path) {
+  if (!path || await realpath(cwd) !== cwd || await realpath(path) !== path) {
     throw new RunError('PROCESS_PATH_CHANGED', 'The approved executable or working directory changed.', { step: workload.id });
   }
   await enforceCommandPolicy({
@@ -29,24 +36,25 @@ export async function startProcess(ctx, workload, phase, args, settings, optionS
     capture === log.append && passwords.length ? (append) => redactLogStream(append, passwords) : undefined);
 }
 
-export async function retire(ctx, handle) {
+export async function retire(ctx: Context, handle: ProcessHandle | undefined): Promise<void> {
+  if (!handle) return;
   const { processes, run } = ctx;
   await processes.stop(handle);
   await run.retireProcess(handle.identity);
   await processes.forget(handle, run.workPath);
 }
 
-export async function waitCommand(ctx, handle, duration, optionSignal) {
+export async function waitCommand(ctx: Context, handle: ProcessHandle, duration: number, optionSignal: AbortSignal): Promise<Exit | null> {
   const deadline = AbortSignal.timeout(duration);
   const stop = AbortSignal.any([optionSignal, deadline]);
-  const interrupted = Promise.withResolvers();
+  const interrupted = Promise.withResolvers<null>();
   const abort = () => interrupted.resolve(null);
   stop.addEventListener('abort', abort, { once: true });
   if (stop.aborted) abort();
   try {
     const result = await Promise.race([handle.exit, interrupted.promise]);
     optionSignal.throwIfAborted();
-    return result;
+    return result && 'code' in result ? result : result ? {code: null} : null;
   } finally {
     stop.removeEventListener('abort', abort);
     await retire(ctx, handle);

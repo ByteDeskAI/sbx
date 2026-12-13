@@ -29,7 +29,7 @@ void test('a local cluster runs a workload in its own namespace, reached on 127.
   const { builtinVersion, runtimeProviders } = await import('../src/run/providers.ts');
   const { parseId } = await import('../src/run/kubernetes/manifests.ts');
   const { checkRun } = await import('../src/run/checks.ts');
-  const { runWorkloads } = await import('../src/run/runtime.js');
+  const { runWorkloads } = await import('../src/run/runtime.ts');
   const { openRunStore } = await import('../src/run/store.ts');
   const { downRun, superviseRun } = await import('../src/run/supervisor.ts');
   const binary = process.env['SBX_TEST_KUBECTL'];
