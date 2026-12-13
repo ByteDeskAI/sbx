@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { fact, isFact, isReport, kinds, redact, tiers } from '../src/detect/facts.js';
 import { isIgnored, matcher, parseIgnore } from '../src/detect/ignore.js';
 import { createDetectorRegistry, defaultLimits, detect, detectors, mergeFacts } from '../src/detect/index.js';

@@ -1,3 +1,5 @@
+import { hasStatus, reportValue, rows, type CommandResult } from './result.ts';
+import type { Action, CommandInput } from './dispatch.ts';
 import { failures, flag, list, text } from './options.ts';
 
 const scope = '[--run-store <directory>] [--tree <directory>]';
@@ -5,22 +7,25 @@ const store = { 'run-store': text, tree: text };
 const engine = { 'docker-socket': text };
 const runId = { min: 0, max: 1 };
 
-const failed = (result) => (result?.issues?.length || result?.results?.some(({ issues }) => issues.length) ||
-  result?.checks?.some(({ status }) => status === 'failed') ? 1 : 0);
+const failed = (result: CommandResult): number => (rows(result, 'issues').length ||
+  rows(result, 'results').some(item => rows(item, 'issues').length) ||
+  rows(result, 'checks').some(item => hasStatus(item, 'failed')) ? 1 : 0);
 
-async function execute(type, { values, positionals: [id], launcher, print, out }) {
+async function execute(type: string, { values, positionals: [id], launcher, print, out }: CommandInput) {
   const { runCommand } = await import('../run/cli.js');
-  return runCommand(type, values, id, launcher, print, out);
+  const result: unknown = await runCommand(type, values.seed === undefined ? values : { ...values, seed: Number(values.seed) }, id, launcher, print, out);
+  return result === undefined ? undefined : reportValue(result);
 }
 
-const run = (command) => ({
+type RunAction = Omit<Action, 'execute'>;
+const run = (command: RunAction): Action => ({
   execute: (context) => execute(command.type, context),
   exitCode: failed,
   failure: failures.run,
   ...command,
 });
 
-export const runCommands = [
+const actions: RunAction[] = [
   {
     type: 'up',
     usage: ['up [--grant-store <directory>] [--run-store <directory>] [--tree <directory>] [--compose <file>]\n' +
@@ -29,11 +34,7 @@ export const runCommands = [
       'grant-store': text, 'plugin-store': text, ...store, compose: text, config: text, profile: text, input: list, ...engine, seed: text,
     },
     validate: ({ seed }) => seed === undefined || (/^-?\d+$/.test(seed) && Number.isSafeInteger(Number(seed))),
-    execute(context) {
-      const { values } = context;
-      if (values.seed !== undefined) values.seed = Number(values.seed);
-      return execute('up', context);
-    },
+
   },
   {
     type: 'ls',
@@ -56,7 +57,8 @@ export const runCommands = [
     usage: [`gc ${scope} [--docker-socket <path>] [--apply]`],
     options: { ...store, ...engine, apply: flag, 'plugin-store': text },
   },
-].map(run);
+];
+export const runCommands: Action[] = actions.map(run);
 
 runCommands.push({
   type: 'volume',
@@ -72,7 +74,11 @@ runCommands.push({
     (action === 'rm' ? Boolean(values.confirm) : values.confirm === undefined),
   /** @param {import('../run/volumes.js').VolumeCommand} command @returns {Promise<import('../run/volumes.js').VolumeReport>} */
   async execute(command) {
-    return (await import('../run/volumes.js')).manageVolumes(command);
+    const [action, source] = command.positionals;
+    if (action !== 'ls' && action !== 'inspect' && action !== 'rm') throw new TypeError('Expected a volume action.');
+    return (await import('../run/volumes.js')).manageVolumes({
+      values: command.values, positionals: source === undefined ? [action] : [action, source],
+    });
   },
   failure: failures.run,
 });

@@ -1,12 +1,14 @@
-import { detectCommands } from './detect.js';
-import { planCommands } from './plan.js';
-import { pluginCommands } from './plugin.js';
-import { recipeCommands } from './recipes.js';
+import type { CommandInput } from './dispatch.ts';
+import type { CommandResult } from './result.ts';
+import { detectCommands } from './detect.ts';
+import { planCommands } from './plan.ts';
+import { pluginCommands } from './plugin.ts';
+import { recipeCommands } from './recipes.ts';
 import { createCommandRegistry } from './registry.ts';
-import { runCommands } from './run.js';
-import { spiCommands } from './spi.js';
-import { trustCommands } from './trust.js';
-import { wiringCommands } from './wiring.js';
+import { runCommands } from './run.ts';
+import { spiCommands } from './spi.ts';
+import { trustCommands } from './trust.ts';
+import { wiringCommands } from './wiring.ts';
 
 export { dispatch, usageText } from './dispatch.ts';
 export { failures, flag, list, text } from './options.ts';
@@ -18,6 +20,6 @@ export const builtinCommands = [
   ...spiCommands,
 ];
 
-const registry = createCommandRegistry();
+const registry = createCommandRegistry<CommandInput, CommandResult>();
 for (const command of builtinCommands) registry.register(command);
 export const commands = registry.snapshot();

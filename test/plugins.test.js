@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { compilePlan } from '../src/plan/compiler.js';
 import { conformanceSuites, testPlugin } from '../src/plugins/check.js';
 import { pluginLimits, startPlugin } from '../src/plugins/host.ts';

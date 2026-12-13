@@ -106,6 +106,7 @@ function appDecision(facts) {
  * `suggest` asks the agent that machine settings bound.
  * A report with open decisions or reached limits is still a complete, valid report.
  */
+/** @param {{tree?:string|undefined, app?:string|undefined, envTemplates?:boolean|undefined, suggest?:boolean|undefined, suggestFiles?:string[]|undefined, harness?:string|undefined, harnessOrFirstAvailable?:string[]|undefined, machine?:import("../wiring/contracts.ts").Machine|undefined, limits?:object, agentLimits?:object}} [options] */
 export async function detect({
   tree = process.cwd(), app, envTemplates = false, limits: overrides, suggest = false, suggestFiles = [],
   harness, harnessOrFirstAvailable, machine, agentLimits,

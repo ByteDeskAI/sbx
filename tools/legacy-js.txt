@@ -18,15 +18,6 @@ src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
 src/checks/index.js
-src/commands/detect.js
-src/commands/index.js
-src/commands/plan.js
-src/commands/plugin.js
-src/commands/recipes.js
-src/commands/run.js
-src/commands/spi.js
-src/commands/trust.js
-src/commands/wiring.js
 src/compose/attachments.js
 src/compose/environment.js
 src/compose/fields.js

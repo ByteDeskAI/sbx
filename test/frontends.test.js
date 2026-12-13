@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { runTool } from '../src/frontends/host.js';
 import { frontendFor, frontends } from '../src/frontends/index.js';
 import { renderReport } from '../src/frontends/report.js';

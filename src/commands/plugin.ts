@@ -1,9 +1,11 @@
+import { hasStatus, rows } from './result.ts';
+import type { Action } from './dispatch.ts';
 import { failures, text } from './options.ts';
 
 const store = '[--plugin-store <directory>]';
 
 // Only the machine installs a plug-in. A repo names one in its overlay and never adds it.
-export const pluginCommands = [{
+export const pluginCommands: Action[] = [{
   type: 'plugin',
   usage: [`plugin add <directory> ${store}`, `plugin ls ${store}`, `plugin remove <name> ${store}`, `plugin test <name> ${store}`],
   options: { 'plugin-store': text },
@@ -12,7 +14,7 @@ export const pluginCommands = [{
   validate: (_values, [action, target]) => (action === 'ls') === (target === undefined),
   async execute({ values: { 'plugin-store': path }, positionals: [action, target] }) {
     const { addPlugin, conformancePassed, listPlugins, removePlugin, storeVersion: version } = await import('../plugins/store.js');
-    switch (action) {
+    switch (action ?? '') {
       case 'add':
         return { version, added: await addPlugin(path, target) };
       case 'ls':
@@ -28,8 +30,9 @@ export const pluginCommands = [{
         const { testPlugin } = await import('../plugins/check.js');
         return testPlugin(path, target);
       }
+      default: throw new TypeError('Expected a plugin action.');
     }
   },
-  exitCode: (result) => (result.checks?.some(({ status }) => status === 'failed') ? 1 : 0),
+  exitCode: (result) => (rows(result, 'checks').some(item => hasStatus(item, 'failed')) ? 1 : 0),
   failure: failures.plugin,
 }];
