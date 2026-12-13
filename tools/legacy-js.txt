@@ -137,7 +137,6 @@ src/seed/postgres.js
 src/seed/sqlite.js
 src/seed/steps.js
 src/sources/index.js
-src/spi/container.js
 src/spi/contracts.js
 src/store/index.js
 src/stores.js

@@ -3,7 +3,7 @@ import test from 'node:test';
 import manifest from '../capabilities.json' with { type: 'json' };
 import { consumers, network } from '../src/spi/bindings.ts';
 import { decodeResponse } from '../src/spi/wire.ts';
-import { invokeExecTransport } from '../src/spi/container.js';
+import { invokeExecTransport } from '../src/spi/container.ts';
 
 await test('advertised SPI requirements match the runtime and diagnostic bindings', () => {
   const expected = Object.values(consumers);
@@ -38,4 +38,22 @@ await test('exec accepts exactly one correlated success or failure', () => {
 await test('an already cancelled call ends before provider startup', async () => {
   const result: unknown = await invokeExecTransport({ id: 'cancelled', contract: 'context-provider@1' }, 'collect', {}, { signal: AbortSignal.abort() });
   assert.deepEqual(result, { ok: false, error: { code: 'ABORTED', message: 'SPI invocation aborted.' } });
+});
+
+await test('provider registration validates transport shape before selection', async () => {
+  const { registered } = await import('../src/spi/registration.ts');
+  const contract = 'agent-invocation@0.1';
+  const base = { id: 'fixture', contract, features: ['invoke-turn'] };
+  assert.ok(registered({ ...base, exec: { command: '/fixture', args: ['run'] } }, contract));
+  for (const invalid of [{ priority: 'first' }, { features: 'invoke-turn' }, { exec: { args: [2] } },
+    { opRouting: { detect: ['other'] } }, { transports: { state: {} } }]) {
+    assert.equal(registered({ ...base, ...invalid }, contract), false);
+  }
+});
+
+await test('prerelease compatibility uses numerical identifier order and stable ranges', async () => {
+  const { satisfiesSemver } = await import('../src/spi/container.ts');
+  assert.equal(satisfiesSemver('1.0.0-alpha.10', '>1.0.0-alpha.2'), true);
+  assert.equal(satisfiesSemver('1.0.0-alpha.1', '<1.0.0'), false);
+  assert.equal(satisfiesSemver('1.0.0-alpha.01', '^1.0.0-alpha.1'), false);
 });

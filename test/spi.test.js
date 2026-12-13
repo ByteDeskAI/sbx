@@ -13,7 +13,7 @@ import { runWorkloads } from '../src/run/runtime.js';
 import { downRun } from '../src/run/supervisor.js';
 import {
   contractBindEnvName, parseSemver, resolveSingletonProvider, satisfiesSemver,
-} from '../src/spi/container.js';
+} from '../src/spi/container.ts';
 import {
   discoverHarnesses, enforceCommandPolicy, enforceNetworkPolicy, handleContextProviderRequest,
   invokeSpiAgent, listInvocationTargets, publishRunNotification, resolveRunSecrets,
