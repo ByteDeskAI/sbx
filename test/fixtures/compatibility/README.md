@@ -18,6 +18,6 @@ The following existing tests cover the other migration boundaries.
 - `test/settings-upgrade.test.js` compares packaged settings and optionally
   exercises the historical alpha.0 to alpha.1 upgrade using SBX_TEST_RELEASE_DIR.
 - `test/plugins.test.js` checks the reader transcript and faulty provider responses.
-- `test/persistent-trust.test.js` checks approval across binding and profile changes.
+- `test/persistent-trust.test.mts` checks approval across binding and profile changes.
 - `test/jetstream.test.js` and `test/zero-port.test.js` exercise an isolated
   Docker engine with preloaded images. See the recovery instructions in README.md.

@@ -162,9 +162,6 @@ test/kubernetes.test.js
 test/mount.test.js
 test/ownership.test.js
 test/package.test.js
-test/persistent-runtime.test.js
-test/persistent-storage.test.js
-test/persistent-trust.test.js
 test/plan-schema.test.js
 test/plan.test.js
 test/plugin-kinds.test.js
@@ -184,7 +181,5 @@ test/spi.test.js
 test/stages.test.js
 test/state.test.js
 test/trust.test.js
-test/volume-cli.test.js
-test/volume-registry.test.js
 test/wiring.test.js
 test/zero-port.test.js
