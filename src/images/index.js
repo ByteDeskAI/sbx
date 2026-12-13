@@ -1,5 +1,5 @@
 import { DiscoveryError } from '../errors.ts';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 
 /**
  * The image port. An image source turns the reference a plan names into the exact image ID on the

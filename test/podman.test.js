@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.js';
-import { createRegistry } from '../src/providers/registry.js';
+import { createRegistry } from '../src/providers/registry.ts';
 import { dockerEngineOptions } from '../src/run/docker-intents.js';
 import { doctor } from '../src/run/doctor.js';
 import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.js';

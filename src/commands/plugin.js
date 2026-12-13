@@ -1,4 +1,4 @@
-import { failures, text } from './options.js';
+import { failures, text } from './options.ts';
 
 const store = '[--plugin-store <directory>]';
 

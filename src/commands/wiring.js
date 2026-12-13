@@ -1,4 +1,4 @@
-import { failures, text } from './options.js';
+import { failures, text } from './options.ts';
 
 const scope = '[--tree <directory>] [--profile <name>] [--docker-socket <path>]';
 const options = { tree: text, profile: text, 'docker-socket': text, 'plugin-store': text };

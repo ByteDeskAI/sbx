@@ -1,4 +1,4 @@
-import { failures, flag, list, text } from './options.js';
+import { failures, flag, list, text } from './options.ts';
 
 const scope = '[--run-store <directory>] [--tree <directory>]';
 const store = { 'run-store': text, tree: text };
