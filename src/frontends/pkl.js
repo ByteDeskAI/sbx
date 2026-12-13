@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { runTool } from './host.js';
 import { refuse, walkSources } from './scan.js';
 

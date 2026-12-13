@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, readlink } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { deny } from './identity.js';
 
 const contents = ['README.md', 'LICENSE', 'NOTICE.md', 'package.json', 'capabilities.json', 'bin', 'src', 'schema', 'node_modules'];

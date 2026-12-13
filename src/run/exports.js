@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { confinedPath, readText } from '../files.js';
+import { confinedPath, readText } from '../files.ts';
 import { RunError } from './errors.ts';
 
 const limit = 64 * 1024;

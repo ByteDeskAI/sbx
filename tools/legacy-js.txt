@@ -18,10 +18,6 @@ src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
 src/checks/index.js
-src/compose/attachments.js
-src/compose/environment.js
-src/compose/fields.js
-src/compose/reader.js
 src/conformance/evidence.js
 src/conformance/harness.js
 src/conformance/recipes.js
@@ -56,7 +52,6 @@ src/detect/scan.js
 src/detect/services.js
 src/detect/text.js
 src/detect/versions.js
-src/files.js
 src/frontends/cue.js
 src/frontends/host.js
 src/frontends/index.js
@@ -66,7 +61,6 @@ src/frontends/report.js
 src/frontends/scan.js
 src/images/context.js
 src/images/index.js
-src/inventory.js
 src/plan/compiler.js
 src/plan/config.js
 src/plan/engines.js
@@ -118,10 +112,8 @@ src/seed/mysql.js
 src/seed/postgres.js
 src/seed/sqlite.js
 src/seed/steps.js
-src/sources/index.js
 src/store/index.js
 src/stores.js
-src/tree.js
 src/trust/capabilities.js
 src/trust/cli.js
 src/trust/identity.js
