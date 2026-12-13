@@ -7,7 +7,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { createRegistry } from '../src/providers/registry.ts';
 import { dockerEngineOptions } from '../src/run/docker-intents.ts';
 import { doctor } from '../src/run/doctor.js';

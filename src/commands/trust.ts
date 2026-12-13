@@ -1,9 +1,11 @@
+import { reportValue } from './result.ts';
+import type { Action } from './dispatch.ts';
 import { failures, list, text } from './options.ts';
 
 const scope = '[--grant-store <directory>] [--tree <directory>]';
 const plan = `${scope} [--compose <file>]\n      [--config <file>] [--profile <name>] [--input <name=value>]...`;
 
-export const trustCommands = [{
+export const trustCommands: Action[] = [{
   type: 'trust',
   usage: [
     `trust <review|enroll> ${plan} [--linked-root <directory>]... [--exec-dir <directory>]...`,
@@ -19,11 +21,11 @@ export const trustCommands = [{
   // Only a review names linked roots and executable directories. A revocation selects a checkout
   // family by tree alone.
   validate: (values, [action]) =>
-    (['review', 'enroll'].includes(action) || !(values['linked-root'] || values['exec-dir'])) &&
+    (['review', 'enroll'].includes(action ?? '') || !(values['linked-root'] || values['exec-dir'])) &&
     !(action === 'revoke' && (values.compose || values.config || values.profile || values.input || values['plugin-store'])),
   async execute({ values, positionals: [action], launcher }) {
     const { trustCommand } = await import('../trust/cli.js');
-    return trustCommand(action, values, launcher);
+    return reportValue(await trustCommand(action, values, launcher));
   },
   failure: failures.trust,
 }];

@@ -1,29 +1,38 @@
+import { hasStatus, reportValue, rows } from './result.ts';
+import type { Action, Values } from './dispatch.ts';
 import { readInventory } from '../inventory.js';
 import { failures, flag, list, text } from './options.ts';
 
 const source = { tree: text, compose: text };
 const plan = { ...source, config: text, profile: text, input: list, 'plugin-store': text };
 
-async function report(values, explain, check) {
+interface Plan { readonly profile: { readonly name: string | null } }
+function validPlan(value: unknown): value is Plan {
+  return !!value && typeof value === 'object' && 'profile' in value && !!value.profile &&
+    typeof value.profile === 'object' && 'name' in value.profile &&
+    (value.profile.name === null || typeof value.profile.name === 'string');
+}
+async function report(values: Values, explain?: boolean, check?: typeof checkProviders) {
   const { compilePlan } = await import('../plan/compiler.js');
   const { planReport } = await import('../plan/report.js');
-  const plan = await compilePlan(values);
+  const plan: unknown = await compilePlan(values);
+  if (!validPlan(plan)) throw new TypeError('Expected a compiled profile.');
   await check?.(plan, values);
-  return planReport(plan, explain);
+  return reportValue(planReport(plan, explain));
 }
 
 // `validate` also resolves the providers, so a plan the chosen engine cannot run fails before `up`.
 // A process confined to the tree by Node's permission model cannot see machine settings. It
 // validates the plan alone, since guessing the bindings without that file would mislead.
-async function checkProviders(plan, { tree, profile, 'plugin-store': pluginStore }) {
+async function checkProviders(plan: Plan, { tree, profile, 'plugin-store': pluginStore }: Values) {
   const { checkCapabilities, resolveProviders } = await import('../wiring/index.js');
-  const bound = await resolveProviders({ tree, profile: plan.profile.name ?? profile, pluginStore }).catch((error) => {
-    if (error.code !== 'ERR_ACCESS_DENIED') throw error;
+  const bound = await resolveProviders({ tree, profile: plan.profile.name ?? profile, pluginStore }).catch((error: unknown) => {
+    if (!(error instanceof Error) || !('code' in error) || error.code !== 'ERR_ACCESS_DENIED') throw error;
   });
   if (bound) checkCapabilities(plan, bound);
 }
 
-export const planCommands = [
+export const planCommands: Action[] = [
   {
     type: 'inventory',
     usage: ['inventory [--tree <directory>] [--compose <file>]'],
@@ -40,7 +49,7 @@ export const planCommands = [
       const { doctor } = await import('../run/doctor.js');
       return doctor(values);
     },
-    exitCode: (result) => (result.prerequisites.some(({ status }) => status === 'missing') ? 1 : 0),
+    exitCode: (result) => (rows(result, 'prerequisites').some(item => hasStatus(item, 'missing')) ? 1 : 0),
     failure: failures.plan,
   },
   {
@@ -80,10 +89,10 @@ export const planCommands = [
         const { engineFlags } = await import('../wiring/index.js');
         const { tree, app, profile, 'env-templates': envTemplates } = values;
         const { suggest, 'suggest-file': suggestFiles, harness, 'harness-or-first-available': harnessOrFirstAvailable } = values;
-        return initDetected({
+        return reportValue(await initDetected({
           tree, app, envTemplates, profile, flags: engineFlags(values),
           suggest, suggestFiles, harness, harnessOrFirstAvailable, agentSettings: machine,
-        }, values.write);
+        }, values.write));
       }
       const { initOverlay } = await import('../plan/compiler.js');
       return initOverlay(values, values.write);

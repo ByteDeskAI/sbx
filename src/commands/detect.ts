@@ -1,6 +1,8 @@
+import { rows } from './result.ts';
+import type { Action } from './dispatch.ts';
 import { failures, flag, list, text } from './options.ts';
 
-export const detectCommands = [{
+export const detectCommands: Action[] = [{
   type: 'detect',
   usage: ['detect [--tree <directory>] [--app <directory>] [--env-templates] [--suggest [--suggest-file <pattern>]...]'],
   options: { tree: text, app: text, 'env-templates': flag, suggest: flag, 'suggest-file': list },
@@ -15,6 +17,7 @@ export const detectCommands = [{
     });
   },
   // A report that leaves a choice open, or that a limit cut short, is printed in full and exits 1.
-  exitCode: (result) => (result.decisions.length || result.limits.hit.length ? 1 : 0),
+  exitCode: (result) => (rows(result, 'decisions').length ||
+    (result && 'limits' in result && rows(result.limits, 'hit').length) ? 1 : 0),
   failure: failures.discovery,
 }];

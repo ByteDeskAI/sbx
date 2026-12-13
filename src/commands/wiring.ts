@@ -1,15 +1,17 @@
+import { hasStatus, rows } from './result.ts';
+import type { Action, Values } from './dispatch.ts';
 import { failures, text } from './options.ts';
 
 const scope = '[--tree <directory>] [--profile <name>] [--docker-socket <path>]';
 const options = { tree: text, profile: text, 'docker-socket': text, 'plugin-store': text };
 
-async function wiring(values) {
+async function wiring(values: Values) {
   const { engineFlags } = await import('../wiring/index.js');
   const layers = { tree: values.tree, profile: values.profile, flags: engineFlags(values), pluginStore: values['plugin-store'] };
   return { report: await import('../wiring/report.js'), layers };
 }
 
-export const wiringCommands = [
+export const wiringCommands: Action[] = [
   {
     type: 'providers',
     usage: [`providers ls ${scope}`, `providers test [<instance>] ${scope}`],
@@ -21,7 +23,7 @@ export const wiringCommands = [
       const { report, layers } = await wiring(values);
       return action === 'ls' ? report.listProviders(layers) : report.testProviders(layers, instance);
     },
-    exitCode: (result) => (result.results?.some(({ status }) => status === 'missing') ? 1 : 0),
+    exitCode: (result) => (rows(result, 'results').some(item => hasStatus(item, 'missing')) ? 1 : 0),
     failure: failures.plan,
   },
   {

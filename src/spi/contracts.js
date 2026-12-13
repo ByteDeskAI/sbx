@@ -414,6 +414,7 @@ export { handleContextProviderRequest, provideWorkspaceContext } from './context
 /**
  * Status summary of all Harness SPI contracts consumed and provided by `sbx`.
  */
+/** @param {{tree?:string|undefined, machine?:import("../wiring/contracts.ts").Machine|undefined}} [options] */
 export async function spiStatusReport({ tree, machine = {} } = {}) {
   const root = await scopedTree(tree);
   const spi = await readSpiSettings(root, machine);

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { acpVersion, promptAgent } from '../src/agent/acp.js';
 import { agentBinding, agentGateways } from '../src/agent/index.js';
 import { agentKinds, buildPrompt, defaultAllow, readReply } from '../src/agent/suggest.js';
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { isReport } from '../src/detect/facts.js';
 import { detect } from '../src/detect/index.js';
 import { decisionCodes } from '../src/detect/match.js';

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { commands, dispatch } from '../src/commands/index.js';
+import { commands, dispatch } from '../src/commands/index.ts';
 import { checkRun } from '../src/run/checks.js';
 import { callControl } from '../src/run/control.js';
 import { runWorkloads } from '../src/run/runtime.js';

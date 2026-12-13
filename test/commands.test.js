@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   builtinCommands, commands, createCommandRegistry, dispatch, failures, flag, text, usageText,
-} from '../src/commands/index.js';
+} from '../src/commands/index.ts';
 import { DiscoveryError } from '../src/errors.ts';
 import { RunError } from '../src/run/errors.ts';
 
