@@ -10,7 +10,7 @@ import { openEventLog } from '../src/run/logs.js';
 import { listRuns, runWorkloads } from '../src/run/runtime.js';
 import { canTransition, enter, transition, transitions } from '../src/run/state.ts';
 import { openRunStore, states } from '../src/run/store.ts';
-import { downRun } from '../src/run/supervisor.js';
+import { downRun } from '../src/run/supervisor.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));

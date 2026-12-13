@@ -12,7 +12,7 @@ import { walkPlan } from '../src/plan/walk.ts';
 import { checkIntent, dockerEngineOptions, planIntent } from '../src/run/docker-intents.ts';
 import { dockerBackend } from '../src/run/docker.ts';
 import { engineOptionErrors, runtimeProviders } from '../src/run/providers.ts';
-import { downRun, superviseRun } from '../src/run/supervisor.js';
+import { downRun, superviseRun } from '../src/run/supervisor.ts';
 import { containerLauncher } from '../src/run/containers.js';
 import { runtimeValues } from '../src/run/values.js';
 import { resolveCapabilities } from '../src/trust/capabilities.ts';
