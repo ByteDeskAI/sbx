@@ -49,7 +49,7 @@ function acceptsMissing(value: unknown): value is (input: string | undefined) =>
   return typeof value === 'function';
 }
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
-const template = new URL('./fixtures/kubernetes/fake-kubectl.cjs', import.meta.url);
+const template = new URL('./fixtures/kubernetes/fake-kubectl.mts', import.meta.url);
 const provider = runtimeProviders.get('kubernetes');
 const codes = (issues: { code: string }[]) => issues.map(({ code }) => code);
 const coded = (code: string) => (error: unknown) => !!error && typeof error === 'object' && 'code' in error && error.code === code;
@@ -66,7 +66,7 @@ const node = (images = ['docker.io/library/busybox:1.37']) => ({
 async function cluster(t: TestContext, limits = { callMs: 20_000, goneMs: 5_000 }) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-kube-')));
   t.after(() => rm(base, { recursive: true, force: true }));
-  const [stateFile, kubectl, tree, store, grantStore] = ['state.json', 'kubectl', 'tree', 'runs', 'grants'].map((part) => join(base, part));
+  const [stateFile, kubectl, tree, store, grantStore] = ['state.json', 'kubectl', 'tree', 'runs', 'grants'].map((part) => join(base, part === 'kubectl' ? 'kubectl.mts' : part));
   assert.ok(stateFile && kubectl && tree && store && grantStore);
   await Promise.all([tree, store, grantStore].map((path) => mkdir(path, { mode: 0o700 })));
   await writeFile(join(tree, 'compose.yaml'), 'services:\n  lamp:\n    image: busybox:1.37\n');
