@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DiscoveryError } from '../errors.ts';
-import { declare } from './harness.js';
+import { declare } from './harness.ts';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
 const marker = 'INVENTED_TOKEN=untouched\n';

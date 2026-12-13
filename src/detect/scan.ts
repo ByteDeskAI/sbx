@@ -1,7 +1,24 @@
+import type { Rule } from './ignore.ts';
+export type Limits = { readonly [K in keyof typeof defaultLimits]: number };
+type Limit = keyof Limits;
+type Reason = 'env-template' | 'secret' | 'folder' | 'gitignored' | 'symlink' | 'depth' | 'special'
+  | 'unreadable' | 'too-large' | 'other-app' | 'detector-limit';
+export interface Hit { code: 'DETECT_LIMIT'; limit: Limit; message: string; file?: string }
+interface Selection { envTemplates?: boolean }
+export interface Content { path: string; text: string; truncated: boolean }
+export interface Scan {
+  files: string[];
+  skipped: Partial<Record<Reason, number>>;
+  hit: Hit[];
+  read(path: string, prefixOnly?: boolean): Promise<Content | null>;
+  skip(reason: Reason): void;
+  reach(limit: Limit, message: string, file?: string): void;
+  isTemplate(path: string): boolean;
+}
 import { constants } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isIgnored, parseIgnore } from './ignore.js';
+import { isIgnored, parseIgnore } from './ignore.ts';
 
 // Conservative defaults. The design names the limits but gives no numbers.
 export const defaultLimits = Object.freeze({
@@ -39,8 +56,8 @@ const readableTemplate = /^\.env\.(?:example|sample|template|dist)$/;
  * Reduces an env template to its key names before anything else sees it. A key line becomes `KEY=`,
  * a blank or comment line becomes empty and any other line becomes `?`. Line numbers are kept.
  */
-export function templateKeys(text) {
-  let quote = null;
+export function templateKeys(text: string): string {
+  let quote: string | null = null;
   return text.split('\n').map((raw) => {
     const line = raw.replace(/\r$/, '');
     if (quote) {
@@ -48,26 +65,27 @@ export function templateKeys(text) {
       if (line.includes(quote)) quote = null;
       return '';
     }
-    const [, key, value] = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line) ?? [];
+    const [, key, value = ''] = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line) ?? [];
     if (!key) return /^\s*(?:#.*)?$/.test(line) ? '' : '?';
     if ((value[0] === '"' || value[0] === "'") && !value.slice(1).includes(value[0])) quote = value[0];
     return `${key}=`;
   }).join('\n');
 }
 
-export function secretReason(name) {
+export function secretReason(name: string): 'secret' | 'env-template' | null {
   if (templateName.test(name)) return 'env-template';
   return secretNames.some((pattern) => pattern.test(name)) ? 'secret' : null;
 }
 
-const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 // Reads at most `max` bytes of a regular file and never follows a link.
-async function readPrefix(path, max) {
+async function readPrefix(path: string, max: number) {
   let file;
   try {
     file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (error) {
+    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
     if (['ENOENT', 'ELOOP', 'EACCES', 'EPERM', 'ENOTDIR', 'ENXIO'].includes(error.code)) return null;
     throw error;
   }
@@ -92,34 +110,35 @@ async function readPrefix(path, max) {
  * Walks the tree once and lists the files a detector may be given. It opens only `.gitignore`
  * files. `read` then opens one listed file, within the byte limits.
  */
-export async function scanTree(root, limits, { envTemplates = false } = {}) {
+export async function scanTree(root: string, limits: Limits, { envTemplates = false }: Selection = {}): Promise<Scan> {
   const started = Date.now();
-  const files = [];
-  const templates = new Set();
-  const skipped = {};
-  const hit = [];
+  const files: string[] = [];
+  const templates = new Set<string>();
+  const skipped: Scan['skipped'] = {};
+  const hit: Hit[] = [];
   let entries = 0;
   let total = 0;
   let stopped = false;
 
-  const skip = (reason) => { skipped[reason] = (skipped[reason] ?? 0) + 1; };
-  function reach(limit, message, file) {
+  const skip = (reason: Reason) => { skipped[reason] = (skipped[reason] ?? 0) + 1; };
+  function reach(limit: Limit, message: string, file?: string) {
     if (!hit.some((entry) => entry.limit === limit && entry.file === file)) {
       hit.push({ code: 'DETECT_LIMIT', limit, message, ...(file ? { file } : {}) });
     }
   }
-  function stop(limit, message, file) {
+  function stop(limit: Limit, message: string, file?: string) {
     reach(limit, message, file);
     stopped = true;
   }
   const late = () => Date.now() - started >= limits.maxMilliseconds &&
     (stop('maxMilliseconds', `The scan took longer than ${limits.maxMilliseconds} ms and stopped early.`), true);
 
-  async function walk(directory, prefix, depth, inherited) {
+  async function walk(directory: string, prefix: string, depth: number, inherited: readonly Rule[]): Promise<void> {
     let listing;
     try {
       listing = await readdir(directory, { withFileTypes: true });
     } catch (error) {
+      if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
       if (!['EACCES', 'EPERM', 'ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
       return skip('unreadable');
     }
@@ -140,6 +159,7 @@ export async function scanTree(root, limits, { envTemplates = false } = {}) {
         return stop('maxEntries', `The tree holds more than ${limits.maxEntries} entries. The scan stopped early.`);
       }
       const path = prefix + entry.name;
+      const reason = secretReason(entry.name);
       if (entry.isSymbolicLink()) skip('symlink');
       else if (entry.isDirectory()) {
         if (skippedFolders.has(entry.name)) skip('folder');
@@ -153,7 +173,7 @@ export async function scanTree(root, limits, { envTemplates = false } = {}) {
       else if (envTemplates && readableTemplate.test(entry.name) && !isIgnored(rules, path, false)) {
         templates.add(path);
         files.push(path);
-      } else if (secretReason(entry.name)) skip(secretReason(entry.name));
+      } else if (reason) skip(reason);
       else if (isIgnored(rules, path, false)) skip('gitignored');
       else files.push(path);
     }
@@ -161,11 +181,11 @@ export async function scanTree(root, limits, { envTemplates = false } = {}) {
   await walk(root, '', 0, []);
 
   const listed = new Set(files);
-  const cache = new Map();
-  async function read(path, prefixOnly) {
+  const cache = new Map<string, Content | null>();
+  async function read(path: string, prefixOnly = false): Promise<Content | null> {
     if (!listed.has(path) || stopped || late()) return null;
     const key = `${prefixOnly ? 'prefix' : 'whole'}:${path}`;
-    if (cache.has(key)) return cache.get(key);
+    if (cache.has(key)) return cache.get(key) ?? null;
     const content = await readPrefix(join(root, path), prefixOnly ? limits.maxPrefixBytes : limits.maxFileBytes);
     let result = null;
     if (!content) skip('unreadable');

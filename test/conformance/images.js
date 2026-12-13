@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { checkImageCapabilities, imageCapabilities, requireImageCapability } from '../../src/images/index.ts';
 import { RunError } from '../../src/run/errors.ts';
-import { withTripwires } from './fakes.js';
+import { withTripwires } from './fakes.ts';
 
 const idOf = (reference) => 'sha256:' + createHash('sha256').update(reference).digest('hex');
 const present = 'example.invalid/lamp:3';

@@ -1,6 +1,6 @@
 import { decodeYaml } from '../../compose/yaml.ts';
 import { fact } from '../facts.js';
-import { matcher } from '../ignore.js';
+import { matcher } from '../ignore.ts';
 import { basename, dirname, eachFile, invalidFile, isObject, keyLine, lines, parseJson, parseToml, workloadId, yamlList, yamlMap,
   yamlScalar } from '../text.js';
 

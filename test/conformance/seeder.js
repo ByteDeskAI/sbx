@@ -1,6 +1,6 @@
 export { seederMethods } from '../../src/conformance/seeder.js';
 import { seederChecks } from '../../src/conformance/seeder.js';
-import { register } from './register.js';
+import { register } from './register.ts';
 
 /** Registers the seeder port's conformance tests with `node:test`. The checks live in src/conformance/seeder.js. */
 export const seederConformance = (name, options) => register(seederChecks(name, options));

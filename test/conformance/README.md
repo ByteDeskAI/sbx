@@ -14,7 +14,7 @@ when its suite passes.
 | Evidence | `evidence.js` | `evidenceSources` in `src/run/ownership.js` |
 | Images | `images.js` | `imageSources` in `src/images/index.ts` |
 | Secrets | `secrets.js` | `secretSources` in `src/secrets/index.js` |
-| Checks | `checks.js` | `checkRunners` in `src/checks/index.js` |
+| Checks | `checks.js` | `checkRunners` in `src/checks/index.ts` |
 | Store | `store.js` | `stores` in `src/store/index.js` |
 | Agent | None. `test/agent.test.js` covers it. | `agentGateways` in `src/agent/index.js` |
 
@@ -28,7 +28,7 @@ your provider there, or call the suite from your own test file.
 ## Runtime
 
 ```js
-import { runtimeConformance } from './conformance/runtime.js';
+import { runtimeConformance } from './conformance/runtime.ts';
 
 runtimeConformance('podman', {
   open: () => runtimeProviders.get('podman').open({ socket }),
@@ -52,7 +52,7 @@ request. `create` must work from the journal's JSON copy, make one object per in
 intent it did not plan. Pass `engineOptions` with options your engine accepts, and `unsafeOptions`
 with one sample for each rule its schema keeps. The suite checks that an unknown option and every
 unsafe sample are refused in `plan`, before a workload exists. Run it against the in-memory `FakeEngine` from
-`fakes.js` first. Then run it against a real engine:
+`fakes.ts` first. Then run it against a real engine:
 
 ```sh
 SBX_TEST_DOCKER=1 SBX_TEST_DOCKER_SOCKET=/var/run/docker.sock node --test test/conformance.test.js

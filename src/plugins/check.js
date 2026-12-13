@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { evidenceChecks } from '../conformance/evidence.js';
-import { runCheck, runSuite } from '../conformance/harness.js';
+import { runCheck, runSuite } from '../conformance/harness.ts';
 import { recipeChecks } from '../conformance/recipes.js';
-import { pluginRuntimeChecks } from '../conformance/runtime.js';
+import { pluginRuntimeChecks } from '../conformance/runtime.ts';
 import { pluginSeederChecks } from '../conformance/seeder.js';
 import { checkLocations, checkRows } from '../conformance/source.js';
 import { DiscoveryError } from '../errors.ts';
@@ -107,7 +107,7 @@ const portSuites = {
     return {
       checks: await runSuite(suite),
       skipped: ['The workload lifecycle, crash recovery and loopback connections: they need an image on a real engine. ' +
-        'Run runtimeConformance from test/conformance/runtime.js against the engine.'],
+        'Run runtimeConformance from test/conformance/runtime.ts against the engine.'],
     };
   },
   async seeder(provider) {

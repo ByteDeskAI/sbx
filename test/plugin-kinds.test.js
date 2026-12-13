@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
-import { checkRunners, runCheck } from '../src/checks/index.js';
+import { checkRunners, runCheck } from '../src/checks/index.ts';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { compilePlan } from '../src/plan/compiler.js';
 import { testPlugin } from '../src/plugins/check.js';
@@ -25,7 +25,7 @@ import { readSource } from '../src/sources/index.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 import { resolveProviders } from '../src/wiring/index.ts';
 import { listProviders } from '../src/wiring/report.ts';
-import { runtimeConformance } from './conformance/runtime.js';
+import { runtimeConformance } from './conformance/runtime.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.js');

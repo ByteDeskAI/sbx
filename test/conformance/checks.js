@@ -98,7 +98,7 @@ export async function commandCases() {
  *
  * @param {string} name Shown in test names.
  * @param {object} options
- * @param {object} options.runner The runner, as registered in src/checks/index.js.
+ * @param {object} options.runner The runner, as registered in src/checks/index.ts.
  * @param {(t: object) => Promise<object[]>} options.cases Makes the cases to run:
  * - `name`, and `check`: one compiled check.
  * - `host(signal)`: the `CheckHost` for it. The suite owns the deadline.
