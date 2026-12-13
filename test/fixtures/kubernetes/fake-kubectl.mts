@@ -2,35 +2,78 @@
 // path of a JSON file. Each call is appended to `calls` there with its argv, stdin and environment. The file
 // also holds the objects of a very small API server, the kubeconfig view, and faults a test can set:
 // `hang: <verb>` never answers that verb, and `swapBeforeDelete: true` replaces an object just before its delete.
-const { randomUUID } = require('node:crypto');
-const { readFileSync, writeFileSync } = require('node:fs');
-const { createServer } = require('node:net');
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+
+interface Manifest {
+  metadata: { name: string | string[]; labels?: Record<string, string>; uid?: string; resourceVersion?: string };
+  spec?: { schedulingGates?: object[] };
+  status?: object;
+}
+interface State {
+  calls: object[];
+  objects: Record<string, Manifest>;
+  clusterUid: string;
+  nodes: object[];
+  config: object;
+  hang?: string;
+  swapBeforeDelete?: boolean;
+}
+
+function isManifest(value: unknown): value is Manifest {
+  if (!value || typeof value !== 'object' || !('metadata' in value)) return false;
+  const meta = value.metadata;
+  if (!meta || typeof meta !== 'object' || !('name' in meta)) return false;
+  if ('spec' in value && (!value.spec || typeof value.spec !== 'object' ||
+    ('schedulingGates' in value.spec && !Array.isArray(value.spec.schedulingGates)))) return false;
+  return (typeof meta.name === 'string' || (Array.isArray(meta.name) && meta.name.every((v: unknown) => typeof v === 'string'))) &&
+    (!('uid' in meta) || typeof meta.uid === 'string') &&
+    (!('labels' in meta) || (!!meta.labels && typeof meta.labels === 'object' &&
+      Object.values(meta.labels).every((v: unknown) => typeof v === 'string')));
+}
+function isState(value: unknown): value is State {
+  return !!value && typeof value === 'object' && 'calls' in value && Array.isArray(value.calls) &&
+    'objects' in value && !!value.objects && typeof value.objects === 'object' && Object.values(value.objects).every(isManifest) &&
+    'clusterUid' in value && typeof value.clusterUid === 'string' && 'nodes' in value && Array.isArray(value.nodes) &&
+    'config' in value && !!value.config && typeof value.config === 'object' &&
+    (!('hang' in value) || typeof value.hang === 'string') &&
+    (!('swapBeforeDelete' in value) || typeof value.swapBeforeDelete === 'boolean');
+}
 
 const file = 'STATE_FILE';
-const state = JSON.parse(readFileSync(file, 'utf8'));
+const input: unknown = JSON.parse(readFileSync(file, 'utf8'));
+assert.ok(isState(input));
+const state = input;
 const save = () => writeFileSync(file, JSON.stringify(state));
 const argv = process.argv.slice(2);
 const flags = argv.filter((arg) => /^--(kubeconfig|context|request-timeout|cache-dir|server)=/.test(arg));
 const [verb, ...rest] = argv.slice(flags.length);
+assert.ok(verb);
 const stdin = process.stdin.isTTY ? '' : readFileSync(0, 'utf8');
 state.calls.push({ argv, verb, stdin, env: { ...process.env } });
 save();
 
-const reply = (value) => process.stdout.write(typeof value === 'string' ? value : JSON.stringify(value));
-function fail(reason, message) {
+function reply(value: object | string): void {
+  process.stdout.write(typeof value === 'string' ? value : JSON.stringify(value));
+}
+function fail(reason: string | undefined, message: string): never {
   process.stderr.write(reason ? `Error from server (${reason}): ${message}\n` : `error: ${message}\n`);
   process.exit(1);
 }
-const running = (pod) => {
+const running = (pod: Manifest) => {
   pod.status = { phase: 'Running', containerStatuses: [{ name: 'workload', ready: true, state: { running: {} } }] };
 };
 
-function raw() {
-  const [path, query = ''] = rest[rest.indexOf('--raw') + 1].split('?');
-  const body = stdin ? JSON.parse(stdin) : undefined;
-  const selector = Object.fromEntries(decodeURIComponent(query.replace('labelSelector=', '')).split(',').filter(Boolean)
-    .map((pair) => pair.split('=')));
-  const matches = (object) => Object.entries(selector).every(([key, value]) => object.metadata.labels?.[key] === value);
+function raw(): void {
+  const route = rest[rest.indexOf('--raw') + 1];
+  assert.ok(route);
+  const [path, query = ''] = route.split('?');
+  assert.ok(path);
+  const body: unknown = stdin ? JSON.parse(stdin) : undefined;
+  const selector = new URLSearchParams(decodeURIComponent(query.replace('labelSelector=', '')).replaceAll(',', '&'));
+  const matches = (object: Manifest) => [...selector].every(([key, value]) => object.metadata.labels?.[key] === value);
   if (verb === 'get') {
     if (path === '/api/v1/namespaces/kube-system') return reply({ metadata: { name: 'kube-system', uid: state.clusterUid } });
     if (path === '/api/v1/nodes') return reply({ items: state.nodes });
@@ -46,6 +89,7 @@ function raw() {
     return state.objects[path] ? reply(state.objects[path]) : fail('NotFound', `"${path}" not found`);
   }
   if (verb === 'create') {
+    assert.ok(isManifest(body));
     const key = `${path}/${body.metadata.name}`;
     const parent = /^(\/api\/v1\/namespaces\/[^/]+)\//.exec(path)?.[1] ?? /^\/apis\/[^/]+\/v1(\/namespaces\/[^/]+)\//.exec(path)?.[1];
     if (parent && !state.objects[parent.startsWith('/api') ? parent : '/api/v1' + parent]) fail('NotFound', 'namespace not found');
@@ -57,13 +101,16 @@ function raw() {
   const current = state.objects[path];
   if (!current) fail('NotFound', `"${path}" not found`);
   if (verb === 'replace') {
+    assert.ok(isManifest(body));
     if (body.metadata.uid !== current.metadata.uid) fail('Conflict', 'Precondition failed: UID in precondition');
     state.objects[path] = body;
-    if (!body.spec.schedulingGates?.length) running(body);
+    if (!body.spec?.schedulingGates?.length) running(body);
     save();
     return reply(body);
   }
   if (verb === 'delete') {
+    assert.ok(body && typeof body === 'object' && 'preconditions' in body && body.preconditions &&
+      typeof body.preconditions === 'object' && 'uid' in body.preconditions && typeof body.preconditions.uid === 'string');
     if (state.swapBeforeDelete) current.metadata.uid = randomUUID();
     if (body?.preconditions?.uid !== current.metadata.uid) {
       save();
@@ -97,8 +144,9 @@ if (state.hang === verb) {
 } else if (verb === 'logs') {
   reply('2026-01-01T00:00:00Z lamp lit\n');
 } else if (verb === 'port-forward') {
-  const [local] = rest.at(-1).split(':');
+  const local = rest.at(-1)?.split(':')[0];
   const address = rest[rest.indexOf('--address') + 1];
+  assert.ok(local && address === '127.0.0.1');
   createServer((socket) => socket.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok'))
     .listen(Number(local), address);
 } else {
