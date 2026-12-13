@@ -1,6 +1,6 @@
 import Ajv from 'ajv';
 import manifest from '../../package.json' with { type: 'json' };
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { createRegistry } from '../providers/registry.js';
 import { dockerEngineOptions } from './docker-intents.js';
 import { dockerBackend } from './docker.js';

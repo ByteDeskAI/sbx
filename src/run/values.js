@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { secretSource } from '../secrets/index.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 
 export function unsupported(message, location) {
   throw new DiscoveryError('RUN_UNSUPPORTED', message, location);

@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { createRegistry } from '../providers/registry.js';
 
 // A command is a provider whose type is its name. Help lists commands in registration order, so

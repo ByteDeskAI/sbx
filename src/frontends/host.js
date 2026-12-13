@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 
 const maxStderr = 4096;
 // Keeps line breaks and drops the control bytes a terminal would act on.

@@ -1,5 +1,5 @@
-import { commandName } from '../branding.js';
-import { DiscoveryError } from '../errors.js';
+import { commandName } from '../branding.ts';
+import { DiscoveryError } from '../errors.ts';
 import { startLines } from '../plugins/lines.js';
 
 /** The Agent Client Protocol major version this client speaks. */

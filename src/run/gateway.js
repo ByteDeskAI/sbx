@@ -3,7 +3,7 @@ import { createServer, request, STATUS_CODES } from 'node:http';
 import { createSecureServer } from 'node:http2';
 import { request as secureRequest } from 'node:https';
 import { checkServerIdentity, connect } from 'node:tls';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { ownershipCode } from './ownership.js';
 
 export const loopback = '127.0.0.1';

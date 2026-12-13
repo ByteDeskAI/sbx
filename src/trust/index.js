@@ -1,6 +1,6 @@
 import { dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { commandName } from '../branding.js';
+import { commandName } from '../branding.ts';
 import { compilePlan } from '../plan/compiler.js';
 import { detectedVersion, readOverlay } from '../plan/config.js';
 import { readTree } from '../tree.js';

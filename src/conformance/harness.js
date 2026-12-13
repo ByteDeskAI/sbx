@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 
 /**
  * Collects a conformance suite without running it. `build` receives `describe`, `it`, `before` and

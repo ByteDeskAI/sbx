@@ -1,4 +1,4 @@
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { GenerationError, generateRows, maxTotalRows, orderTables, tableKey } from './generate.js';
 
 export const maxTables = 256;

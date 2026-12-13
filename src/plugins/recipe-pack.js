@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { passedPlugins } from './provider.js';
 
 export const packLimits = Object.freeze({ recipes: 64, recipeBytes: 64 * 1024 });

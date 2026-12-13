@@ -1,3 +1,4 @@
+import { stagePackage } from '../tools/build.mts';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -15,7 +16,8 @@ async function build(directory) {
   const created = [];
   try {
     const npm = await localNpm(join(scratch, 'home'), join(scratch, 'prefix'));
-    const packed = npm(['pack', '--json', '--pack-destination', scratch, '.'], root);
+    const stage = await stagePackage({ parent: scratch });
+    const packed = npm(['pack', '--json', '--pack-destination', scratch, '.'], stage);
     if (packed.error || packed.status !== 0) throw new Error(packed.error?.message ?? packed.stderr.trim());
     const [{ filename, version }] = JSON.parse(packed.stdout);
     if (basename(filename) !== filename || !filename.endsWith('.tgz')) throw new Error('Invalid npm tarball name.');

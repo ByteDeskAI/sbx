@@ -1,6 +1,6 @@
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { DiscoveryError } from './errors.js';
+import { DiscoveryError } from './errors.ts';
 import { readText } from './files.js';
 
 const revisionPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;

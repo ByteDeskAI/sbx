@@ -1,4 +1,4 @@
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { automaticPort } from './probes.js';
 
 const loopback = '127.0.0.1';

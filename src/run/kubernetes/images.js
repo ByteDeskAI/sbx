@@ -1,4 +1,4 @@
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 import { imageName } from './manifests.js';
 
 // Images are local only: sbx never pulls, and a pod's pull policy is `Never`. An image must already

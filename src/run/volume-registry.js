@@ -1,5 +1,6 @@
+import { uuidPattern as uuid, volumeId } from '../domain/identity.ts';
 import { randomUUID } from 'node:crypto';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { digest } from '../trust/identity.js';
 
 /**
@@ -11,7 +12,7 @@ import { digest } from '../trust/identity.js';
  *   create: (intent: VolumeIntent) => Promise<{id: string, stamp?: string}>}} VolumeBackend
  * @typedef {{read: () => Promise<VolumeRecord|null>, save: (record: VolumeRecord) => Promise<void>, forget: () => Promise<void>}} VolumeJournal
  */
-const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
 const mismatch = () => new RunError('VOLUME_MISMATCH', 'The persistent volume identity could not be verified.');
 
 /** @param {VolumeScope} scope @returns {string} */
@@ -34,7 +35,7 @@ export function volumeIntent(record) {
 
 /** @param {string} key @param {VolumeRecord} record @returns {VolumeRecord} */
 export function validateVolume(key, record) {
-  if (record?.version !== 1 || !uuid.test(record.id) || !uuid.test(record.generation) ||
+  if (record?.version !== 1 || !volumeId.accepts(record.id) || !uuid.test(record.generation) ||
       !(record.lease === null || uuid.test(record.lease)) ||
       !(record.stamp === null || (typeof record.stamp === 'string' && record.stamp.length > 0)) ||
       volumeKey(record) !== key) throw mismatch();

@@ -1,5 +1,5 @@
 import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 
 export function decodeYaml(text, file, { redactErrors = false } = {}) {
   const lines = new LineCounter();

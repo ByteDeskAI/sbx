@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import Ajv from 'ajv';
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 
 // Kubernetes' words live in this folder. The core asks for neutral resources. This module turns one
 // request into an intent: the exact manifests that `create` will send. It reaches nothing.

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { isWithin } from '../files.js';
 import { projectPath } from '../plan/config.js';
 import { ownedDirectory } from '../trust/identity.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 
 const absent = (error) => ['ENOENT', 'ENOTDIR'].includes(error.code);
 

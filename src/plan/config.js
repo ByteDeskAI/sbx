@@ -4,7 +4,7 @@ import Ajv from 'ajv';
 import schema from '../../schema/sandbox-v1alpha1.json' with { type: 'json' };
 import next from '../../schema/sandbox-v1alpha2.json' with { type: 'json' };
 import { decodeYaml, toData } from '../compose/yaml.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { confinedPath, isWithin, readText } from '../files.js';
 import { frontendFor, frontends, renderConfig } from '../frontends/index.js';
 

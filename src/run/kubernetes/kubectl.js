@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { DiscoveryError } from '../../errors.js';
+import { DiscoveryError } from '../../errors.ts';
 import { executableIdentity } from '../../trust/identity.js';
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 
 // Every call to the cluster goes through one pinned `kubectl` program. This module starts it and
 // decides which cluster it may reach. Nothing else in sbx starts kubectl.

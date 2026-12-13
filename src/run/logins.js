@@ -1,5 +1,5 @@
 import { openRunStore } from '../store/index.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { runVersion, scopedTree, selectRun } from './store.js';
 
 export async function readRunLogins({ store: path, tree: input, id }) {

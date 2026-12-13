@@ -1,11 +1,11 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { commandName } from '../branding.js';
-import { DiscoveryError } from '../errors.js';
+import { commandName } from '../branding.ts';
+import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.js';
 import { snapshotContext } from '../images/context.js';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { imageSourceRow } from '../trust/capabilities.js';
 import { deny, digest } from '../trust/identity.js';
 import { selectPlugin } from './provider.js';

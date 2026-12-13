@@ -1,4 +1,4 @@
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { commandClient, plainTimestamp, replyRows, sqlText } from './client.js';
 import { GenerationError, maxTableRows } from './generate.js';
 import { maxTables, seedWith } from './steps.js';

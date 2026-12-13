@@ -1,10 +1,10 @@
 import { parseArgs } from 'node:util';
 import packageManifest from '../../package.json' with { type: 'json' };
 import { enhanceCommandOutput } from '../agent/enhance.js';
-import { commandName } from '../branding.js';
-import { DiscoveryError } from '../errors.js';
+import { commandName } from '../branding.ts';
+import { DiscoveryError } from '../errors.ts';
 import { inventoryVersion } from '../inventory.js';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { scopedTree } from '../run/store.js';
 import { failures, flag, list, text } from './options.js';
 import { resolveCommandOutputSchema } from './schemas.js';

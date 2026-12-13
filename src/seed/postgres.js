@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { RunError } from '../run/errors.js';
+import { RunError } from '../run/errors.ts';
 import { GenerationError, maxTableRows } from './generate.js';
 import { maxTables, seedWith } from './steps.js';
 

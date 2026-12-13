@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { resolveVoiceDirectives, sanitizeForAi } from '../spi/contracts.js';
 import { resolveHarnessChain } from './index.js';
 

@@ -19,7 +19,7 @@ import { reconcileVersions, satisfies, versionsAgree } from '../src/detect/versi
 import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
 import { createRegistry } from '../src/providers/registry.js';
-import { RunError } from '../src/run/errors.js';
+import { RunError } from '../src/run/errors.ts';
 import { prepareRuntime } from '../src/run/preflight.js';
 import { runtimeValues } from '../src/run/values.js';
 import { reviewTrust } from '../src/trust/index.js';

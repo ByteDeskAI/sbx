@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { confinedPath, readText } from '../files.js';
 import { fail } from './errors.js';
 import { selectPlugin } from './provider.js';

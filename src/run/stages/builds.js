@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fingerprint, outputTransaction, withBuildLock } from '../builds.js';
-import { RunError } from '../errors.js';
+import { RunError } from '../errors.ts';
 import { edgesOf, targetOf } from '../preflight.js';
 import { problem } from '../probes.js';
 import { retire } from './commands.js';

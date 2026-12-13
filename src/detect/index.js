@@ -1,5 +1,5 @@
 import { relative, resolve, sep } from 'node:path';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { confinedPath } from '../files.js';
 import { createRegistry } from '../providers/registry.js';
 import { loadRecipes, matchRecipe } from '../recipes/index.js';

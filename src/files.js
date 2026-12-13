@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { DiscoveryError } from './errors.js';
+import { DiscoveryError } from './errors.ts';
 
 export function isWithin(directory, path) {
   const rest = relative(directory, path);

@@ -1,4 +1,4 @@
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 
 export function invalid(node, message, code = 'INVALID_COMPOSE') {
   throw new DiscoveryError(code, message, node.keyLocation ?? node.location);

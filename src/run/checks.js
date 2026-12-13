@@ -1,10 +1,10 @@
 import { addAbortListener } from 'node:events';
 import { request } from 'node:http';
 import { request as secureRequest } from 'node:https';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { openRunStore } from '../store/index.js';
 import { batchTimeout, callControl, readBody, receive } from './control.js';
-import { RunError } from './errors.js';
+import { RunError } from './errors.ts';
 import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.js';
 import { ownershipCode } from './ownership.js';
 import { scopedTree, selectRun } from './store.js';

@@ -19,6 +19,9 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
+      - run: npm ci --prefix tools --ignore-scripts
+      - run: npm run build
+      - run: npm run lint
       - run: npm test
 
   # The same suite's real-engine tests, against the runner's Docker engine.

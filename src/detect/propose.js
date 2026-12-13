@@ -1,7 +1,7 @@
 import { chmod, mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decodeYaml, toData } from '../compose/yaml.js';
-import { DiscoveryError } from '../errors.js';
+import { DiscoveryError } from '../errors.ts';
 import { confinedPath } from '../files.js';
 import { configFiles, frontendDirectory, overlayErrors } from '../plan/config.js';
 import { loadRecipes, matchRecipe } from '../recipes/index.js';

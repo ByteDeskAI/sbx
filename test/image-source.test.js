@@ -17,7 +17,7 @@ import { pluginImageSource } from '../src/plugins/image.js';
 import { ports } from '../src/plugins/protocol.js';
 import { addPlugin, recordConformance } from '../src/plugins/store.js';
 import { containerLauncher } from '../src/run/containers.js';
-import { RunError } from '../src/run/errors.js';
+import { RunError } from '../src/run/errors.ts';
 import { runWorkloads } from '../src/run/runtime.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 import { instanceOptions, loadWiring } from '../src/wiring/index.js';
