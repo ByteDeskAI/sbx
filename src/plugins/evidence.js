@@ -1,4 +1,4 @@
-import { pluginLimits } from './host.js';
+import { pluginLimits } from './host.ts';
 
 const unknown = () => new Error('Incomplete listener ownership evidence.');
 

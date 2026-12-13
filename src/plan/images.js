@@ -1,6 +1,6 @@
 import { imageCapabilities } from '../images/index.js';
 import { snapshotContext } from '../images/context.js';
-import { readManifest } from '../plugins/manifest.js';
+import { readManifest } from '../plugins/manifest.ts';
 import { selectPlugin } from '../plugins/provider.js';
 
 /**

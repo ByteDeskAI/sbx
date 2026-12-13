@@ -1,8 +1,41 @@
-import { problem } from './errors.js';
-import { startLines } from './lines.js';
-import { protocolVersion, readManifest, startCommand } from './manifest.js';
-import { validInitialize, validResponse } from './protocol.js';
-import { hashTree } from './tree.js';
+import type { PluginDetails } from './errors.ts';
+import type { CloseResult, LineLimits } from './lines.ts';
+import type { Args, PluginManifest } from './manifest.ts';
+import type { PluginKind } from './protocol.ts';
+import { problem } from './errors.ts';
+import { startLines } from './lines.ts';
+import { protocolVersion, readManifest, startCommand } from './manifest.ts';
+import { validInitialize, validResponse } from './protocol.ts';
+import { hashTree } from './tree.ts';
+
+export interface InstalledPlugin {
+  readonly name: string;
+  readonly kind: PluginKind;
+  readonly version: string;
+  readonly sha256: string;
+  readonly directory: string;
+}
+interface VerifiedPlugin { readonly manifest: PluginManifest; readonly argv: Args }
+interface Limits extends LineLimits { readonly startMs: number; readonly callMs: number }
+interface HostOptions { readonly limits?: Partial<Limits>; readonly signal?: AbortSignal }
+interface Pending {
+  readonly method: string;
+  readonly timer: NodeJS.Timeout;
+  resolve(result: unknown): void;
+  reject(error: Error): void;
+}
+interface CallOptions<Result> {
+  validate(result: unknown): result is Result;
+  readonly timeoutMs?: number;
+  readonly probe?: boolean;
+}
+export interface PluginSession {
+  readonly manifest: PluginManifest;
+  readonly methods: readonly string[];
+  stderr(): string;
+  close(): Promise<CloseResult>;
+  call<Input, Result>(method: string, params: Input, options: CallOptions<Result>): Promise<Result>;
+}
 
 export const pluginLimits = Object.freeze({
   messageBytes: 1024 * 1024, // one reply line
@@ -13,7 +46,7 @@ export const pluginLimits = Object.freeze({
 
 // Re-hashes the installed directory against its pin, then reads the manifest from the bytes it
 // just checked. This runs before every start, so a changed file never executes.
-async function verify(plugin) {
+async function verify(plugin: InstalledPlugin): Promise<VerifiedPlugin> {
   const { name, kind, version, sha256, directory } = plugin;
   const tree = await hashTree(directory);
   if (tree.sha256 !== sha256) {
@@ -35,23 +68,19 @@ async function verify(plugin) {
  * is kept in a bounded buffer and never parsed. A timeout, an abort, a line that is not a valid
  * response or too much output ends the session and kills the whole group.
  *
- * @param {{name: string, kind: string, version: string, sha256: string, directory: string}} plugin
- * @param {{limits?: object, signal?: AbortSignal}} [options]
- * @returns the session: `manifest`, `methods`, `call(method, params, { validate, timeoutMs })`,
- *   `stderr()` and `close()`. Always call `close`.
  */
-export async function startPlugin(plugin, { limits: overrides, signal } = {}) {
+export async function startPlugin(plugin: InstalledPlugin, { limits: overrides, signal }: HostOptions = {}): Promise<PluginSession> {
   const limits = { ...pluginLimits, ...overrides };
   const { name, kind } = plugin;
   signal?.throwIfAborted();
   const { manifest, argv: [executable, ...args] } = await verify(plugin);
-  const error = (code, message, details) =>
+  const error = (code: string, message: string, details?: PluginDetails) =>
     problem('PLUGIN_' + code, `The plug-in "${name}" ${message}`, { plugin: name, ...details });
 
-  const pending = new Map();
+  const pending = new Map<number, Pending>();
   let nextId = 1;
 
-  function receive(message) {
+  function receive(message: unknown) {
     if (!validResponse(message)) return lines.end(error('PROTOCOL', 'sent a message that is not a JSON-RPC 2.0 response.'));
     const call = pending.get(message.id);
     if (!call) return lines.end(error('PROTOCOL', 'answered a request the core did not make.'));
@@ -62,7 +91,7 @@ export async function startPlugin(plugin, { limits: overrides, signal } = {}) {
     const { code, message: text } = message.error;
     call.reject(error('ERROR', `refused ${call.method}: ${text.slice(0, 200)}`, { rpcCode: code }));
   }
-  function ended(reason) {
+  function ended(reason: Error) {
     for (const { reject, timer } of pending.values()) {
       clearTimeout(timer);
       reject(reason);
@@ -75,7 +104,7 @@ export async function startPlugin(plugin, { limits: overrides, signal } = {}) {
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) abort();
 
-  function request(method, params, timeoutMs) {
+  function request<Input>(method: string, params: Input, timeoutMs: number): Promise<unknown> {
     if (!lines.open()) return Promise.reject(lines.failure() ?? error('EXITED', 'was already closed.'));
     return new Promise((resolve, reject) => {
       const id = nextId++;
@@ -92,14 +121,16 @@ export async function startPlugin(plugin, { limits: overrides, signal } = {}) {
     return lines.close({ method: 'shutdown' });
   }
 
-  const session = {
+  let methods: readonly string[] = [];
+  const session: PluginSession = {
     manifest,
-    methods: [],
+    get methods(): readonly string[] { return methods; },
     stderr: lines.stderr,
     close,
     // `validate` checks the result before the caller sees it. A method the plug-in did not offer
     // is not called, unless `probe` asks how the plug-in answers one.
-    async call(method, params, { validate, timeoutMs = limits.callMs, probe = false } = {}) {
+    async call<Input, Result>(method: string, params: Input, options: CallOptions<Result>): Promise<Result> {
+      const { validate, timeoutMs = limits.callMs, probe = false } = options ?? {};
       if (typeof validate !== 'function') throw new TypeError('A plug-in call needs a reply schema.');
       if (!probe && !session.methods.includes(method)) throw error('PROTOCOL', `does not offer ${method}.`);
       const result = await request(method, params, timeoutMs);
@@ -114,15 +145,16 @@ export async function startPlugin(plugin, { limits: overrides, signal } = {}) {
       throw error('VERSION', `speaks protocol ${hello.protocolVersion}. This sbx speaks protocol ${protocolVersion}.`);
     }
     if (hello.name !== name) throw error('RESPONSE', `answered initialize as "${hello.name}".`);
-    session.methods = hello.methods;
-    return session;
+    methods = Object.freeze(hello.methods);
+    return Object.freeze(session);
   } catch (cause) {
     await close();
     throw cause;
   }
 }
 
-export async function withPlugin(plugin, options, effect) {
+export async function withPlugin<T>(plugin: InstalledPlugin, options: HostOptions,
+  effect: (session: PluginSession) => Promise<T>): Promise<T> {
   const session = await startPlugin(plugin, options);
   try {
     return await effect(session);
