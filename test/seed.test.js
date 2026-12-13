@@ -497,7 +497,7 @@ test('Postgres accepts migrated rows, keeps an app login, and repeats rows acros
 \\! ignored" VALUES ('é''\\path'), ('$seed$'), ('flint'), ('opal');
   `;
   // The fixture's own jobs connect through the exact container ID already in the run journal.
-  const modules = ['docker', 'store'].map((id) => new URL('../src/run/' + id + '.js', import.meta.url).href);
+  const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
   const f = await fixture(t, {
     identities: { lark: {} },
     services: { kiln: {
