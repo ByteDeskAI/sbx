@@ -7,7 +7,7 @@ import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
 import { runtimeProviders } from '../run/providers.js';
 import { checkRunner } from './check-runner.js';
-import { readManifest } from './manifest.js';
+import { readManifest } from './manifest.ts';
 import { machineStore, pluginRegistry, selectPlugin } from './provider.js';
 import { conformancePassed } from './store.js';
 

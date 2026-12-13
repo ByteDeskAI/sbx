@@ -1,8 +1,8 @@
 import { isWithin } from '../files.js';
 import { createRegistry } from '../providers/registry.ts';
-import { fail } from './errors.js';
-import { startPlugin } from './host.js';
-import { ports } from './protocol.js';
+import { fail } from './errors.ts';
+import { startPlugin } from './host.ts';
+import { ports } from './protocol.ts';
 import { conformancePassed, listPlugins, openPluginStore } from './store.js';
 
 // Under a grant, only the reviewed version of a plug-in starts. This runs before the host
