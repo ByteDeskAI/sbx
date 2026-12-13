@@ -4,23 +4,22 @@ import { spawnSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { release, tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localEnv, localNpm } from './local-npm.js';
+import { archiveMetadata, localEnv, localNpm } from './local-npm.mts';
 
 const root = await realpath(fileURLToPath(new URL('..', import.meta.url)));
 const [destination, ...extra] = process.argv.slice(2);
 
-async function build(directory) {
+async function build(directory: string): Promise<void> {
   const scratch = await mkdtemp(join(tmpdir(), 'workbench-release-'));
-  const created = [];
+  const created: string[] = [];
   try {
     const npm = await localNpm(join(scratch, 'home'), join(scratch, 'prefix'));
     const stage = await stagePackage({ parent: scratch });
     const packed = npm(['pack', '--json', '--pack-destination', scratch, '.'], stage);
     if (packed.error || packed.status !== 0) throw new Error(packed.error?.message ?? packed.stderr.trim());
-    const [{ filename, version }] = JSON.parse(packed.stdout);
-    if (basename(filename) !== filename || !filename.endsWith('.tgz')) throw new Error('Invalid npm tarball name.');
+    const { filename, version } = archiveMetadata(packed.stdout);
     const tarball = join(scratch, filename);
     const sha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
     const command = ['--test', 'test/package.test.js'];
@@ -66,7 +65,7 @@ async function build(directory) {
 }
 
 if (!destination || extra.length || await realpath(process.cwd()) !== root) {
-  console.error('Run node scripts/package-alpha.js <release-directory> from the product checkout.');
+  console.error('Run node scripts/package-alpha.mts <release-directory> from the product checkout.');
   process.exitCode = 2;
 } else if (!process.versions.node.startsWith('24.')) {
   console.error('Packaging requires Node.js 24.');
@@ -75,7 +74,7 @@ if (!destination || extra.length || await realpath(process.cwd()) !== root) {
   try {
     await build(resolve(destination));
   } catch (error) {
-    console.error(error.message);
+    console.error(error instanceof Error ? error.message : 'Package verification failed.');
     process.exitCode = 1;
   }
 }

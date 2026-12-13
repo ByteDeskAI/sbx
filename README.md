@@ -110,7 +110,7 @@ run the packaging command from that checkout.
 ```sh
 npm ci --ignore-scripts
 npm ci --prefix tools --ignore-scripts
-node scripts/package-alpha.js "$release_dir"
+node scripts/package-alpha.mts "$release_dir"
 ```
 
 The command writes the versioned tarball, its `.sha256` sidecar and
@@ -3161,7 +3161,7 @@ suite.
 
 ### Packaging
 
-`node scripts/package-alpha.js "$release_dir"` builds and verifies the tarball.
+`node scripts/package-alpha.mts "$release_dir"` builds and verifies the tarball.
 See [Build and install the tarball](#build-and-install-the-tarball). The
 package is named `@ryanhelms/sbx`, and its tarball is
 `ryanhelms-sbx-<version>.tgz`. It holds compiled `bin/`, `src/`, `schema/`, `capabilities.json`, `README.md`,

@@ -1,6 +1,4 @@
 scripts/ensure-sbx.mjs
-scripts/local-npm.js
-scripts/package-alpha.js
 scripts/sbx-launch.mjs
 test/acp-enhance.test.js
 test/agent.test.js

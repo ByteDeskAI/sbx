@@ -11,7 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { localEnv, localNpm } from '../scripts/local-npm.js';
+import { localEnv, localNpm } from '../scripts/local-npm.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
@@ -365,7 +365,7 @@ test('package command verifies and writes only the tarball, digest and installat
 }, async () => {
   const destination = join(base, 'release');
   await mkdir(destination);
-  const script = join(root, 'scripts', 'package-alpha.js');
+  const script = join(root, 'scripts', 'package-alpha.mts');
   const fromOutside = spawnSync(process.execPath, [script, destination], {
     cwd: base, env: localEnv(base), encoding: 'utf8', timeout: 30_000,
   });
