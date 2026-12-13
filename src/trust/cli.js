@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import { defaultGrantStore } from '../stores.js';
-import { resolveProviders } from '../wiring/index.js';
+import { resolveProviders } from '../wiring/index.ts';
 import { checkTrust, enrollTrust, reviewTrust, revokeTrust } from './index.js';
 import { deny } from './identity.js';
 
