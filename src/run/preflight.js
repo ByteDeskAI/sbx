@@ -2,10 +2,10 @@ import { join, resolve } from 'node:path';
 import { RunError } from './errors.ts';
 import { isWithin } from '../files.ts';
 import { validateContainer } from './containers.js';
-import { fixtureFields } from './exports.js';
+import { fixtureFields } from './exports.ts';
 import { validateProbe } from './probes.ts';
 import { supports } from './providers.ts';
-import { references, unsupported } from './values.js';
+import { references, unsupported } from './values.ts';
 
 export const edgesOf = (workload) => [...workload.dependencies, ...workload.references];
 export const targetOf = (edge) => edge.effectiveTarget ?? edge.target;

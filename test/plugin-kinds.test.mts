@@ -704,7 +704,12 @@ void test('a check runner judges a response the core fetched, and answers pass o
     // The stage's own path: the check names its runner, and the runner comes from the check registry.
     const runners = await checkRegistry({ store, ...options });
     assert.deepEqual(runners.types(), ['command', 'http', 'sample-check']);
-    const check = { id: 'api', location: { file: 'sandbox.yaml' }, url: { kind: 'reference' as const, phase: 'hostEndpoint', target: 'web', field: 'origin' }, runner: 'sample-check' };
+    const check: import('../src/checks/contracts.ts').HttpCheck = {
+      id: 'api', location: { file: 'sandbox.yaml' }, runner: 'sample-check',
+      argv: undefined, environment: {}, references: [],
+      url: { kind: 'reference', phase: 'hostEndpoint', target: 'web', field: 'origin',
+        namespace: 'services', path: 'services.web.origin', type: 'string', domain: 'string' },
+    };
     return runCheck(check, {
       values: { value: () => origin + path, argv: () => assert.fail('unexpected argv') },
       workloads: new Map(), timeoutMs: 20_000, endpoint: async () => undefined,

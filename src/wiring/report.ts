@@ -8,7 +8,7 @@ import { imageSources } from '../images/index.ts';
 import { recipeProviders } from '../recipes/index.ts';
 import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.ts';
-import { secretSources } from '../secrets/index.js';
+import { secretSources } from '../secrets/index.ts';
 import { seeders } from '../seed/index.ts';
 import { sourceReaders } from '../sources/index.ts';
 import { stores } from '../store/index.ts';

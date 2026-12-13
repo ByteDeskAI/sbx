@@ -48,7 +48,7 @@ import { containerLauncher } from '../src/run/containers.js';
 import { dockerBackend } from '../src/run/docker.ts';
 import { workloadHealth } from '../src/run/probes.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.ts';
-import { runtimeValues } from '../src/run/values.js';
+import { runtimeValues } from '../src/run/values.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 // The requests in the golden file were recorded from the launcher as it was before engines were

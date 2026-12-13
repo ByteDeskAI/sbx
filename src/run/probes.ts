@@ -1,5 +1,5 @@
 import type { Workload } from '../plan/contracts.ts';
-interface Values { argv(args: import('../plan/contracts.ts').Value[], workload: Workload): string[] | undefined; value(data: import('../plan/contracts.ts').Value, workload: Workload, location: SourceLocation): string | boolean | number }
+import type { Values } from './values.ts';
 import type { Reference } from '../checks/contracts.ts';
 import type { SourceLocation } from '../errors.ts';
 import type { HealthRequest } from './providers.ts';
@@ -51,7 +51,7 @@ const messages = {
 };
 type Problem = keyof typeof messages;
 export function problem(code: Problem, step: string, exitCode?: number | null): RunError<Problem> {
-  return Object.assign(new RunError(code, messages[code], { step }), { exitCode });
+  return new RunError(code, messages[code], { step, exitCode });
 }
 
 /**

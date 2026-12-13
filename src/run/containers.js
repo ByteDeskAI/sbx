@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import { imageSource } from '../images/index.ts';
 import { RunError } from './errors.ts';
 import { supports } from './providers.ts';
-import { runtimeValues, unsupported } from './values.js';
+import { runtimeValues, unsupported } from './values.ts';
 
 function command(raw, location) {
   if (raw == null) return undefined;

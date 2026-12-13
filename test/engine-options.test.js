@@ -14,7 +14,7 @@ import { dockerBackend } from '../src/run/docker.ts';
 import { engineOptionErrors, runtimeProviders } from '../src/run/providers.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.ts';
 import { containerLauncher } from '../src/run/containers.js';
-import { runtimeValues } from '../src/run/values.js';
+import { runtimeValues } from '../src/run/values.ts';
 import { resolveCapabilities } from '../src/trust/capabilities.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
