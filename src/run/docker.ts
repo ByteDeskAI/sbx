@@ -1,18 +1,41 @@
+import type { Duplex } from 'node:stream';
 import { Agent, request } from 'node:http';
 import { createConnection } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { checkIntent, fullId, objectName as volumeId, planIntent } from './docker-intents.js';
+import { checkIntent, fullId, objectName as volumeId, planIntent } from './docker-intents.ts';
 import { RunError } from './errors.ts';
+
+import type { ApiDialect, DockerApi, Execution, Expected, Marks, Observation, Publication, ResourceKind } from './docker-contracts.ts';
+
+interface ResponseData { status: number; value: unknown }
+type RequestOptions = [data: object | undefined, statuses: number[], timeout?: number, binary?: boolean];
+type Method = 'GET' | 'POST' | 'DELETE';
+type Failure = () => RunError;
+
+// JSON is untrusted. Read only the fields required by this operation.
+function field(value: unknown, key: string): unknown {
+  return value && typeof value === 'object' && Object.hasOwn(value, key) ? Reflect.get(value, key) : undefined;
+}
+
+function labels(value: unknown): Marks {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const entries: [string, string][] = [];
+  for (const key of Object.keys(value)) {
+    const item = field(value, key);
+    if (typeof item === 'string') entries.push([key, item]);
+  }
+  return Object.fromEntries(entries);
+}
 
 const maxResponse = 2 * 1024 * 1024;
 const routes = { container: 'containers', volume: 'volumes', network: 'networks' };
 
-function demultiplex(data) {
+function demultiplex(data: Buffer | null): string {
   if (!data?.length) return '';
-  if (data.length < 8 || ![1, 2].includes(data[0]) || data.readUIntBE(1, 3) !== 0) return data.toString('utf8');
-  const chunks = [];
+  if (data.length < 8 || ![1, 2].includes(data[0] ?? -1) || data.readUIntBE(1, 3) !== 0) return data.toString('utf8');
+  const chunks: Buffer[] = [];
   for (let offset = 0; offset + 8 <= data.length;) {
     const end = offset + 8 + data.readUInt32BE(offset + 4);
     chunks.push(data.subarray(offset + 8, end));
@@ -21,11 +44,11 @@ function demultiplex(data) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function execOutput(bytes, unexpected) {
-  const streams = { 1: [], 2: [] };
+function execOutput(bytes: Buffer, unexpected: Failure): Execution {
+  const streams: { 1: Buffer[]; 2: Buffer[] } = { 1: [], 2: [] };
   for (let offset = 0; offset < bytes.length;) {
     if (offset + 8 > bytes.length || bytes.readUIntBE(offset + 1, 3) !== 0 ||
-        ![1, 2, 3].includes(bytes[offset])) throw unexpected();
+        ![1, 2, 3].includes(bytes[offset] ?? -1)) throw unexpected();
     const end = offset + 8 + bytes.readUInt32BE(offset + 4);
     if (end > bytes.length) throw unexpected();
     streams[bytes[offset] === 1 ? 1 : 2].push(bytes.subarray(offset + 8, end));
@@ -35,27 +58,29 @@ function execOutput(bytes, unexpected) {
 }
 
 /** What Docker itself needs. Another engine that serves this API replaces only the entries that differ. */
-const docker = Object.freeze({
+const docker = Object.freeze<ApiDialect>({
   type: 'docker', label: 'Docker', api: '/v1.48', planIntent, checkIntent,
   async identify(get) {
     const value = await get('/info');
-    if (value?.OSType !== 'linux' || Number(value.ServerVersion?.split('.')[0]) < 28 ||
-        !/^\d+\./.test(value.ServerVersion ?? '') ||
-        (process.platform === 'darwin' ? value.OperatingSystem !== 'Docker Desktop' : process.platform !== 'linux') ||
-        typeof value.ID !== 'string' || !value.ID) {
+    const version = field(value, 'ServerVersion');
+    const id = field(value, 'ID');
+    if (field(value, 'OSType') !== 'linux' || typeof version !== 'string' ||
+        !/^\d+\./.test(version) || Number(version.split('.')[0]) < 28 ||
+        (process.platform === 'darwin' ? field(value, 'OperatingSystem') !== 'Docker Desktop' : process.platform !== 'linux') ||
+        typeof id !== 'string' || !id) {
       throw new RunError('ENGINE_UNSUPPORTED', 'Use Docker Engine 28+ on Linux or Docker Desktop with Engine 28+ on macOS.');
     }
-    return value.ID;
+    return id;
   },
 });
 
-export const dockerBackend = (socketPath = '/var/run/docker.sock') => apiBackend(socketPath, docker);
+export const dockerBackend = (socketPath = '/var/run/docker.sock'): DockerApi => apiBackend(socketPath, docker);
 
 /**
  * A runtime over a local Unix socket that serves the Docker Engine API. The dialect names the engine,
  * recognises it, plans its intents and may confirm what a started workload published.
  */
-export function apiBackend(socketPath, dialect) {
+export function apiBackend(socketPath: string, dialect: ApiDialect): DockerApi {
   const { type, label, api, planIntent, checkIntent } = dialect;
   if (typeof socketPath !== 'string' || !isAbsolute(socketPath) || socketPath.includes('\0')) {
     throw new DiscoveryError('ENGINE_SOCKET', `Use an absolute path to an explicitly accepted local ${label} Unix socket.`);
@@ -63,7 +88,7 @@ export function apiBackend(socketPath, dialect) {
   const unavailable = () => new RunError('ENGINE_UNAVAILABLE', `Could not communicate with the accepted local ${label} socket.`);
   const unexpected = () => new RunError('ENGINE_RESPONSE', `${label} returned an unexpected response.`);
 
-  function objectPath(kind, id) {
+  function objectPath(kind: ResourceKind, id: string): string {
     if (!Object.hasOwn(routes, kind) || !(kind === 'volume' ? volumeId : fullId).test(id)) {
       throw new RunError('OWNERSHIP_MISMATCH', `${label} requires an exact recorded object ID.`);
     }
@@ -72,17 +97,18 @@ export function apiBackend(socketPath, dialect) {
 
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
   let opened = false;
-  let identity;
+  let identity: string | undefined;
   // Once identified, this command cannot reconnect to a replacement daemon.
-  agent.createConnection = (_options, callback) => {
-    if (opened) return callback(unavailable());
+  agent.createConnection = () => {
+    if (opened) throw unavailable();
     opened = true;
     return createConnection({ path: socketPath });
   };
 
-  const apiRequest = (method, path, ...rest) => send(method, api + path, ...rest);
+  const apiRequest = (method: Method, path: string, ...rest: RequestOptions): Promise<ResponseData> => send(method, api + path, ...rest);
 
-  async function send(method, path, data, statuses, timeout = 10_000, binary = false) {
+  async function send(method: Method, path: string, data: object | undefined, statuses: number[],
+    timeout = 10_000, binary = false): Promise<ResponseData> {
     const body = data === undefined ? undefined : JSON.stringify(data);
     return new Promise((resolve, reject) => {
       const req = request({
@@ -91,24 +117,25 @@ export function apiBackend(socketPath, dialect) {
           'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body),
         },
       }, (response) => {
-        const chunks = [];
+        const chunks: Buffer[] = [];
         let size = 0;
         response.on('error', () => reject(unavailable()));
-        response.on('data', (chunk) => {
+        response.on('data', (chunk: Buffer) => {
           size += chunk.length;
           if (size > maxResponse) req.destroy(unexpected());
           else chunks.push(chunk);
         });
         response.on('end', () => {
+          if (!response.statusCode) return reject(unexpected());
           if (!statuses.includes(response.statusCode)) {
             // A client error is an answer: the request created nothing. Anything else leaves that open.
             const refused = response.statusCode >= 400 && response.statusCode < 500;
-            reject(new RunError('ENGINE_OPERATION', `${label} refused the requested operation.`, { refused }));
+            reject(Object.assign(new RunError('ENGINE_OPERATION', `${label} refused the requested operation.`), { refused }));
             return;
           }
           try {
             const bytes = size && response.statusCode < 400 ? Buffer.concat(chunks) : null;
-            const value = bytes && (binary ? bytes : JSON.parse(bytes));
+            const value: unknown = bytes && (binary ? bytes : JSON.parse(bytes.toString('utf8')));
             resolve({ status: response.statusCode, value });
           } catch {
             reject(unexpected());
@@ -120,10 +147,10 @@ export function apiBackend(socketPath, dialect) {
     });
   }
 
-  function attachExec(path, signal) {
+  function attachExec(path: string, signal: AbortSignal): Promise<Execution> {
     return new Promise((resolve, reject) => {
       const body = JSON.stringify({ Detach: false, Tty: false });
-      let stream;
+      let stream: Duplex | undefined;
       const abort = () => stream?.destroy(unavailable());
       const req = request({
         socketPath, path: api + path, method: 'POST', agent: false, signal,
@@ -132,15 +159,15 @@ export function apiBackend(socketPath, dialect) {
       });
       req.on('upgrade', (response, socket, head) => {
         stream = socket;
-        const chunks = [];
+        const chunks: Buffer[] = [];
         let size = 0;
         socket.once('error', (error) => reject(error instanceof RunError ? error : unavailable()));
         socket.once('close', () => {
           signal.removeEventListener('abort', abort);
           reject(unavailable());
         });
-        if (response.statusCode !== 101) return socket.destroy(unexpected());
-        function receive(chunk) {
+        if (response.statusCode !== 101) { socket.destroy(unexpected()); return; }
+        function receive(chunk: Buffer): void {
           size += chunk.length;
           if (size > maxResponse) socket.destroy(unexpected());
           else chunks.push(chunk);
@@ -165,29 +192,44 @@ export function apiBackend(socketPath, dialect) {
     });
   }
 
-  async function inspect(kind, id) {
+  function exactId(value: unknown): string {
+    const id = field(value, 'Id');
+    if (typeof id !== 'string' || !fullId.test(id)) throw unexpected();
+    return id;
+  }
+
+  function observed(kind: ResourceKind, item: unknown): Observation {
+    const marks = labels(field(item, 'Labels'));
+    if (kind !== 'volume') return { id: exactId(item), labels: marks };
+    const id = field(item, 'Name');
+    const stamp = field(item, 'CreatedAt');
+    if (typeof id !== 'string' || !volumeId.test(id) || typeof stamp !== 'string' || !stamp) throw unexpected();
+    return { id, labels: marks, stamp };
+  }
+
+  async function inspect(kind: ResourceKind, id: string): Promise<Observation | null> {
     const path = objectPath(kind, id);
     if (kind === 'container') {
-      // An exact-ID summary exposes labels, state and ports without opening the container's config or filesystem.
+      // Read an exact-ID summary without opening the container configuration.
       const filter = encodeURIComponent(JSON.stringify({ id: [id] }));
       const { value } = await apiRequest('GET', `/containers/json?all=1&filters=${filter}`, undefined, [200]);
       if (!Array.isArray(value)) throw unexpected();
-      const item = value.find(({ Id }) => Id === id);
-      if (item) return {
-        id: item.Id, labels: item.Labels, running: item.State === 'running',
-        active: ['running', 'paused', 'restarting'].includes(item.State),
-        // Docker may encode the empty port list as null. Missing or malformed fields still fail.
-        ports: item.Ports === null ? [] : item.Ports,
+      const item: unknown = value.find((row: unknown) => field(row, 'Id') === id);
+      if (!item) return null;
+      const state = field(item, 'State');
+      const ports = field(item, 'Ports');
+      return {
+        ...observed(kind, item), running: state === 'running',
+        active: state === 'running' || state === 'paused' || state === 'restarting',
+        // Only a literal null is Docker's alternate spelling of an empty list.
+        ports: ports === null ? [] : ports,
       };
-      return null;
     }
     const { value } = await apiRequest('GET', path, undefined, [200, 404]);
-    if (!value) return null;
-    if (kind === 'network') return { id: value.Id, labels: value.Labels };
-    return { id: value.Name, labels: value.Labels, stamp: value.CreatedAt };
+    return value === null ? null : observed(kind, value);
   }
 
-  async function confirm(kind, id, expected) {
+  async function confirm(kind: ResourceKind, id: string, expected: Expected): Promise<Observation | null> {
     const actual = await inspect(kind, id);
     if (actual === null) return null;
     if (actual.id !== expected.id || actual.stamp !== expected.stamp ||
@@ -202,43 +244,50 @@ export function apiBackend(socketPath, dialect) {
     close: () => agent.destroy(),
     async identify() {
       // A path that starts with a version is sent as it is. The others get this engine's API version.
-      const get = async (path) => (await send('GET', /^\/v\d/.test(path) ? path : api + path, undefined, [200])).value;
+      const get = async (path: string): Promise<unknown> => (await send('GET', /^\/v\d/.test(path) ? path : api + path, undefined, [200])).value;
       identity ??= `${type}:` + await dialect.identify(get);
       return identity;
     },
     async image(reference) {
       const { value } = await apiRequest('GET', `/images/${encodeURIComponent(reference)}/json`, undefined, [200, 404]);
       if (!value) throw new RunError('IMAGE_NOT_LOCAL', 'The exact approved image reference must already be available locally.');
-      if (!/^sha256:[a-f0-9]{64}$/.test(value.Id) || value.Os !== 'linux') throw unexpected();
-      return { id: value.Id, volumes: Object.keys(value.Config?.Volumes ?? {}) };
+      const id = field(value, 'Id');
+      const volumes = field(field(value, 'Config'), 'Volumes');
+      if (typeof id !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(id) || field(value, 'Os') !== 'linux') throw unexpected();
+      return { id, volumes: Object.keys(volumes ?? {}) };
     },
     // The tags of every local image. A read: nothing is pulled.
     async images() {
       const { value } = await apiRequest('GET', '/images/json', undefined, [200]);
       if (!Array.isArray(value)) throw unexpected();
-      return value.flatMap((item) => (Array.isArray(item?.RepoTags) ? item.RepoTags : []))
-        .filter((tag) => typeof tag === 'string' && !tag.startsWith('<none>'));
+      return value.flatMap((item: unknown): string[] => {
+        const tags = field(item, 'RepoTags');
+        return Array.isArray(tags) ? tags.filter((tag: unknown): tag is string =>
+          typeof tag === 'string' && !tag.startsWith('<none>')) : [];
+      });
     },
     // What `create` would send for each request. Nothing reaches the daemon here.
     plan: async (requests) => requests.map(planIntent),
     async create(intent) {
-      const { kind, name, body, platform } = checkIntent(intent);
+      const checked = checkIntent(intent);
+      const { kind, name, body } = checked;
       if (kind === 'network') {
         const { value } = await apiRequest('POST', '/networks/create', body, [201]);
-        if (!fullId.test(value?.Id)) throw unexpected();
-        return { id: value.Id };
+        return { id: exactId(value) };
       }
       if (kind === 'volume') {
         const { value } = await apiRequest('POST', '/volumes/create', body, [201]);
         // A local volume's opaque key is returned as Name. Docker may return an existing volume
         // on collision, so retain its creation identity and independently verify all marks.
-        if (value?.Name !== name || value.Driver !== 'local' || !value.CreatedAt) throw unexpected();
-        return { id: value.Name, stamp: value.CreatedAt };
+        const stamp = field(value, 'CreatedAt');
+        if (field(value, 'Name') !== name || field(value, 'Driver') !== 'local' ||
+            typeof stamp !== 'string' || !stamp) throw unexpected();
+        return { id: name, stamp };
       }
+      const { platform } = checked;
       const query = `name=${encodeURIComponent(name)}` + (platform ? `&platform=${encodeURIComponent(platform)}` : '');
       const { value } = await apiRequest('POST', `/containers/create?${query}`, body, [201]);
-      if (!fullId.test(value?.Id)) throw unexpected();
-      return { id: value.Id };
+      return { id: exactId(value) };
     },
     inspect,
     // Docker filters by label. Each result is checked again here, mark by mark, before it is returned.
@@ -248,14 +297,10 @@ export function apiBackend(socketPath, dialect) {
       const filters = encodeURIComponent(JSON.stringify({ label: marks.map(([key, value]) => `${key}=${value}`) }));
       const list = kind === 'container' ? '/containers/json?all=1&' : `/${routes[kind]}?`;
       const { value } = await apiRequest('GET', `${list}filters=${filters}`, undefined, [200]);
-      const items = kind === 'volume' ? value?.Volumes ?? [] : value;
+      const items: unknown = kind === 'volume' ? field(value, 'Volumes') ?? [] : value;
       if (!Array.isArray(items)) throw unexpected();
-      return items.filter((item) => marks.every(([key, mark]) => item?.Labels?.[key] === mark)).map((item) => {
-        const found = kind === 'volume'
-          ? { id: item.Name, stamp: item.CreatedAt, labels: item.Labels } : { id: item.Id, labels: item.Labels };
-        if (!(kind === 'volume' ? volumeId : fullId).test(found.id)) throw unexpected();
-        return found;
-      });
+      return items.filter((item: unknown) => marks.every(([key, mark]) => field(field(item, 'Labels'), key) === mark))
+        .map((item: unknown) => observed(kind, item));
     },
     async exec(id, expected, argv, { timeoutMs = 10_000, signal } = {}) {
       const attempt = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
@@ -268,50 +313,67 @@ export function apiBackend(socketPath, dialect) {
         Env: ['LD_PRELOAD=', 'LD_LIBRARY_PATH=', 'LD_AUDIT=', 'GLIBC_TUNABLES=', 'LC_ALL=C'],
       }, [201]);
       attempt.throwIfAborted();
-      if (!fullId.test(created?.Id)) throw unexpected();
-      const path = '/exec/' + created.Id;
+      const execId = exactId(created);
+      const path = '/exec/' + execId;
       // Docker upgrades this stream on a separate connection. Its only target is
       // the exec ID returned by the pinned daemon for the verified container.
       const output = await attachExec(path + '/start', attempt);
-      while (!attempt.aborted) {
+      for (;;) {
+        attempt.throwIfAborted();
         const { value } = await apiRequest('GET', path + '/json', undefined, [200]);
-        if (value?.ID !== created.Id || value.ContainerID !== id || typeof value.Running !== 'boolean') throw unexpected();
-        if (!value.Running) {
-          if (!Number.isInteger(value.ExitCode)) throw unexpected();
-          return { ...output, code: value.ExitCode };
+        const running = field(value, 'Running');
+        if (field(value, 'ID') !== execId || field(value, 'ContainerID') !== id || typeof running !== 'boolean') throw unexpected();
+        if (!running) {
+          const code = field(value, 'ExitCode');
+          if (typeof code !== 'number' || !Number.isInteger(code)) throw unexpected();
+          return { ...output, code };
         }
         await delay(20, undefined, { signal: attempt });
       }
-      attempt.throwIfAborted();
     },
     async logs(id, expected) {
       if (!(await confirm('container', id, expected))) return '';
       const { value } = await apiRequest('GET', objectPath('container', id) +
         '/logs?stdout=1&stderr=1&timestamps=1&tail=60', undefined, [200, 404], 1_000, true);
+      if (value !== null && !Buffer.isBuffer(value)) throw unexpected();
       return demultiplex(value);
     },
     async state(id, expected) {
       if (!(await confirm('container', id, expected))) return null;
       const { value } = await apiRequest('GET', objectPath('container', id) + '/json', undefined, [200, 404]);
       if (!value) return null;
-      if (value.Id !== id || !value.State ||
-          !Object.entries(expected.labels).every(([key, label]) => value.Config?.Labels?.[key] === label)) {
+      const state = field(value, 'State');
+      const marks = field(field(value, 'Config'), 'Labels');
+      if (field(value, 'Id') !== id || !state ||
+          !Object.entries(expected.labels).every(([key, label]) => field(marks, key) === label)) {
         throw new RunError('OWNERSHIP_MISMATCH', `${label} ownership changed before reading workload state.`);
       }
-      const { Running: running, ExitCode: exitCode, Health: health } = value.State;
-      return { running, exitCode, health: health?.Status };
+      const running = field(state, 'Running');
+      const exitCode = field(state, 'ExitCode');
+      const health = field(field(state, 'Health'), 'Status');
+      if (typeof running !== 'boolean' || typeof exitCode !== 'number' ||
+          (health !== undefined && typeof health !== 'string')) throw unexpected();
+      return { running, exitCode, health };
     },
     async start(id, expected) {
       if (!(await confirm('container', id, expected))) throw new RunError('OWNERSHIP_MISMATCH', 'The recorded container disappeared.');
       await apiRequest('POST', objectPath('container', id) + '/start', undefined, [204, 304]);
       const actual = await confirm('container', id, expected);
       if (!actual || !Array.isArray(actual.ports)) throw unexpected();
-      const published = actual.ports.filter(({ PublicPort }) => PublicPort !== undefined).map((port) => ({
-        target: port.PrivatePort, protocol: port.Type, host: port.IP, port: port.PublicPort,
-      }));
+      const published = actual.ports.flatMap((binding: unknown): Publication[] => {
+        if (!binding || typeof binding !== 'object' || Array.isArray(binding)) throw unexpected();
+        const port = field(binding, 'PublicPort');
+        if (port === undefined) return [];
+        const target = field(binding, 'PrivatePort');
+        const protocol = field(binding, 'Type');
+        const host = field(binding, 'IP') ?? (dialect.published ? '' : undefined);
+        if (typeof target !== 'number' || typeof port !== 'number' ||
+            typeof protocol !== 'string' || typeof host !== 'string') throw unexpected();
+        return [{ target, protocol, host, port }];
+      });
       if (!dialect.published) return published;
       const { value } = await apiRequest('GET', objectPath('container', id) + '/json', undefined, [200]);
-      if (value?.Id !== id) throw unexpected();
+      if (field(value, 'Id') !== id) throw unexpected();
       try {
         dialect.published(published, value);
       } catch (error) {

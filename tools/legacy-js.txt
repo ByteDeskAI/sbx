@@ -107,8 +107,6 @@ src/run/child-monitor.js
 src/run/cli.js
 src/run/containers.js
 src/run/control.js
-src/run/docker-intents.js
-src/run/docker.js
 src/run/doctor.js
 src/run/events.js
 src/run/exports.js
