@@ -49,7 +49,7 @@ async function faulty(t, mode) {
   const source = join(root, 'faulty-reader');
   await cp(join(fixtures, 'faulty-reader'), source, { recursive: true });
   const manifest = await readFile(join(source, 'sbx-plugin.yaml'), 'utf8');
-  await writeFile(join(source, 'sbx-plugin.yaml'), manifest.replace('main.js, ok', `main.js, ${mode}`));
+  await writeFile(join(source, 'sbx-plugin.yaml'), manifest.replace('main.mts, ok', `main.mts, ${mode}`));
   await addPlugin(store, source);
   return { ...await installedPlugin(store, 'faulty-reader'), store, tree };
 }

@@ -2,5 +2,5 @@ apiVersion: sbx.plugin/v1alpha1
 name: faulty-reader
 kind: reader
 version: 1.2.3
-command: [node, main.js, ok]
+command: [node, main.mts, ok]
 reads: [Procfile]

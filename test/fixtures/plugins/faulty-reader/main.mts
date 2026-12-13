@@ -4,12 +4,14 @@ import { spawn } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const [mode] = process.argv.slice(2);
-const write = (text) => process.stdout.write(text + '\n');
-const send = (msg) => write(JSON.stringify({ jsonrpc: '2.0', ...msg }));
+const [mode = 'ok'] = process.argv.slice(2);
+const write = (text: string) => process.stdout.write(text + '\n');
+type Id = number | string;
+type Reply = { id: Id; result: object } | { id: Id; error: { code: number; message: string } };
+const send = (msg: Reply | { id: number; method: string; params: object }) => write(JSON.stringify({ jsonrpc: '2.0', ...msg }));
 const row = { id: 'web', role: 'service', argv: ['serve'], location: { file: 'Procfile', line: 1 } };
 
-const faults = {
+const faults: Record<string, (id: Id) => void> = {
   garbage: () => write('this is not JSON'),
   oversize: (id) => send({ id, result: { workloads: [{ ...row, argv: ['x'.repeat(64 * 1024)] }] } }),
   schema: (id) => send({ id, result: { workloads: [{ ...row, privileged: true }] } }),
@@ -32,9 +34,13 @@ const faults = {
   },
 };
 
-createInterface({ input: process.stdin }).on('line', (line) => {
-  const { id, method } = JSON.parse(line);
+createInterface({ input: process.stdin }).on('line', (line: string) => {
+  const request: unknown = JSON.parse(line);
+  if (!request || typeof request !== 'object' || !('method' in request) || typeof request.method !== 'string') return;
+  const { method } = request;
   if (method === 'shutdown') return mode === 'linger' ? setInterval(() => {}, 1000) : process.exit(0);
+  if (!('id' in request) || (typeof request.id !== 'number' && typeof request.id !== 'string')) return;
+  const { id } = request;
   if (method === 'initialize') {
     if (mode === 'silent') return undefined;
     const name = mode === 'renamed' ? 'another-reader' : 'faulty-reader';

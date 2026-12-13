@@ -70,7 +70,7 @@ async function install(box: Box, { mode = 'ok', capabilities = ['build'], passed
   const copy = join(box.root, `copy-${Math.random().toString(16).slice(2)}`, 'plugin');
   await cp(source, copy, { recursive: true });
   const file = join(copy, 'sbx-plugin.yaml');
-  const manifest = (await readFile(file, 'utf8')).replace('main.js, ok', `main.js, ${mode}`)
+  const manifest = (await readFile(file, 'utf8')).replace('main.mts, ok', `main.mts, ${mode}`)
     .replace('capabilities: [build]\n', capabilities.length ? `capabilities: [${capabilities.join(', ')}]\n` : '');
   await writeFile(file, manifest);
   const plugin = await addPlugin(store, copy);

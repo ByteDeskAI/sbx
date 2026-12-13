@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { darwin } from './fixtures/plugins/sample-evidence/darwin.js';
+import { darwin } from './fixtures/plugins/sample-evidence/darwin.mts';
 import { ownedBy } from '../src/plugins/evidence.ts';
 import { evidenceChecks } from '../src/conformance/evidence.ts';
 import { runSuite } from '../src/conformance/harness.ts';

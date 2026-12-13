@@ -2,5 +2,5 @@ apiVersion: sbx.plugin/v1alpha1
 name: sample-image
 kind: image
 version: 0.1.0
-command: [node, main.js, ok]
+command: [node, main.mts, ok]
 capabilities: [build]

@@ -56,7 +56,7 @@ async function install(box, name, { mode = 'ok', args = [], passed = 'test', sto
   await cp(join(fixtures, name), source, { recursive: true });
   const file = join(source, 'sbx-plugin.yaml');
   const manifest = await readFile(file, 'utf8');
-  await writeFile(file, manifest.replace(/main\.js, ok[^\]]*/, ['main.js', mode, ...args].join(', ')));
+  await writeFile(file, manifest.replace(/main\.mts, ok[^\]]*/, ['main.mts', mode, ...args].join(', ')));
   const plugin = await addPlugin(store, source);
   if (passed === 'test') {
     const report = await testPlugin(store, name);
@@ -731,7 +731,7 @@ test('every plug-in a plan uses is pinned in the grant, and a changed one needs 
   assert.equal((await checkTrust({ tree: box.tree }, authority)).grantId, review.reviewId);
 
   // A changed pack: the same name and version, other bytes.
-  await writeFile(join(pack.source, 'main.js'), await readFile(join(pack.source, 'main.js'), 'utf8') + '// changed\n');
+  await writeFile(join(pack.source, 'main.mts'), await readFile(join(pack.source, 'main.mts'), 'utf8') + '// changed\n');
   await cli('plugin', 'remove', 'sample-pack', ...flags);
   assert.equal((await cli('plugin', 'add', pack.source, ...flags)).exitCode, 0);
   // Untested, it is not asked at all. The plan then asks for less than the grant holds.
