@@ -2,7 +2,7 @@ import { chmod, mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
-import { confinedPath } from '../files.js';
+import { confinedPath } from '../files.ts';
 import { configFiles, frontendDirectory, overlayErrors } from '../plan/config.js';
 import { loadRecipes, matchRecipe } from '../recipes/index.js';
 import { draftOverlay, draftVersion, proposalTable } from './draft.js';

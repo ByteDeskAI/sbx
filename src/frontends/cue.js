@@ -1,6 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { readText } from '../files.js';
+import { readText } from '../files.ts';
 import { runTool } from './host.js';
 import { insideTree, refuse, sourcesIn, walkSources } from './scan.js';
 

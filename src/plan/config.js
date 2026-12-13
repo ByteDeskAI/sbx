@@ -5,7 +5,7 @@ import schema from '../../schema/sandbox-v1alpha1.json' with { type: 'json' };
 import next from '../../schema/sandbox-v1alpha2.json' with { type: 'json' };
 import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
-import { confinedPath, isWithin, readText } from '../files.js';
+import { confinedPath, isWithin, readText } from '../files.ts';
 import { frontendFor, frontends, renderConfig } from '../frontends/index.js';
 
 export const apiVersion = schema.properties.apiVersion.const;

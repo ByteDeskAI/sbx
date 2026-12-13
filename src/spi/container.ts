@@ -8,7 +8,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { executableIdentity } from '../trust/identity.js';
 
 export const spiWireVersion = '0.2';
