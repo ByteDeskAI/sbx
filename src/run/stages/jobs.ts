@@ -13,7 +13,7 @@ export async function runJob(ctx: Context, workload: Workload, current?: Current
   const job = jobs.get(workload.id);
   const event = job?.seed ? 'seed' : 'job';
   let result;
-  let failure;
+  let failure: RunError | undefined;
   run.emit(event, { job: workload.id, phase: 'start' });
   if (job?.seed) {
     const report: SeedReport = { seed: options.seed ?? job.seed.seed, tables: [] };
@@ -52,7 +52,8 @@ export async function runJob(ctx: Context, workload: Workload, current?: Current
     const child = await startProcess(ctx, workload, 'native', values.argv(workload.argvData, workload), settings, signal);
     result = await waitCommand(ctx, child, timeout(job?.timeoutMs, 30_000), signal);
   }
-  const code = failure?.code ?? (result?.code === 0 ? null : result ? 'JOB_FAILED' : 'JOB_TIMEOUT');
+  const reason = result?.code === 0 ? null : result ? 'JOB_FAILED' : 'JOB_TIMEOUT';
+  const code = failure?.code ?? reason;
   jobStates.set(workload.id, {
     status: !code ? 'succeeded' : job?.onFailure === 'warn' ? 'warned' : 'failed',
     exitCode: result?.code, at: clock(), ...(code && { reason: code }),
@@ -61,7 +62,10 @@ export async function runJob(ctx: Context, workload: Workload, current?: Current
   run.emit(event, { job: workload.id, phase: 'finish', status: jobStates.get(workload.id)?.status, exitCode: result?.code, code,
     ...(job?.seed && { tables: Object.fromEntries([...Map.groupBy(seeds.get(workload.id)?.tables ?? [], ({ status }) => status)]
       .map(([status, tables]) => [status, tables.length])) }) });
-  if (code && job?.onFailure !== 'warn') throw failure ?? problem(code, workload.id, result?.code);
+  if (job?.onFailure !== "warn") {
+    if (failure) throw failure;
+    if (reason) throw problem(reason, workload.id, result?.code);
+  }
   return !code;
 }
 

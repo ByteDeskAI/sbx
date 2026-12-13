@@ -6,6 +6,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fingerprint, outputTransaction, withBuildLock } from '../builds.ts';
+import { failureCode } from '../recovery.ts';
 import { RunError } from '../errors.ts';
 import { edgesOf, targetOf } from '../preflight.ts';
 import { problem } from '../probes.ts';
@@ -82,7 +83,7 @@ export async function buildBatch(ctx: Context, ids: Set<string>, known: Fingerpr
   } catch (error) {
     if (!(error instanceof RunError)) throw error;
     ctx.buildFailure = error;
-    run.emit('build', { phase: 'finish', builds: built, outcome: signal.aborted ? 'cancelled' : 'failed', code: error.code });
+    run.emit('build', { phase: 'finish', builds: built, outcome: signal.aborted ? 'cancelled' : 'failed', code: failureCode(error) });
     if (initial && error.code !== 'BUILD_FAILED') throw error;
     for (const { id } of selected) {
       failedBuilds.add(id);

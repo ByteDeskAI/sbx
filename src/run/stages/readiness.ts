@@ -36,7 +36,7 @@ export async function awaitReadiness(ctx: Context, workload: Workload, current: 
       if (!(error instanceof RunError)) throw error;
       if (!current.triedPorts?.size || current.triedPorts.size >= 3 || current.readyAt !== undefined ||
           error.code !== 'WORKLOAD_EXITED' || error.exitCode !== 98) {
-        if (!signal.aborted) run.emit('probe', { step: workload.id, outcome: 'failed', code: error.code });
+        if (!signal.aborted) run.emit('probe', { step: workload.id, outcome: 'failed', code: failureCode(error) });
         throw error;
       }
       await retire(ctx, current.child);

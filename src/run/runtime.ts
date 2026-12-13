@@ -111,7 +111,7 @@ async function execute(checked: Checked<Prepared>, options: Options, authority: 
       status: () => ({ status: liveStatus(ctx) }),
       // Stops the run as a stop file does, once the reply that accepts the request has left.
       drain(_signal, replied) {
-        replied.then(() => cancel.abort());
+        void replied.then(() => cancel.abort());
         return { accepted: true };
       },
     });
