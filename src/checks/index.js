@@ -1,4 +1,4 @@
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { httpAssertion } from '../run/checks.js';
 import { problem } from '../run/probes.js';
 import { references } from '../run/values.js';

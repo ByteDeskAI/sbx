@@ -1,4 +1,4 @@
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { RunError } from '../run/errors.ts';
 import { mysqlSeeder } from './mysql.js';
 import { postgresSeeder } from './postgres.js';

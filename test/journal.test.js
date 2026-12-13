@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createRegistry } from '../src/providers/registry.js';
+import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
 import { marks, objectName } from '../src/run/store.js';
 import { ownedDirectory } from '../src/trust/identity.js';

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { checkRunners, checkType } from '../src/checks/index.js';
 import { checkImageCapabilities, imageCapabilities, imageNeeds, imageSources, requireImageCapability } from '../src/images/index.js';
 import { compilePlan } from '../src/plan/compiler.js';
-import { createRegistry } from '../src/providers/registry.js';
+import { createRegistry } from '../src/providers/registry.ts';
 import { containerLauncher } from '../src/run/containers.js';
 import { prepareRuntime } from '../src/run/preflight.js';
 import { runtimeValues } from '../src/run/values.js';

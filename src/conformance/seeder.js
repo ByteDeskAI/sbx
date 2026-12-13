@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createRegistry } from '../providers/registry.js';
+import { createRegistry } from '../providers/registry.ts';
 import { columnTypes } from '../seed/generate.js';
 import { seedWith } from '../seed/steps.js';
 import { declare } from './harness.js';

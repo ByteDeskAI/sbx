@@ -1,5 +1,5 @@
 import { readInventory } from '../inventory.js';
-import { failures, flag, list, text } from './options.js';
+import { failures, flag, list, text } from './options.ts';
 
 const source = { tree: text, compose: text };
 const plan = { ...source, config: text, profile: text, input: list, 'plugin-store': text };
