@@ -14,8 +14,8 @@ import { runtimeValues } from '../src/run/values.js';
 import { secretSources } from '../src/secrets/index.js';
 import { openRunStore, stores } from '../src/store/index.js';
 import { reviewTrust } from '../src/trust/index.js';
-import { imageEngine } from './conformance/images.js';
-import { entropy } from './conformance/secrets.js';
+import { imageEngine } from './conformance/images.ts';
+import { entropy } from './conformance/secrets.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 
