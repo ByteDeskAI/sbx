@@ -9,7 +9,7 @@ import { readTree } from '../tree.ts';
 import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.ts';
 import { compileEngineOptions } from './engines.js';
 import { classifyEnvironment, coverEnvFiles, makeEnvironmentRules } from './environment.js';
-import { expandOverlay, parseCliInputs, resolvePositiveSelection } from './expand.js';
+import { expandOverlay, parseCliInputs, resolvePositiveSelection } from './expand.ts';
 import { checkGraph, runnable } from './graph.js';
 import {
   compileChecks, compileJobs, compileListeners, compileOutputs, compileRoutes, compileWorkloadValues, matchRouteTarget, readListeners,

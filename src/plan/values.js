@@ -1,6 +1,6 @@
 import { isExpression } from '../compose/fields.ts';
 import { entries, fail, own, projectPath } from './config.ts';
-import { coerceCliInputValue } from './expand.js';
+import { coerceCliInputValue } from './expand.ts';
 
 const intrinsicTypes = {
   host: 'string', port: 'port', hostPort: 'port', origin: 'url',

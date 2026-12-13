@@ -3,7 +3,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Data, YamlNode } from '../compose/yaml.ts';
 import type { SourceLocation } from '../errors.ts';
 import type { Source } from '../frontends/contracts.ts';
-import type { OverlayData } from './overlay.ts';
+import type { OverlayData, TemplateService } from './overlay.ts';
 import { schemaLocation } from '../wiring/settings.ts';
 import { Ajv, type ErrorObject } from 'ajv';
 import schema from '../../schema/sandbox-v1alpha1.json' with { type: 'json' };
@@ -19,7 +19,7 @@ export interface Overlay<T = OverlayData> {
   file: string | null;
   version: string;
   at(...keys: Key[]): SourceLocation;
-  node?(...keys: Key[]): YamlNode;
+  node?(...keys: Key[]): YamlNode | undefined;
   frontend?: Source;
 }
 interface ReadOptions { check?: boolean; signal?: AbortSignal | undefined }
@@ -33,6 +33,11 @@ export const maxConfigBytes = 512 * 1024;
 export const detectedVersion = next.properties.apiVersion.const;
 const ajv = new Ajv({ allErrors: true, ownProperties: true, strict: true, strictRequired: false, strictTypes: false });
 const validators = { [apiVersion]: ajv.compile<OverlayData>(schema), [detectedVersion]: ajv.compile<OverlayData>(next) };
+
+const validateTemplate = ajv.compile<TemplateService>({ definitions: next.definitions, $ref: '#/definitions/templateService' });
+export function isTemplate(value: Data): value is TemplateService {
+  return validateTemplate(value);
+}
 
 export function fail(code: string, message: string, location?: SourceLocation): never {
   throw new DiscoveryError(code, message, location);
