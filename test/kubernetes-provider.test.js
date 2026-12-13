@@ -361,7 +361,7 @@ test('a namespace is deleted only while it has the recorded UID, and the API ser
 
   // A malformed object with the right UID must not authorize deletion.
   await f.update((state) => { state.objects[path].metadata.name = [namespace]; });
-  await assert.rejects(engine.remove('network', id, own), coded('ENGINE_RESPONSE'));
+  await assert.rejects(f.open().remove('network', id, own), coded('ENGINE_RESPONSE'));
   assert.deepEqual(await f.calls('delete'), []);
   await f.update((state) => { state.objects[path].metadata.name = namespace; });
 
