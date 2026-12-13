@@ -1,8 +1,15 @@
+import type { ColumnType, ForeignKey } from './contracts.ts';
+import type { Data } from '../compose/yaml.ts';
+import { required, nameOf, numberOf, sorted, entry, rows as resultRows } from './model.ts';
+import type { Execute } from './client.ts';
+import type { Table, Row, Settings, Report, Seeder, Sql } from './contracts.ts';
 import { RunError } from '../run/errors.ts';
 import { commandClient, plainTimestamp, replyRows, sqlText } from './client.ts';
-import { GenerationError, maxTableRows, tableKey } from './generate.js';
-import { maxTables, seedWith } from './steps.js';
+import { GenerationError, maxTableRows, tableKey } from './generate.ts';
+import { maxTables, seedWith } from './steps.ts';
 
+interface NativeColumn { dataType: string; columnType?: string; length?: number | null; precision?: number | null; scale?: number | null }
+type CatalogTable = Table & { foreignKeys: ForeignKey[] };
 const loginName = /^[A-Za-z_][A-Za-z0-9_-]{0,62}$/;
 const systemSchemas = ['information_schema', 'mysql', 'performance_schema', 'sys'];
 const plain = /^[ -&(-[\]-~]*$/; // Printable ASCII without the quote and the backslash.
@@ -11,17 +18,17 @@ const created = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
 // The mysql client reads a backslash as an escape inside any quoted text, also inside backticks,
 // where the server does not. The SQL sent here therefore never holds a backslash: a name with one
 // is refused and a value with one is written in hex.
-export function identifier(value) {
+export function identifier(value: string): string {
   if (sqlText(value).includes('\\')) throw new GenerationError('SEED_INVALID_VALUE');
   return '`' + value.replaceAll('`', '``') + '`';
 }
 
-const quoted = (text) => plain.test(sqlText(text)) ? "'" + text + "'" : "_utf8mb4 X'" + Buffer.from(text).toString('hex') + "'";
+const quoted = (text: string) => plain.test(sqlText(text)) ? "'" + text + "'" : "_utf8mb4 X'" + Buffer.from(text).toString('hex') + "'";
 
 // The calendar repeats every 28 years, so a date past the TIMESTAMP range moves back and stays valid.
-const inRange = (text) => text.replace(/^(20(?:3[89]|[4-9]\d))(?=-)/, (year) => String(year - 28));
+const inRange = (text: string) => text.replace(/^(20(?:3[89]|[4-9]\d))(?=-)/, (year) => String(Number(year) - 28));
 
-export function literal(value, column) {
+export function literal(value: unknown, column?: ColumnType): string {
   if (value === null || value === undefined) return 'NULL';
   if (typeof value === 'boolean') return value ? '1' : '0';
   if (typeof value === 'number') {
@@ -40,42 +47,42 @@ export function literal(value, column) {
   return quoted(text);
 }
 
-const integers = { smallint: 'int2', mediumint: 'int4', int: 'int4', integer: 'int4', bigint: 'int8' };
+const integers: Record<string, string> = { smallint: 'int2', mediumint: 'int4', int: 'int4', integer: 'int4', bigint: 'int8' };
 const texts = ['tinytext', 'text', 'mediumtext', 'longtext'];
 const binaries = ['binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob'];
 const same = ['date', 'time', 'json', 'uuid'];
 
 // Maps a column of information_schema.COLUMNS to the generator's type names.
-export function columnType({ dataType, columnType: full = '', length, precision, scale }) {
+export function columnType({ dataType, columnType: full = '', length, precision, scale }: NativeColumn): ColumnType {
   const type = String(dataType).toLowerCase();
   // The generator's smallest integer exceeds TINYINT, so every TINYINT is filled as a 0 or 1 flag.
   if (type === 'tinyint' || type === 'boolean') return { type: 'bool' };
   if (integers[type]) return { type: integers[type] };
-  if (type === 'decimal') return { type: 'numeric', precision, scale };
+  if (type === 'decimal') return { type: 'numeric', ...(precision !== undefined && { precision }), ...(scale !== undefined && { scale }) };
   if (type === 'float') return { type: 'float4' };
   if (type === 'double') return { type: 'float8' };
   if (type === 'bit') return { type: 'bit', length: precision ?? 1 };
-  if (type === 'char') return { type: 'bpchar', length };
-  if (type === 'varchar') return { type: 'varchar', length };
+  if (type === 'char') return { type: 'bpchar', ...(length !== undefined && { length }) };
+  if (type === 'varchar') return { type: 'varchar', ...(length !== undefined && { length }) };
   if (texts.includes(type)) return { type: 'text' };
-  if (binaries.includes(type)) return { type: 'bytea', length };
+  if (binaries.includes(type)) return { type: 'bytea', ...(length !== undefined && { length }) };
   if (type === 'datetime' || type === 'timestamp') return { type: 'timestamp', native: type };
   if (same.includes(type)) return { type };
   if (type === 'inet4') return { type: 'inet' };
   if (type === 'enum' || type === 'set') {
-    const labels = [...String(full).matchAll(/'((?:[^']|'')*)'/g)].map(([, label]) => label.replaceAll("''", "'"));
+    const labels = [...String(full).matchAll(/'((?:[^']|'')*)'/g)].map(([, label]) => required(label).replaceAll("''", "'"));
     // A SET label cannot hold a comma, so one label is also a valid SET value.
     return labels.length ? { type: 'enum', labels } : { type: 'unsupported' };
   }
   return { type: 'unsupported' };
 }
 
-const qualified = ({ schema, name }) => identifier(schema) + '.' + identifier(name);
-const list = (values) => values.map((value) => quoted(value)).join(', ');
+const qualified = ({ schema, name }: Table) => identifier(schema) + '.' + identifier(name);
+const list = (values: string[]) => values.map((value) => quoted(value)).join(', ');
 
-function catalogSQL(schemas) {
-  const wanted = (column) => `${column} IN (${list(schemas)}) AND ${column} NOT IN (${list(systemSchemas)})`;
-  const from = (view, column = 'TABLE_SCHEMA') => `FROM information_schema.${view} WHERE ${wanted(column)}`;
+function catalogSQL(schemas: string[]) {
+  const wanted = (column: string) => `${column} IN (${list(schemas)}) AND ${column} NOT IN (${list(systemSchemas)})`;
+  const from = (view: string, column = 'TABLE_SCHEMA') => `FROM information_schema.${view} WHERE ${wanted(column)}`;
   return [
     `SELECT JSON_ARRAY('table', TABLE_SCHEMA, TABLE_NAME, DATE_FORMAT(CREATE_TIME, '%Y-%m-%d %H:%i:%s'))
       ${from('TABLES')} AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_SCHEMA, TABLE_NAME LIMIT ${maxTables + 1}`,
@@ -96,24 +103,21 @@ function catalogSQL(schemas) {
   ].join(';\n');
 }
 
-const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-const flag = (value) => value === 1 || value === true;
+
+const flag = (value: unknown) => value === 1 || value === true;
 
 // Builds the table model from the tagged catalog rows.
-export function catalogModel(rows) {
-  const tables = new Map();
-  const at = (schema, name) => tables.get(tableKey(schema, name));
-  const indexes = new Map();
-  const keys = new Map();
-  const entry = (groups, table, name, start) => {
-    if (!groups.has(table)) groups.set(table, new Map());
-    if (!groups.get(table).has(name)) groups.get(table).set(name, start);
-    return groups.get(table).get(name);
-  };
-  for (const [tag, schema, name, ...rest] of rows) {
+export function catalogModel(rows: Data[][]): Table[] {
+  const tables = new Map<string, CatalogTable>();
+  const at = (schema: string, name: string) => tables.get(tableKey(schema, name));
+  const indexes = new Map<Table, Map<string, (string | null)[]>>();
+  const keys = new Map<Table, Map<string, ForeignKey>>();
+  for (const [tag, db, relation, ...rest] of rows) {
+    const schema = nameOf(db);
+    const name = nameOf(relation);
     if (tag === 'table') {
       const [stamp] = rest;
-      if (stamp !== null && !created.test(stamp)) throw new RunError('SEED_CATALOG', 'MySQL returned an invalid table identity.');
+      if (stamp !== null && (typeof stamp !== 'string' || !created.test(stamp))) throw new RunError('SEED_CATALOG', 'MySQL returned an invalid table identity.');
       tables.set(tableKey(schema, name), { schema, name, created: stamp, columns: [], unique: [], foreignKeys: [] });
       continue;
     }
@@ -122,27 +126,27 @@ export function catalogModel(rows) {
     if (tag === 'column') {
       const [column, dataType, full, notNull, hasDefault, identity, generated, length, precision, scale] = rest;
       table.columns.push({
-        name: column, notNull: flag(notNull), default: flag(hasDefault), identity: flag(identity), generated: flag(generated),
-        ...columnType({ dataType, columnType: full, length, precision, scale }),
+        name: nameOf(column), notNull: flag(notNull), default: flag(hasDefault), identity: flag(identity), generated: flag(generated),
+        ...columnType({ dataType: nameOf(dataType), columnType: nameOf(full), length: numberOf(length),
+          precision: numberOf(precision), scale: numberOf(scale) }),
       });
     } else if (tag === 'index') {
       const [index, column, part] = rest;
       // A prefix or an expression is not a unique column.
-      entry(indexes, table, index, []).push(column === null || part !== null ? null : column);
+      entry(indexes, table, nameOf(index), []).push(column === null || part !== null ? null : nameOf(column));
     } else if (tag === 'key') {
       const [constraint, column, targetSchema, target, references] = rest;
-      const key = entry(keys, table, constraint, { schema: targetSchema, table: target, match: 'simple', columns: [], references: [] });
-      key.columns.push(column);
-      key.references.push(references);
+      const key = entry(keys, table, nameOf(constraint), { schema: nameOf(targetSchema), table: nameOf(target), match: 'simple', columns: [], references: [] });
+      key.columns.push(nameOf(column));
+      key.references.push(nameOf(references));
     } else if (tag === 'json') {
       const column = table.columns.find((item) => item.name === rest[0]);
       if (column?.type === 'text') column.type = 'json';
     }
   }
-  const sorted = (groups) => [...groups ?? []].toSorted(([a], [b]) => compare(a, b)).map(([, item]) => item);
   const model = [...tables.values()];
   for (const table of model) {
-    table.unique = sorted(indexes.get(table)).flatMap((columns) => columns.includes(null) ? [] : [{ columns, nullsNotDistinct: false }]);
+    table.unique = sorted(indexes.get(table)).flatMap((columns) => columns.every((value): value is string => value !== null) ? [{ columns, nullsNotDistinct: false }] : []);
     table.foreignKeys = sorted(keys.get(table));
   }
   // A referenced table in another database is read for its keys and never written.
@@ -158,7 +162,7 @@ export function catalogModel(rows) {
 }
 
 // A table that was dropped and created again has a new creation time.
-function unchanged(table) {
+function unchanged(table: Table) {
   if (table.created === undefined) return '1 = 1';
   if (table.created !== null && !created.test(table.created)) {
     throw new RunError('SEED_CATALOG', 'MySQL returned an invalid table identity.');
@@ -168,9 +172,9 @@ function unchanged(table) {
     AND DATE_FORMAT(CREATE_TIME, '%Y-%m-%d %H:%i:%s') <=> ${table.created === null ? 'NULL' : quoted(table.created)}) = 1`;
 }
 
-const existsSQL = (table) => `SELECT JSON_ARRAY(EXISTS (SELECT 1 FROM ${qualified(table)}))`;
+const existsSQL = (table: Table) => `SELECT JSON_ARRAY(EXISTS (SELECT 1 FROM ${qualified(table)}))`;
 
-function keysSQL(table, columns) {
+function keysSQL(table: Table, columns: string[]) {
   const types = new Map(table.columns.map((column) => [column.name, column]));
   // Text keeps exact numerics. Bytes use the generator's \x form, written here without a backslash.
   const values = columns.map((name) => {
@@ -184,10 +188,10 @@ function keysSQL(table, columns) {
     ORDER BY ${columns.map(identifier).join(', ')} LIMIT ${maxTableRows}`;
 }
 
-export function buildInsert(table, rows) {
+export function buildInsert(table: Table, rows: Row[]): string {
   if (!rows.length) return '';
   const types = new Map(table.columns?.map((column) => [column.name, column]));
-  const columns = Object.keys(rows[0]);
+  const columns = Object.keys(required(rows[0]));
   const values = rows.map((row) => '(' + columns.map((name) => literal(row[name], types.get(name))).join(', ') + ')');
   return 'INSERT INTO ' + qualified(table) + ' (' + columns.map(identifier).join(', ') + ') VALUES ' + values.join(', ');
 }
@@ -195,9 +199,9 @@ export function buildInsert(table, rows) {
 // MySQL has no anonymous block, so the branch is a prepared statement chosen by an expression.
 // The write lock keeps other sessions out between the empty check and the insert. A failed
 // statement ends the client, which closes the session and rolls the transaction back.
-function tableSQL(table, rows) {
+function tableSQL(table: Table, rows: Row[]) {
   const insert = buildInsert(table, rows) || 'DO 0';
-  const text = (sql) => "'" + sql.replaceAll("'", "''") + "'";
+  const text = (sql: string) => "'" + sql.replaceAll("'", "''") + "'";
   return [
     'SET autocommit = 0',
     `LOCK TABLES ${qualified(table)} WRITE`,
@@ -237,26 +241,26 @@ exec "$sbx_client" --no-defaults --protocol=SOCKET --socket=/var/run/mysqld/mysq
 
 // MySQL limits SELECT with max_execution_time, in milliseconds. MariaDB limits every statement with
 // max_statement_time, in seconds. Each server runs only its own comment.
-const session = (remaining) => [
+const session = (remaining: number) => [
   "SET SESSION lock_wait_timeout = 5, innodb_lock_wait_timeout = 5, time_zone = '+00:00', group_concat_max_len = 4294967295",
   `/*!50708 SET SESSION max_execution_time = ${remaining} */`,
   `/*M!100101 SET SESSION max_statement_time = ${Math.max(1, Math.ceil(remaining / 1000))} */`,
 ].join(';\n');
 
-function mysql(settings, execute, signal, timeoutMs) {
+function mysql(settings: Settings, execute: Execute, signal: AbortSignal, timeoutMs?: number): Sql {
   if (![settings.user, settings.name].every((name) => typeof name === 'string' && loginName.test(name))) {
     throw new RunError('SEED_CONNECTION', 'The MySQL user and database must be literal names.');
   }
   return commandClient({
-    label: 'MySQL', client: 'mysql',
-    argv: (sql, remaining) => ['/bin/sh', '-c', script, 'sbx-seed', settings.user, settings.name, session(remaining) + ';\n' + sql],
+    client: 'mysql',
+    argv: (sql, remaining) => ['/bin/sh', '-c', script, 'sbx-seed', required(settings.user), required(settings.name), session(remaining) + ';\n' + sql],
     reply(result, late) {
       if (result.code === 0) return replyRows(result.stdout, 'MySQL');
       // The message after the code can quote row values, so only the code and SQLSTATE are read.
       const [, code, state, statement] = /^ERROR (\d+) \(([0-9A-Z]{5})\)( at line \d+)?:/m.exec(result.stderr) ?? [];
-      if (['3024', '1969'].includes(code)) throw late();
-      if (statement) throw new RunError('SEED_QUERY', 'MySQL refused a seed query.', { sqlstate: state });
-      if (['1045', '1698'].includes(code)) {
+      if (['3024', '1969'].includes(code ?? '')) throw late();
+      if (statement) throw new RunError('SEED_QUERY', 'MySQL refused a seed query.', { ...(state && { sqlstate: state }) });
+      if (['1045', '1698'].includes(code ?? '')) {
         throw new RunError('SEED_PASSWORD_REQUIRED',
           'Use a MySQL user whose password the image keeps in its environment, or one that logs in over the socket without a password.');
       }
@@ -267,23 +271,23 @@ function mysql(settings, execute, signal, timeoutMs) {
 
 // The MySQL and MariaDB dialect. It reaches the database only through the engine's exec, running
 // the mysql or mariadb client over the container's Unix socket. It never opens a host port.
-export const mysqlSeeder = Object.freeze({
+export const mysqlSeeder = Object.freeze<Seeder>({
   type: 'mysql',
   label: 'MySQL',
   // A MySQL schema is a database. The seed fills the one it connects to unless the overlay names others.
-  schemas: (settings) => [settings.name],
+  schemas: (settings) => [required(settings.name)],
   connect: mysql,
-  catalog: async (query, settings) => catalogModel(await query(catalogSQL(settings.schemas))),
-  hasRows: async (query, table) => Boolean((await query(existsSQL(table)))[0]?.[0]),
-  keys: (query, table, columns) => query(keysSQL(table, columns)),
+  catalog: async (query, settings) => catalogModel(resultRows(await query(catalogSQL(settings.schemas)))),
+  hasRows: async (query, table) => Boolean(resultRows(await query(existsSQL(table)))[0]?.[0]),
+  keys: async (query, table, columns) => resultRows(await query(keysSQL(table, columns))),
   async insert(query, table, rows) {
-    const [[status, count, committed] = []] = await query(tableSQL(table, rows));
-    return committed ? { status, rows: Number(count) } : {};
+    const [[status, count, committed] = []] = resultRows(await query(tableSQL(table, rows)));
+    return committed && typeof status === 'string' ? { status, rows: Number(count) } : {};
   },
   readable: () => true,
   excluded: () => undefined,
 });
 
-export function seedDatabase(settings, report, execute, signal, timeoutMs) {
+export function seedDatabase(settings: Settings, report: Report, execute: Execute, signal: AbortSignal, timeoutMs?: number): Promise<void> {
   return seedWith(mysqlSeeder, settings, report, execute, signal, timeoutMs);
 }

@@ -10,9 +10,9 @@ when its suite passes.
 | Processes | `runtime.js`, with `workloads: 'native'` | `runtimeProviders` in `src/run/providers.js` |
 | Source reader | `source.js` | `sourceReaders` in `src/sources/index.js` |
 | Recipes | `recipes.js` | `recipeProviders` in `src/recipes/index.js` |
-| Seeder | `seeder.js` | `seeders` in `src/seed/index.js` |
+| Seeder | `seeder.js` | `seeders` in `src/seed/index.ts` |
 | Evidence | `evidence.js` | `evidenceSources` in `src/run/ownership.js` |
-| Images | `images.js` | `imageSources` in `src/images/index.js` |
+| Images | `images.js` | `imageSources` in `src/images/index.ts` |
 | Secrets | `secrets.js` | `secretSources` in `src/secrets/index.js` |
 | Checks | `checks.js` | `checkRunners` in `src/checks/index.ts` |
 | Store | `store.js` | `stores` in `src/store/index.js` |
@@ -22,7 +22,7 @@ The checks of the first five ports live in `src/conformance/`, which ships in th
 `node:test`. `sbx plugin test` runs them from there. The files here wrap them for `node:test`.
 
 A suite is a function. It takes a name and a factory for your provider, and it registers
-`node:test` tests. `test/conformance.test.js` calls every suite for the built-in providers. Add
+`node:test` tests. `test/conformance.test.mts` calls every suite for the built-in providers. Add
 your provider there, or call the suite from your own test file.
 
 ## Runtime
@@ -55,13 +55,13 @@ unsafe sample are refused in `plan`, before a workload exists. Run it against th
 `fakes.ts` first. Then run it against a real engine:
 
 ```sh
-SBX_TEST_DOCKER=1 SBX_TEST_DOCKER_SOCKET=/var/run/docker.sock node --test test/conformance.test.js
+SBX_TEST_DOCKER=1 SBX_TEST_DOCKER_SOCKET=/var/run/docker.sock node --test test/conformance.test.mts
 ```
 
 Podman runs the same suite. Run it on Linux, beside the Podman service:
 
 ```sh
-SBX_TEST_PODMAN=1 SBX_TEST_PODMAN_SOCKET="$XDG_RUNTIME_DIR/podman/podman.sock" node --test test/conformance.test.js
+SBX_TEST_PODMAN=1 SBX_TEST_PODMAN_SOCKET="$XDG_RUNTIME_DIR/podman/podman.sock" node --test test/conformance.test.mts
 ```
 
 A runtime that declares `find` is also tested on its lookup by ownership marks. An object created

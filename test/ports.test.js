@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkRunners, checkType } from '../src/checks/index.ts';
-import { checkImageCapabilities, imageCapabilities, imageNeeds, imageSources, requireImageCapability } from '../src/images/index.js';
+import { checkImageCapabilities, imageCapabilities, imageNeeds, imageSources, requireImageCapability } from '../src/images/index.ts';
 import { compilePlan } from '../src/plan/compiler.js';
 import { createRegistry } from '../src/providers/registry.ts';
 import { containerLauncher } from '../src/run/containers.js';
@@ -14,8 +14,8 @@ import { runtimeValues } from '../src/run/values.js';
 import { secretSources } from '../src/secrets/index.js';
 import { openRunStore, stores } from '../src/store/index.js';
 import { reviewTrust } from '../src/trust/index.js';
-import { imageEngine } from './conformance/images.js';
-import { entropy } from './conformance/secrets.js';
+import { imageEngine } from './conformance/images.ts';
+import { entropy } from './conformance/secrets.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 

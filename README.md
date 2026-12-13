@@ -232,14 +232,14 @@ and never names a tool itself.
 | --- | --- | --- | --- | --- | --- |
 | `runtime` | `docker`, `podman`, `kubernetes` | Yes: `bindings.runtime`, or `--docker-socket` | `runtime` | `test/conformance/runtime.ts` | Creates, starts, watches and removes the container workloads of a run. One engine for each run. |
 | `processes` | `native` | Yes: `bindings.processes` | None | `test/conformance/runtime.ts`, with `workloads: 'native'` | Starts, watches and stops native programs. It is the runtime port for native workloads. |
-| `source reader` | `compose`, `overlay` | No. The overlay's `source.kind` selects it. | `reader` | `test/conformance/source.js` | Turns repo files into inventory rows. |
-| `recipe` | `builtin`, `repo` | No. Every source is asked. | `recipe-pack` | `test/conformance/recipes.js` | Supplies safe defaults for known images. |
-| `seeder` | `postgres`, `mysql`, `sqlite` | No. `seed.seeder` on a job or a recipe selects it. | `seeder` | `test/conformance/seeder.js` | Fills an empty database with generated rows. |
-| `evidence` | `linux`, `darwin` | Yes: `bindings.evidence`, by type name | `evidence` | `test/conformance/evidence.js` | Proves that a listener belongs to the run. |
-| `image source` | `preloaded` | No. `imageSource` on a container selects it. | `image` | `test/conformance/images.js` | Resolves an image reference to the exact ID on the engine. `preloaded` never pulls and never builds. |
-| `secret source` | `generated` | No | None | `test/conformance/secrets.js` | Makes the random test values and test logins of one run. |
-| `check runner` | `http`, `command` | No. `runner` on an HTTP check selects a plug-in. | `check` | `test/conformance/checks.js` | Runs one declared check and answers pass or fail with a code. |
-| `store` | `local-files` | No | None | `test/conformance/store.js` | Keeps run records, locks, private files and grants in private directories. |
+| `source reader` | `compose`, `overlay` | No. The overlay's `source.kind` selects it. | `reader` | `test/conformance/source.ts` | Turns repo files into inventory rows. |
+| `recipe` | `builtin`, `repo` | No. Every source is asked. | `recipe-pack` | `test/conformance/recipes.ts` | Supplies safe defaults for known images. |
+| `seeder` | `postgres`, `mysql`, `sqlite` | No. `seed.seeder` on a job or a recipe selects it. | `seeder` | `test/conformance/seeder.ts` | Fills an empty database with generated rows. |
+| `evidence` | `linux`, `darwin` | Yes: `bindings.evidence`, by type name | `evidence` | `test/conformance/evidence.ts` | Proves that a listener belongs to the run. |
+| `image source` | `preloaded` | No. `imageSource` on a container selects it. | `image` | `test/conformance/images.ts` | Resolves an image reference to the exact ID on the engine. `preloaded` never pulls and never builds. |
+| `secret source` | `generated` | No | None | `test/conformance/secrets.ts` | Makes the random test values and test logins of one run. |
+| `check runner` | `http`, `command` | No. `runner` on an HTTP check selects a plug-in. | `check` | `test/conformance/checks.ts` | Runs one declared check and answers pass or fail with a code. |
+| `store` | `local-files` | No | None | `test/conformance/store.ts` | Keeps run records, locks, private files and grants in private directories. |
 | `agent` | `none`, `acp`, `spi` | Yes: `ai.agent` / `ai.harnesses`, in machine or private settings only | None | None. `test/agent.test.js` and `test/acp-enhance.test.js` cover it. | Asks an AI agent for suggested facts or schema-validated `--acp` output filtering. Optional and off by default. See [Suggestions from an agent](#suggestions-from-an-agent). |
 
 `sbx providers ls` prints the first ten rows with their registered types. It
@@ -3098,9 +3098,9 @@ systemd, because Podman runs health checks from systemd timers. The
 
 | Variable | Also set | Runs | Needs |
 | --- | --- | --- | --- |
-| `SBX_TEST_DOCKER=1` | `SBX_TEST_DOCKER_SOCKET`, default `/var/run/docker.sock` | `test/docker.test.js`, `test/conformance.test.js`, `test/seed.test.js`, `test/seeders.test.js` | Docker Engine 28+, or Docker Desktop with Engine 28+. `busybox:1.37`. For the seeders: `mysql:8.4`, `mariadb:11.8` and `keinos/sqlite3:latest`, or the images named by `SBX_TEST_MYSQL_IMAGE`, `SBX_TEST_MARIADB_IMAGE` and `SBX_TEST_SQLITE_IMAGE`. |
-| `SBX_TEST_PODMAN=1` | `SBX_TEST_PODMAN_SOCKET`, required | `test/conformance.test.js`, `test/podman.test.js` | Linux, beside a Podman 6.2+ service. `busybox:1.37`. |
-| `SBX_TEST_KUBERNETES=1` | `SBX_TEST_KUBECTL` and `SBX_TEST_KUBE_CONTEXT`, required. `SBX_TEST_KUBECONFIG`, optional. | `test/kubernetes.test.js`, `test/conformance.test.js` | A local cluster with `busybox:1.37` on its nodes. |
+| `SBX_TEST_DOCKER=1` | `SBX_TEST_DOCKER_SOCKET`, default `/var/run/docker.sock` | `test/docker.test.js`, `test/conformance.test.mts`, `test/seed.test.js`, `test/seeders.test.js` | Docker Engine 28+, or Docker Desktop with Engine 28+. `busybox:1.37`. For the seeders: `mysql:8.4`, `mariadb:11.8` and `keinos/sqlite3:latest`, or the images named by `SBX_TEST_MYSQL_IMAGE`, `SBX_TEST_MARIADB_IMAGE` and `SBX_TEST_SQLITE_IMAGE`. |
+| `SBX_TEST_PODMAN=1` | `SBX_TEST_PODMAN_SOCKET`, required | `test/conformance.test.mts`, `test/podman.test.js` | Linux, beside a Podman 6.2+ service. `busybox:1.37`. |
+| `SBX_TEST_KUBERNETES=1` | `SBX_TEST_KUBECTL` and `SBX_TEST_KUBE_CONTEXT`, required. `SBX_TEST_KUBECONFIG`, optional. | `test/kubernetes.test.js`, `test/conformance.test.mts` | A local cluster with `busybox:1.37` on its nodes. |
 | `SBX_TEST_CUE`, `SBX_TEST_JSONNET`, `SBX_TEST_PKL` | Each is the absolute path of that evaluator. | The real-evaluator cases of `test/frontends.test.js` | CUE v0.18.0, go-jsonnet v0.22.0 or Pkl 0.33.1 are the tested versions. |
 
 ```sh
@@ -3112,10 +3112,10 @@ SBX_TEST_DOCKER=1 SBX_TEST_DOCKER_SOCKET=/var/run/docker.sock \
   node --test test/docker.test.js test/seed.test.js test/seeders.test.js
 
 SBX_TEST_PODMAN=1 SBX_TEST_PODMAN_SOCKET="$XDG_RUNTIME_DIR/podman/podman.sock" \
-  node --test test/conformance.test.js test/podman.test.js
+  node --test test/conformance.test.mts test/podman.test.js
 
 SBX_TEST_KUBERNETES=1 SBX_TEST_KUBECTL=/usr/local/bin/kubectl SBX_TEST_KUBE_CONTEXT=kind-sbx \
-  node --test test/kubernetes.test.js test/conformance.test.js
+  node --test test/kubernetes.test.js test/conformance.test.mts
 # SBX_TEST_KUBECONFIG=/abs/kubeconfig selects a kubeconfig other than ~/.kube/config
 
 SBX_TEST_CUE=/opt/homebrew/bin/cue SBX_TEST_JSONNET=/opt/homebrew/bin/jsonnet \
@@ -3130,7 +3130,7 @@ publication, and prints the IDs it creates and verifies removed.
 Each port has one suite in [`test/conformance/`](test/conformance/README.md),
 written as a function that takes a provider factory. The table under
 [Ports and providers](#ports-and-providers) names each file.
-`test/conformance.test.js` runs every suite for the built-in providers. The
+`test/conformance.test.mts` runs every suite for the built-in providers. The
 runtime suite runs against an in-memory fake engine by default, and against a
 real Docker, Podman or Kubernetes engine with the variables above.
 

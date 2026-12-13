@@ -1,3 +1,21 @@
+import type { Server } from 'node:net';
+interface Handle { guard: number; monitor: number; pid: number }
+interface Listener { handle: Handle; port: number; stop(): Promise<void> }
+interface Options {
+  source: {
+    type: string;
+    listenerOwned(handle: Handle, port: number, signal: AbortSignal, candidates: Set<number>): Promise<boolean>;
+  };
+  platform?: string;
+  start?(directory: string): Promise<Listener>;
+  skip?: string | boolean;
+}
+function portOf(server: Server): number {
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  return address.port;
+}
+import type { Harness, Suite } from './harness.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -10,10 +28,10 @@ const listening = `const server = require('node:net').createServer();
 server.listen(0, '127.0.0.1', () => console.log('port=' + server.address().port));`;
 
 // Starts a listener in a process group that sbx guards, the way a native workload runs.
-async function guardedListener(directory) {
+async function guardedListener(directory: string): Promise<Listener> {
   const adapter = processAdapter();
   const run = { workPath: directory, recordProcess: async () => {}, retireProcess: async () => {} };
-  const port = Promise.withResolvers();
+  const port = Promise.withResolvers<number>();
   let output = '';
   const handle = await adapter.start(run, { executable: process.execPath, args: ['-e', listening], cwd: directory, env: {} },
     (chunk) => {
@@ -21,12 +39,13 @@ async function guardedListener(directory) {
       const found = /port=(\d+)/.exec(output);
       if (found) port.resolve(Number(found[1]));
     }, AbortSignal.timeout(30_000));
-  handle.exit.then(() => port.reject(new Error('The listener stopped early: ' + output)));
+  void handle.exit.then(() => port.reject(new Error('The listener stopped early: ' + output)));
   const stop = async () => {
     await adapter.stop(handle);
     await adapter.forget(handle, directory);
   };
   try {
+    assert.ok(handle.guard && handle.pid);
     return { handle: { guard: handle.guard, monitor: handle.identity.pid, pid: handle.pid }, port: await port.promise, stop };
   } catch (error) {
     await stop();
@@ -45,16 +64,16 @@ async function guardedListener(directory) {
  * @param {(directory: string) => Promise<{handle: object, port: number, stop: Function}>} [options.start]
  *   Starts a guarded listener. `handle` is `{ guard, monitor, pid }`.
  */
-export const evidenceChecks = (name, options) => declare((api) => evidenceSuite(api, name, options));
+export const evidenceChecks = (name: string, options: Options): Suite => declare((api) => evidenceSuite(api, name, options));
 
-function evidenceSuite({ describe, it, before, after }, name, { source, platform = source.type, start = guardedListener, skip = false }) {
+function evidenceSuite({ describe, it, before, after }: Harness, name: string, { source, platform = source.type, start = guardedListener, skip = false }: Options) {
   const elsewhere = platform !== process.platform && `this source reads ${platform}, and the host is ${process.platform}`;
   describe(`evidence conformance: ${name}`, { skip: skip || elsewhere, timeout: 60_000 }, () => {
-    let directory;
-    let owned;
-    let foreign;
+    let directory: string;
+    let owned: Listener;
+    let foreign: Server;
     // A source may fail to answer on a busy host. That is "unknown", so the suite asks again.
-    async function ask(handle, port, candidates = new Set()) {
+    async function ask(handle: Handle, port: number, candidates = new Set<number>()) {
       for (let attempt = 1; ; attempt++) {
         try {
           return await source.listenerOwned(handle, port, AbortSignal.timeout(10_000), candidates);
@@ -64,7 +83,7 @@ function evidenceSuite({ describe, it, before, after }, name, { source, platform
       }
     }
     // Unknown is not owned: a source that cannot tell may answer false or fail, and never true.
-    const closed = async (handle, port) => {
+    const closed = async (handle: Handle, port: number) => {
       const answer = await source.listenerOwned(handle, port, AbortSignal.timeout(10_000), new Set()).catch(() => undefined);
       assert.notEqual(answer, true);
     };
@@ -74,30 +93,30 @@ function evidenceSuite({ describe, it, before, after }, name, { source, platform
       owned = await start(directory);
       // This test process is outside the guarded group, so its listener is foreign.
       foreign = createServer();
-      await new Promise((resolve) => foreign.listen(0, '127.0.0.1', resolve));
+      await new Promise<void>((resolve) => foreign.listen(0, '127.0.0.1', resolve));
     });
     after(async () => {
       await owned?.stop();
-      await new Promise((resolve) => foreign ? foreign.close(resolve) : resolve());
+      await new Promise<void>((resolve) => foreign ? foreign.close(() => resolve()) : resolve());
       if (directory) await rm(directory, { recursive: true, force: true });
     });
 
     it('answers true for a listener the run\'s own group holds', async () => {
       assert.equal(typeof source.listenerOwned, 'function');
-      const candidates = new Set();
+      const candidates = new Set<number>();
       assert.equal(await ask(owned.handle, owned.port, candidates), true);
       assert.equal(await ask(owned.handle, owned.port, candidates), true, 'earlier candidates do not change the answer');
     });
 
     it('answers false for a foreign listener', async () => {
-      assert.equal(await ask(owned.handle, foreign.address().port), false);
+      assert.equal(await ask(owned.handle, portOf(foreign)), false);
     });
 
     it('answers false when nothing listens', async () => {
       const probe = createServer();
-      await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-      const { port } = probe.address();
-      await new Promise((resolve) => probe.close(resolve));
+      await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+      const port = portOf(probe);
+      await new Promise<void>((resolve) => probe.close(() => resolve()));
       assert.equal(await ask(owned.handle, port), false);
     });
 
