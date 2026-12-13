@@ -1,0 +1,29 @@
+name: Issue reference
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  issues: read
+
+jobs:
+  issue:
+    # Keep the existing required check on main while using GitHub Issues directly.
+    name: key-check / validate
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the closing reference names an open issue in this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          issue=$(jq -er '(.pull_request.body // "") | capture("(?im)^Closes #(?<id>[1-9][0-9]*)[ \\t\\r]*$").id' "$GITHUB_EVENT_PATH") || {
+            echo "::error::Include Closes #<issue> on its own line in the PR body."
+            exit 1
+          }
+          gh api "repos/$GITHUB_REPOSITORY/issues/$issue" |
+            jq -e '.state == "open" and (has("pull_request") | not)' >/dev/null || {
+              echo "::error::Expected an open issue in this repository."
+              exit 1
+            }
