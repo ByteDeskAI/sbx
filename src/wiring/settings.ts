@@ -8,7 +8,7 @@ import schema from '../../schema/config-v1alpha1.json' with { type: 'json' };
 import { commandName } from '../branding.ts';
 import { type Data, type DataObject, type YamlNode, decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError, type SourceLocation } from '../errors.ts';
-import { isWithin, readText } from '../files.js';
+import { isWithin, readText } from '../files.ts';
 
 export const settingsVersion = schema.properties.apiVersion.const;
 export const sharedSettings = `.${commandName}/config.yaml`;

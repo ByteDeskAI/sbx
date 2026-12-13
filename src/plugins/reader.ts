@@ -2,7 +2,7 @@ import type { Options } from './provider.ts';
 import type { ReaderRow } from './methods.ts';
 import type { SourceLocation } from '../errors.ts';
 
-interface Selection { reader: string; location: SourceLocation }
+interface Selection { reader: string; location?: SourceLocation | undefined }
 interface InventoryRow {
   id: string;
   role: 'long-running';
@@ -17,7 +17,7 @@ interface InventoryRow {
   command?: string[];
 }
 interface ReaderResult { workloads: ReaderRow[] }
-interface Inventory {
+export interface Inventory {
   source: {
     kind: 'plugin'; reader: string; version: string; sha256: string;
     reads: readonly string[]; files: string[];
@@ -29,7 +29,7 @@ interface Reader { type: string; read(): Promise<Inventory> }
 type Files = Record<string, string>;
 import { resolve } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { confinedPath, readText } from '../files.js';
+import { confinedPath, readText } from '../files.ts';
 import { fail } from './errors.ts';
 import { selectPlugin } from './provider.ts';
 
@@ -76,7 +76,7 @@ export function inventoryRows(reply: ReaderResult, files: Files, name: string): 
  * machine's store supplies it. `plugins.pins` holds the versions a grant approved, when one applies.
  */
 export async function pluginSourceReader(root: string, { reader: name, location }: Selection, { roots = [root], ...options }: Options = {}): Promise<Reader> {
-  const provider = await selectPlugin('reader', name, { ...options, roots, location });
+  const provider = await selectPlugin('reader', name, { ...options, roots, ...(location && {location}) });
   return {
     type: name,
     async read() {
@@ -86,7 +86,7 @@ export async function pluginSourceReader(root: string, { reader: name, location 
         const files = await gather(root, reads);
         if (!Object.keys(files).length) {
           fail('SOURCE_NOT_FOUND', `The tree holds none of the files the reader "${name}" reads: ${reads.join(', ')}.`,
-            { location });
+            location ? { location } : {});
         }
         const reply = await session.read({ files });
         const { version, sha256 } = provider.plugin;

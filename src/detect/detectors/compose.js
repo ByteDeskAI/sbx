@@ -1,4 +1,4 @@
-import { parseCompose } from '../../compose/reader.js';
+import { parseCompose } from '../../compose/reader.ts';
 import { fact } from '../facts.js';
 import { eachFile } from '../text.js';
 

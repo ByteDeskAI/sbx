@@ -1,9 +1,9 @@
 import { relative, resolve, sep } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { confinedPath } from '../files.js';
+import { confinedPath } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { loadRecipes, matchRecipe } from '../recipes/index.js';
-import { readTree } from '../tree.js';
+import { readTree } from '../tree.ts';
 import { composeDetector } from './detectors/compose.js';
 import { ciDetectors } from './detectors/ci-services.js';
 import { devContainersDetector } from './detectors/dev-containers.js';

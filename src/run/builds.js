@@ -3,7 +3,7 @@ import { cp, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { projectPath } from '../plan/config.js';
 import { ownedDirectory } from '../trust/identity.js';
 import { RunError } from './errors.ts';

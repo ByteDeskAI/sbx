@@ -1,4 +1,4 @@
-import { isExpression } from '../compose/fields.js';
+import { isExpression } from '../compose/fields.ts';
 import { entries, fail, own } from './config.js';
 
 export function coverEnvFiles(workload, config, active, issues) {

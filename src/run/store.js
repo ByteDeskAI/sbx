@@ -3,7 +3,7 @@ import { link, lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin, readText } from '../files.js';
+import { isWithin, readText } from '../files.ts';
 import { ownedDirectory, sameIdentity } from '../trust/identity.js';
 import { RunError } from './errors.ts';
 import { runId, uuidPattern } from '../domain/identity.ts';
