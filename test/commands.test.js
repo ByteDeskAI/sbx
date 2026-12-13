@@ -13,7 +13,7 @@ import { RunError } from '../src/run/errors.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.js');
-const names = ['inventory', 'doctor', 'validate', 'plan', 'init', 'trust', 'up', 'ls', 'status', 'check', 'logins', 'logs', 'down', 'gc',
+const names = ['inventory', 'doctor', 'validate', 'plan', 'init', 'trust', 'up', 'ls', 'status', 'check', 'logins', 'logs', 'down', 'gc', 'volume',
   'recipes', 'providers', 'config', 'detect', 'plugin', 'spi'];
 
 const help = `Usage:
@@ -41,6 +41,9 @@ const help = `Usage:
   sbx logs <run-id> [--run-store <directory>] [--tree <directory>]
   sbx down [<run-id>] [--run-store <directory>] [--tree <directory>] [--docker-socket <path>]
   sbx gc [--run-store <directory>] [--tree <directory>] [--docker-socket <path>] [--apply]
+  sbx volume ls [--run-store <directory>] [--tree <directory>] [--profile <name>]
+  sbx volume inspect <source> [--run-store <directory>] [--tree <directory>] [--profile <name>] [--docker-socket <path>]
+  sbx volume rm <source> --confirm <id> [--run-store <directory>] [--tree <directory>] [--profile <name>] [--docker-socket <path>]
   sbx recipes [--tree <directory>]
   sbx providers ls [--tree <directory>] [--profile <name>] [--docker-socket <path>]
   sbx providers test [<instance>] [--tree <directory>] [--profile <name>] [--docker-socket <path>]
@@ -73,7 +76,7 @@ async function run(registry, ...argv) {
 test('the registry lists the built-in commands, each with its own flags, usage and execution', () => {
   assert.deepEqual(commands.list().map(({ type }) => type), names);
   assert.deepEqual(commands.types(), [...names].sort());
-  assert.equal(builtinCommands.length, 20);
+  assert.equal(builtinCommands.length, 21);
   const fallbacks = Object.values(failures);
   for (const command of commands.list()) {
     assert.equal(commands.get(command.type), command);

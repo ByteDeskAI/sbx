@@ -542,6 +542,29 @@ Other providers refuse persistent storage. Omitting `lifecycle` or
 setting it to `run` keeps the existing disposable behavior. A run-scoped volume
 can be deleted by teardown or garbage collection.
 
+### Inspect, back up and remove a retained volume
+
+```sh
+sbx volume ls
+sbx volume inspect state --profile dev
+```
+
+Listing reads the private journal for this checkout. Inspect verifies the
+selected Docker engine, creation stamp and ownership marks. Use the same
+`--tree`, `--run-store`, profile and Docker settings as the original run.
+The JSON result lists the logical source, opaque ID, profile, state and lease.
+
+Before removing storage, quiesce application writers, take an application-native
+backup including consumer or transaction state, and verify its checksum outside
+the run store. Restore into an empty volume in an isolated checkout with seed
+scripts disabled. Compare application records and checkpoints, restart, and
+repeat the comparison. Keep the original volume until recovery is proven.
+
+After teardown, `sbx volume rm state --profile dev --confirm <id>` deletes the
+verified, inactive volume permanently. Substitute the ID from inspect.
+The next startup can create empty storage. Missing, replaced or leased volumes
+are refused. Neither `down` nor `gc` authorizes deletion.
+
 ### The default Compose plan
 
 `compose-local` keeps conventional commands, ordered dependencies, numeric and
