@@ -118,7 +118,7 @@ async function recordingDaemon(t, base, declared = {}) {
       const [id] = JSON.parse(url.searchParams.get('filters')).id;
       const item = objects.get(id);
       return reply(200, item?.group === 'containers'
-        ? [{ Id: id, Labels: item.labels, State: item.state, Ports: item.ports ?? [] }] : []);
+        ? [{ Id: id, Labels: item.labels, State: item.state, Ports: item.ports?.length ? item.ports : null }] : []);
     }
     const item = objects.get(name);
     if (item?.group !== group) return reply(404, { message: 'absent' });
@@ -245,4 +245,8 @@ test('Docker engine options add only the fields they name to the same requests',
   Object.assign(container.body.HostConfig, { Memory: 536870912, NanoCpus: 2e9, Tmpfs: { '/tmp': 'size=8388608' } });
   Object.assign(container.body, { User: '1000', StopSignal: 'SIGINT' });
   assert.deepEqual(requests, expected);
+});
+
+test('Docker reports null Ports for a started workload with no exposed or published ports', async (t) => {
+  await record(t, { compose: 'services:\n  worker: {image: "example.invalid/worker:1"}\n', volumes: {} });
 });

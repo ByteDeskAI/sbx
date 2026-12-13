@@ -176,7 +176,8 @@ export function apiBackend(socketPath, dialect) {
       if (item) return {
         id: item.Id, labels: item.Labels, running: item.State === 'running',
         active: ['running', 'paused', 'restarting'].includes(item.State),
-        ports: item.Ports,
+        // Docker may encode the empty port list as null. Missing or malformed fields still fail.
+        ports: item.Ports === null ? [] : item.Ports,
       };
       return null;
     }
