@@ -1,3 +1,6 @@
+import type { Machine } from '../wiring/contracts.ts';
+import type { DataObject } from '../compose/yaml.ts';
+import { registered, type Descriptor, type Transports, type Transport } from './registration.ts';
 import { decodeResponse } from './wire.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -11,42 +14,50 @@ import { executableIdentity } from '../trust/identity.js';
 export const spiWireVersion = '0.2';
 
 const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
-const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+interface ParsedSemver { major: number; minor: number; patch: number; pre: readonly string[] }
+export interface ProviderRecord {
+  readonly descriptor: Descriptor;
+  readonly file: string;
+  readonly contractVersion: string;
+  readonly parsedVer: ParsedSemver;
+}
+interface Filter {
+  readonly contractRange?: string | undefined;
+  readonly requiredFeatures?: readonly string[];
+}
+interface ResolutionOptions extends Filter {
+  readonly env?: NodeJS.ProcessEnv;
+  readonly preferredId?: string;
+}
+interface Candidate {
+  readonly id: string;
+  readonly status: 'eligible' | 'skipped';
+  readonly reason?: string;
+  readonly contractVersion: string;
+  readonly priority: number;
+}
+interface Resolution {
+  readonly provider: ProviderRecord | null;
+  readonly tier: 'env' | 'user-binding' | 'auto-priority' | 'fallback';
+  readonly directive: string;
+  readonly candidates: readonly Candidate[];
+}
+interface CallOptions {
+  readonly roots?: readonly string[];
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+}
+export type Outcome<T = object> =
+  | { readonly ok: true; readonly provider: string; readonly transport: Transport; readonly result: T }
+  | { readonly ok: false; readonly provider?: string; readonly error: { readonly code: string; readonly message: string } };
 
-/**
- * @typedef {object} ParsedSemver
- * @property {number} major
- * @property {number} minor
- * @property {number} patch
- * @property {readonly string[]} pre
- */
+const isMap = (value: unknown): value is DataObject => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/**
- * @typedef {object} SpiProviderDescriptor
- * @property {string} id
- * @property {string} contract
- * @property {string} [contractVersion]
- * @property {string} [name]
- * @property {string} [version]
- * @property {boolean} [enabled]
- * @property {number} [priority]
- * @property {readonly string[]} [features]
- * @property {string} [transport]
- * @property {Record<string, readonly string[]>} [opRouting]
- * @property {Record<string, unknown>} [static]
- * @property {{registryFile?: string, harnessesDir?: string, workspacesDir?: string, maxStalenessMs?: number}} [state]
- * @property {{command: string, args?: readonly string[], timeoutMs?: number}} [exec]
- * @property {{state?: object, static?: object, exec?: object}} [transports]
- * @property {{mode?: string, path?: string}} [health]
- */
 
-/**
- * @param {unknown} raw
- * @returns {ParsedSemver | null}
- */
-export function parseSemver(raw) {
+
+export function parseSemver(raw: unknown): ParsedSemver | null {
   const match = String(raw ?? '').trim().match(semverPattern);
-  if (!match) return null;
+  if (!match || match[4]?.split('.').some(id => !id || /^0\d+$/.test(id))) return null;
   return {
     major: Number(match[1]),
     minor: Number(match[2]),
@@ -55,33 +66,38 @@ export function parseSemver(raw) {
   };
 }
 
-function compareSemver(a, b) {
+function compareSemver(a: ParsedSemver, b: ParsedSemver) {
   if (a.major !== b.major) return a.major - b.major;
   if (a.minor !== b.minor) return a.minor - b.minor;
   if (a.patch !== b.patch) return a.patch - b.patch;
   if (!a.pre.length && !b.pre.length) return 0;
   if (!a.pre.length) return 1;
   if (!b.pre.length) return -1;
-  return a.pre.join('.').localeCompare(b.pre.join('.'));
+  for (const [index, left] of a.pre.entries()) {
+    const right = b.pre[index];
+    if (right === undefined) return 1;
+    if (left === right) continue;
+    const numericLeft = /^\d+$/.test(left);
+    const numericRight = /^\d+$/.test(right);
+    if (numericLeft !== numericRight) return numericLeft ? -1 : 1;
+    if (numericLeft && left.length !== right.length) return left.length - right.length;
+    return left < right ? -1 : 1;
+  }
+  return a.pre.length - b.pre.length;
 }
 
-function defaultContractVersion(contractId) {
+function defaultContractVersion(contractId: string) {
   const epoch = String(contractId).slice(String(contractId).lastIndexOf('@') + 1);
   return epoch.startsWith('0.') ? `${epoch}.0` : `${epoch}.0.0`;
 }
 
-function matchesEpoch(contractId, ver) {
+function matchesEpoch(contractId: string, ver: ParsedSemver) {
   const epoch = String(contractId).slice(String(contractId).lastIndexOf('@') + 1);
   if (epoch.startsWith('0.')) return ver.major === 0 && ver.minor === Number(epoch.slice(2));
   return ver.major === Number(epoch);
 }
 
-/**
- * @param {string | ParsedSemver} version
- * @param {string | null | undefined} range
- * @returns {boolean}
- */
-export function satisfiesSemver(version, range) {
+export function satisfiesSemver(version: string | ParsedSemver, range?: string): boolean {
   if (!range || range === '*') return true;
   const sv = typeof version === 'string' ? parseSemver(version) : version;
   if (!sv) return false;
@@ -90,7 +106,7 @@ export function satisfiesSemver(version, range) {
   const op = match[1] || '=';
   const target = parseSemver(match[2]);
   if (!target) return false;
-  if (sv.pre.length && (sv.major !== target.major || sv.minor !== target.minor || sv.patch !== target.patch)) {
+  if (sv.pre.length && (!target.pre.length || sv.major !== target.major || sv.minor !== target.minor || sv.patch !== target.patch)) {
     return false;
   }
   const cmp = compareSemver(sv, target);
@@ -109,52 +125,32 @@ export function satisfiesSemver(version, range) {
   return false;
 }
 
-/**
- * Resolves the Harness SPI home directory, keeping test `configHome` hermetic automatically.
- *
- * @param {{spiHome?: string, configHome?: string, env?: NodeJS.ProcessEnv, home?: string}} [options]
- * @returns {string}
- */
-export function resolveSpiHome({ spiHome, configHome, env = process.env, home = homedir() } = {}) {
+export function resolveSpiHome({ spiHome, configHome, env = process.env, home = homedir() }: Machine = {}): string {
   if (spiHome) return spiHome;
-  if (env.HARNESS_SPI_HOME && isAbsolute(env.HARNESS_SPI_HOME)) return env.HARNESS_SPI_HOME;
+  if (env['HARNESS_SPI_HOME'] && isAbsolute(env['HARNESS_SPI_HOME'])) return env['HARNESS_SPI_HOME'];
   if (configHome) return join(configHome, 'harness-spi');
-  if (env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME)) return join(env.XDG_CONFIG_HOME, 'harness-spi');
+  if (env['XDG_CONFIG_HOME'] && isAbsolute(env['XDG_CONFIG_HOME'])) return join(env['XDG_CONFIG_HOME'], 'harness-spi');
   return join(home, '.config', 'harness-spi');
 }
 
-/**
- * Converts a contract ID like `harness-discovery@1` or `agent-invocation@0.1` into its
- * `HARNESS_SPI_BIND_*` environment variable name.
- *
- * @param {string} contractId
- * @returns {string}
- */
-export function contractBindEnvName(contractId) {
-  const [name, epoch = '1'] = String(contractId).split('@');
+export function contractBindEnvName(contractId: string): string {
+  const [name = '', epoch = '1'] = String(contractId).split('@');
   const cleanName = name.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase();
   const cleanEpoch = 'V' + epoch.replace(/\./g, '_');
   return `HARNESS_SPI_BIND_${cleanName}_${cleanEpoch}`;
 }
 
-async function readJsonSafe(path) {
+async function readJsonSafe(path: string): Promise<DataObject | null> {
   try {
     const raw = await readFile(path, 'utf8');
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     return isMap(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
-/**
- * Lists all provider descriptors registered for `contractId` under `spiHome`.
- *
- * @param {string} spiHome
- * @param {string} contractId
- * @returns {Promise<Array<{descriptor: SpiProviderDescriptor, file: string, contractVersion: string, parsedVer: ParsedSemver}>>}
- */
-export async function listContractProviders(spiHome, contractId) {
+export async function listContractProviders(spiHome: string, contractId: string): Promise<ProviderRecord[]> {
   const dir = join(spiHome, 'contracts', contractId, 'providers');
   let entries;
   try {
@@ -162,12 +158,12 @@ export async function listContractProviders(spiHome, contractId) {
   } catch {
     return [];
   }
-  const providers = [];
+  const providers: ProviderRecord[] = [];
   for (const name of entries.sort()) {
     if (!name.endsWith('.json')) continue;
     const file = join(dir, name);
     const descriptor = await readJsonSafe(file);
-    if (!descriptor || typeof descriptor.id !== 'string' || descriptor.contract !== contractId) continue;
+    if (!registered(descriptor, contractId)) continue;
     const contractVersion = typeof descriptor.contractVersion === 'string'
       ? descriptor.contractVersion
       : defaultContractVersion(contractId);
@@ -180,7 +176,7 @@ export async function listContractProviders(spiHome, contractId) {
   return providers;
 }
 
-function isEligible(record, { contractRange, requiredFeatures = [] } = {}) {
+function isEligible(record: ProviderRecord, { contractRange, requiredFeatures = [] }: Filter = {}): { ok: boolean; reason?: string } {
   const { descriptor, parsedVer } = record;
   if (descriptor.enabled === false) return { ok: false, reason: 'disabled' };
   if (!satisfiesSemver(parsedVer, contractRange)) return { ok: false, reason: 'version-mismatch' };
@@ -191,19 +187,11 @@ function isEligible(record, { contractRange, requiredFeatures = [] } = {}) {
   return { ok: true };
 }
 
-/**
- * Resolves a singleton Harness SPI provider using machine-safe precedence:
- * explicit preferredId -> `HARNESS_SPI_BIND_*` env -> user `bindings.json` -> `auto-priority` -> `fallback`.
- *
- * @param {string} spiHome
- * @param {string} contractId
- * @param {{env?: NodeJS.ProcessEnv, contractRange?: string, requiredFeatures?: readonly string[], preferredId?: string}} [options]
- */
-export async function resolveSingletonProvider(spiHome, contractId, options = {}) {
+export async function resolveSingletonProvider(spiHome: string, contractId: string, options: ResolutionOptions = {}): Promise<Resolution> {
   const { env = process.env, contractRange, requiredFeatures = [], preferredId } = options;
   const all = await listContractProviders(spiHome, contractId);
-  const eligible = [];
-  const candidates = [];
+  const eligible: ProviderRecord[] = [];
+  const candidates: Candidate[] = [];
   for (const rec of all) {
     const check = isEligible(rec, { contractRange, requiredFeatures });
     candidates.push({
@@ -232,68 +220,59 @@ export async function resolveSingletonProvider(spiHome, contractId, options = {}
   }
 
   const bindings = await readJsonSafe(join(spiHome, 'bindings.json'));
-  const boundEntry = isMap(bindings?.contracts) ? bindings.contracts[contractId] : undefined;
-  const boundId = typeof boundEntry === 'string' ? boundEntry : (isMap(boundEntry) ? boundEntry.provider : undefined);
+  const boundEntry = isMap(bindings?.['contracts']) ? bindings['contracts'][contractId] : undefined;
+  const boundId = typeof boundEntry === 'string' ? boundEntry : (isMap(boundEntry) ? boundEntry['provider'] : undefined);
   if (typeof boundId === 'string' && boundId) {
     const match = eligible.find((r) => r.descriptor.id === boundId) ?? null;
     if (match) return { provider: match, tier: 'user-binding', directive: `bindings.json:${boundId}`, candidates };
   }
 
-  if (eligible.length > 0) {
+  if (eligible[0]) {
     return { provider: eligible[0], tier: 'auto-priority', directive: 'priority', candidates };
   }
   return { provider: null, tier: 'fallback', directive: 'none', candidates };
 }
 
-/**
- * Resolves all eligible providers for a `collection` or `pipeline` contract in priority order.
- */
-export async function resolveOrderedProviders(spiHome, contractId, options = {}) {
+export async function resolveOrderedProviders(spiHome: string, contractId: string, options: Filter = {}): Promise<ProviderRecord[]> {
   const all = await listContractProviders(spiHome, contractId);
   return all.filter((rec) => isEligible(rec, options).ok);
 }
 
-function getTransportConfig(descriptor, kind) {
+function getTransportConfig<K extends keyof Transports>(descriptor: Descriptor, kind: K): Transports[K] | null {
   return descriptor.transports?.[kind] ?? descriptor[kind] ?? null;
 }
 
-/**
- * @typedef {{roots?: readonly string[], timeoutMs?: number, signal?: AbortSignal}} TransportOptions
- */
 
-/**
- * @param {SpiProviderDescriptor} descriptor
- * @param {string} op
- * @param {object} params
- * @param {TransportOptions} [options]
- * Executes a v0.2 NDJSON `exec` provider call inside a clean, detached process group.
- * Refuses any executable inside `roots` (checkout roots).
- */
-export async function invokeExecTransport(descriptor, op, params, { roots = [], timeoutMs = 5_000, signal } = {}) {
+export async function invokeExecTransport<P extends object>(descriptor: Descriptor, op: string, params: P,
+  { roots = [], timeoutMs = 5_000, signal }: CallOptions = {}): Promise<Outcome> {
   if (signal?.aborted) return { ok: false, error: { code: 'ABORTED', message: 'SPI invocation aborted.' } };
   const execCfg = getTransportConfig(descriptor, 'exec');
-  if (!isMap(execCfg) || typeof execCfg.command !== 'string' || !isAbsolute(execCfg.command)) {
+  if (!execCfg || typeof execCfg.command !== 'string' || !isAbsolute(execCfg.command)) {
     return { ok: false, error: { code: 'UNAVAILABLE', message: `Provider "${descriptor.id}" has no valid absolute exec command.` } };
   }
-  const checkOutside = (candidate) => {
+  const checkOutside = (candidate: string) => {
     for (const root of roots) {
       if (root && isWithin(root, candidate)) {
         throw new DiscoveryError('SPI_UNSAFE_PROVIDER', 'An SPI provider executable cannot live inside the checkout.');
       }
     }
   };
-  let verified;
+  let executable: string;
   try {
-    verified = await executableIdentity(execCfg.command, 'SPI_UNAVAILABLE', checkOutside);
-    for (const arg of (Array.isArray(execCfg.args) ? execCfg.args : [])) {
+    const verified: unknown = await executableIdentity(execCfg.command, 'SPI_UNAVAILABLE', checkOutside);
+    if (!verified || typeof verified !== 'object' || !('path' in verified) || typeof verified.path !== 'string') {
+      throw new DiscoveryError('SPI_UNAVAILABLE', 'Provider has no verified executable.');
+    }
+    executable = verified.path;
+    for (const arg of (execCfg.args ?? [])) {
       if (typeof arg === 'string' && isAbsolute(arg)) checkOutside(arg);
     }
   } catch (err) {
-    return { ok: false, error: { code: err.code ?? 'UNAVAILABLE', message: err.message } };
+    return { ok: false, error: { code: err instanceof DiscoveryError ? String(err.code) : 'UNAVAILABLE',
+      message: err instanceof Error ? err.message : 'Provider unavailable.' } };
   }
 
   const effectiveTimeout = Math.min(Math.max(Number(execCfg.timeoutMs ?? timeoutMs) || timeoutMs, 250), 30_000);
-  const home = await mkdtemp(join(tmpdir(), 'sbx-spi-'));
   const reqId = randomUUID();
   const payload = JSON.stringify({
     spi: spiWireVersion,
@@ -304,10 +283,11 @@ export async function invokeExecTransport(descriptor, op, params, { roots = [], 
     context: {},
   }) + '\n';
 
-  return new Promise((resolve) => {
+  const home = await mkdtemp(join(tmpdir(), 'sbx-spi-'));
+  return new Promise<Outcome>((resolve) => {
     let settled = false;
     let stdout = '';
-    const child = spawn(verified.path, Array.isArray(execCfg.args) ? execCfg.args : [], {
+    const child = spawn(executable, execCfg.args ?? [], {
       cwd: home,
       env: {
         PATH: '/usr/bin:/bin',
@@ -328,13 +308,14 @@ export async function invokeExecTransport(descriptor, op, params, { roots = [], 
       } catch {}
     };
 
-    const finish = (outcome) => {
+    const finish = (outcome: Outcome) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
       killGroup();
-      rm(home, { recursive: true, force: true }).finally(() => resolve(outcome));
+      void rm(home, { recursive: true, force: true }).then(() => resolve(outcome), () =>
+        resolve({ ok: false, error: { code: 'UNAVAILABLE', message: 'Could not clean up SPI session.' } }));
     };
 
     const onAbort = () => finish({ ok: false, error: { code: 'ABORTED', message: 'SPI invocation aborted.' } });
@@ -352,7 +333,7 @@ export async function invokeExecTransport(descriptor, op, params, { roots = [], 
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) return onAbort();
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
+    child.stdout.on('data', (chunk: string) => {
       stdout += chunk;
       if (Buffer.byteLength(stdout) > 2 * 1024 * 1024) {
         finish({ ok: false, error: { code: 'LIMIT', message: 'SPI provider exceeded 2 MiB output limit.' } });
@@ -371,9 +352,9 @@ export async function invokeExecTransport(descriptor, op, params, { roots = [], 
   });
 }
 
-async function readDiscoveryState(descriptor, op, params, hasExecFallback) {
+async function readDiscoveryState(descriptor: Descriptor, op: string, params: object, hasExecFallback: boolean): Promise<DataObject | null> {
   const stateCfg = getTransportConfig(descriptor, 'state');
-  if (!isMap(stateCfg) || typeof stateCfg.registryFile !== 'string') return null;
+  if (!stateCfg || typeof stateCfg.registryFile !== 'string') return null;
   if (hasExecFallback && typeof stateCfg.maxStalenessMs === 'number' && stateCfg.maxStalenessMs > 0) {
     try {
       const info = await stat(stateCfg.registryFile);
@@ -385,30 +366,30 @@ async function readDiscoveryState(descriptor, op, params, hasExecFallback) {
   const registry = await readJsonSafe(stateCfg.registryFile);
   if (!registry) return null;
 
-  const rawHarnesses = isMap(registry.harnesses) ? registry.harnesses : {};
-  const detectedIds = Array.isArray(registry.detectedIds)
-    ? registry.detectedIds.filter((id) => typeof id === 'string')
-    : Array.isArray(registry.detectedHarnesses)
-      ? registry.detectedHarnesses.filter((id) => typeof id === 'string')
-      : Object.keys(rawHarnesses).filter((id) => rawHarnesses[id]?.detected === true);
+  const rawHarnesses = isMap(registry['harnesses']) ? registry['harnesses'] : {};
+  const detectedIds = Array.isArray(registry['detectedIds'])
+    ? registry['detectedIds'].filter((id) => typeof id === 'string')
+    : Array.isArray(registry['detectedHarnesses'])
+      ? registry['detectedHarnesses'].filter((id) => typeof id === 'string')
+      : Object.keys(rawHarnesses).filter((id) => isMap(rawHarnesses[id]) && rawHarnesses[id]['detected'] === true);
 
   if (op === 'resolve-homes') {
-    const homes = {};
+    const homes: Record<string, string> = {};
     for (const [id, entry] of Object.entries(rawHarnesses)) {
-      if (typeof entry?.configDir === 'string') homes[id] = entry.configDir;
+      if (isMap(entry) && typeof entry['configDir'] === 'string') homes[id] = entry['configDir'];
     }
-    return { homes, updatedAt: registry.updatedAt ?? null };
+    return { homes, updatedAt: registry['updatedAt'] ?? null };
   }
 
-  const enriched = {};
+  const enriched: Record<string, DataObject> = {};
   const allIds = new Set([...Object.keys(rawHarnesses), ...detectedIds]);
   for (const id of allIds) {
     const entry = isMap(rawHarnesses[id]) ? rawHarnesses[id] : {};
     let detail = null;
     if (typeof stateCfg.harnessesDir === 'string') {
       detail = await readJsonSafe(join(stateCfg.harnessesDir, `${id}.json`));
-    } else if (typeof entry.detailFile === 'string') {
-      detail = await readJsonSafe(entry.detailFile);
+    } else if (typeof entry['detailFile'] === 'string') {
+      detail = await readJsonSafe(entry['detailFile']);
     }
     if (Object.keys(entry).length || detail) {
       enriched[id] = detail ? { ...entry, ...detail } : { ...entry };
@@ -416,23 +397,21 @@ async function readDiscoveryState(descriptor, op, params, hasExecFallback) {
   }
 
   if (op === 'get-harness') {
-    const id = params?.id;
+    const id = 'id' in params ? params.id : null;
     return { harness: (typeof id === 'string' && enriched[id]) ? enriched[id] : null };
   }
   if (op === 'detect') {
     return {
       detectedIds,
       harnesses: enriched,
-      updatedAt: registry.updatedAt ?? null,
+      updatedAt: registry['updatedAt'] ?? null,
     };
   }
   return null;
 }
 
-/**
- * Invokes an operation on a resolved provider record across `static`, `state`, and `exec` transports.
- */
-export async function invokeProviderRecord(record, op, params = {}, options = {}) {
+export async function invokeProviderRecord(record: ProviderRecord, op: string, params: object = {},
+  options: CallOptions = {}): Promise<Outcome> {
   const { descriptor } = record;
   const inferredTransport = getTransportConfig(descriptor, 'exec')
     ? 'exec'
@@ -441,17 +420,16 @@ export async function invokeProviderRecord(record, op, params = {}, options = {}
       : getTransportConfig(descriptor, 'static')
         ? 'static'
         : 'exec';
-  const routes = Array.isArray(descriptor.opRouting?.[op])
-    ? descriptor.opRouting[op]
-    : [descriptor.transport ?? inferredTransport];
+  const routes = descriptor.opRouting?.[op] ?? [descriptor.transport ?? inferredTransport];
   const hasExec = routes.includes('exec') || descriptor.transport === 'hybrid';
 
   for (const transport of routes) {
+    if (options.signal?.aborted) return { ok: false, error: { code: 'ABORTED', message: 'SPI invocation aborted.' } };
     if (transport === 'static') {
       const staticCfg = getTransportConfig(descriptor, 'static');
       if (isMap(staticCfg)) {
         const result = Object.hasOwn(staticCfg, op) ? staticCfg[op] : staticCfg;
-        return { ok: true, provider: descriptor.id, transport: 'static', result };
+        if (isMap(result)) return { ok: true, provider: descriptor.id, transport: 'static', result };
       }
     }
     if (transport === 'state' || (transport === 'hybrid' && getTransportConfig(descriptor, 'state'))) {
