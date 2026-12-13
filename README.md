@@ -127,7 +127,7 @@ mkdir "$scratch/home" "$scratch/prefix"
 HOME="$scratch/home" npm install --offline --ignore-scripts --no-audit --no-fund \
   --global=false --no-save --no-package-lock --prefix "$scratch/prefix" \
   --cache "$scratch/cache" --userconfig "$scratch/user.npmrc" \
-  --globalconfig "$scratch/global.npmrc" "$release_dir/ryanhelms-sbx-0.1.0-alpha.1.tgz"
+  --globalconfig "$scratch/global.npmrc" "$release_dir/ryanhelms-sbx-0.1.0-alpha.2.tgz"
 "$scratch/prefix/node_modules/.bin/sbx" --help
 ```
 
@@ -136,8 +136,8 @@ To put `sbx` on your `PATH`, install the tarball globally. Either give npm the
 file, or give it the URL of the asset on the GitHub Release.
 
 ```sh
-npm install -g ./ryanhelms-sbx-0.1.0-alpha.1.tgz
-npm install -g https://github.com/Helms-AI/sbx/releases/download/v0.1.0-alpha.1/ryanhelms-sbx-0.1.0-alpha.1.tgz
+npm install -g ./ryanhelms-sbx-0.1.0-alpha.2.tgz
+npm install -g https://github.com/Helms-AI/sbx/releases/download/v0.1.0-alpha.2/ryanhelms-sbx-0.1.0-alpha.2.tgz
 ```
 
 `@ryanhelms/sbx` is not on an npm registry, so `npm install @ryanhelms/sbx`
@@ -145,7 +145,7 @@ does not work. See [Packaging](#packaging).
 
 ### Settings compatibility across alpha releases
 
-Both alpha.0 and alpha.1 read `sbx.config/v1alpha1`. Alpha.0 rejects the
+Alpha.0 through alpha.2 read `sbx.config/v1alpha1`. Alpha.0 rejects the
 `spi`, `ai.default` and `ai.harnesses` fields with `INVALID_SETTINGS`.
 If the checkout accepts a config that the installed command rejects, check
 which executable your shell selects with `command -v sbx`. Alpha.0 predates
@@ -153,18 +153,17 @@ the version flag. For a managed installation, run the following from this
 checkout to upgrade the shim and check the installed command.
 
 ```sh
-node scripts/ensure-sbx.mjs --expected-version 0.1.0-alpha.1 --no-shell-rc
+node scripts/ensure-sbx.mjs --expected-version 0.1.0-alpha.2 --no-shell-rc
 sbx --version
 sbx providers ls
 ```
 
-For an npm installation, use the alpha.1 tarball above. These settings work
-without editing the config. The published alpha.1 tarball predates persistent
-volumes and the zero-port Docker fix, even though this checkout has the same
-package version.
+For an npm installation, use the alpha.2 tarball above. Alpha.1 and alpha.2
+accept these settings without editing the config. Use alpha.2 for persistent
+Docker volumes and the zero-port Docker startup fix.
 
-To repeat the offline comparison, place the two published tarballs and their
-`.sha256` files in one directory. Run
+To repeat the offline comparison of alpha.0 and alpha.1, place their tarballs
+and matching `.sha256` files in one directory. Run
 `SBX_TEST_RELEASE_DIR="$release_dir" node --test test/settings-upgrade.test.js`.
 The test pins the release digests and upgrades only a temporary home.
 
@@ -338,8 +337,8 @@ lists them under `providers`, with the instance this machine resolved:
 
 ```json
 "providers": {
-  "runtime": { "type": "docker", "version": "0.1.0-alpha.1", "instance": "docker-local" },
-  "processes": { "type": "native", "version": "0.1.0-alpha.1", "instance": "native" }
+  "runtime": { "type": "docker", "version": "0.1.0-alpha.2", "instance": "docker-local" },
+  "processes": { "type": "native", "version": "0.1.0-alpha.2", "instance": "native" }
 }
 ```
 
