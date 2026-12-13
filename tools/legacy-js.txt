@@ -76,7 +76,6 @@ test/positive-profiles.test.js
 test/providers.test.js
 test/recipes.test.js
 test/runtime.test.js
-test/sample-evidence.test.js
 test/seed.test.js
 test/seeders.test.js
 test/settings-upgrade.test.js
