@@ -13,10 +13,11 @@ export const pluginCommands: Action[] = [{
   actions: ['add', 'ls', 'remove', 'test'],
   validate: (_values, [action, target]) => (action === 'ls') === (target === undefined),
   async execute({ values: { 'plugin-store': path }, positionals: [action, target] }) {
-    const { addPlugin, conformancePassed, listPlugins, removePlugin, storeVersion: version } = await import('../plugins/store.js');
+    const { addPlugin, conformancePassed, listPlugins, removePlugin, storeVersion: version } = await import('../plugins/store.ts');
+    if (action !== 'ls' && !target) throw new TypeError('Expected a plugin name or directory.');
     switch (action ?? '') {
       case 'add':
-        return { version, added: await addPlugin(path, target) };
+        return { version, added: await addPlugin(path, target ?? '') };
       case 'ls':
         // `tested` says whether plugin test passed for these files, which makes the plug-in selectable.
         return {
@@ -25,7 +26,7 @@ export const pluginCommands: Action[] = [{
             .map(async (plugin) => ({ ...plugin, tested: await conformancePassed(path, plugin) }))),
         };
       case 'remove':
-        return { version, removed: await removePlugin(path, target) };
+        return { version, removed: await removePlugin(path, target ?? '') };
       case 'test': {
         const { testPlugin } = await import('../plugins/check.js');
         return testPlugin(path, target);

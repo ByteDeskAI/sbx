@@ -83,12 +83,10 @@ src/plugins/check-runner.js
 src/plugins/check.js
 src/plugins/evidence.js
 src/plugins/image.js
-src/plugins/provider.js
 src/plugins/reader.js
 src/plugins/recipe-pack.js
 src/plugins/runtime.js
 src/plugins/seeder.js
-src/plugins/store.js
 src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js

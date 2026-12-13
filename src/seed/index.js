@@ -44,7 +44,7 @@ seeders.register(sqliteSeeder);
 // `plugins` is `{ store, roots, pins }`, as the trust preflight approved it.
 export async function seedDatabase(type, settings, report, execute, signal, timeoutMs, plugins) {
   if (seeders.has(type) || !plugins) return seedWith(seeders.get(type), settings, report, execute, signal, timeoutMs);
-  const { selectPlugin } = await import('../plugins/provider.js');
+  const { selectPlugin } = await import('../plugins/provider.ts');
   const { pluginSeeder } = await import('../plugins/seeder.js');
   let provider;
   try {
