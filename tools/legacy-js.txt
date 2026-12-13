@@ -153,7 +153,6 @@ src/run/status.js
 src/run/store.js
 src/run/supervisor.js
 src/run/values.js
-src/run/volume-registry.js
 src/run/volumes.js
 src/secrets/index.js
 src/seed/client.js

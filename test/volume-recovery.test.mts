@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { openRunStore } from '../src/run/store.js';
-import { volumeIntent, volumeKey, type VolumeRecord } from '../src/run/volume-registry.js';
+import { volumeIntent, volumeKey, type VolumeRecord } from '../src/run/volume-registry.ts';
 
 const cli = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const overlay = new URL('./fixtures/compatibility/sandbox.yaml', import.meta.url);
