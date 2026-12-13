@@ -44,6 +44,36 @@ jobs:
           done
       - run: node --test test/docker.test.js test/conformance.test.js test/seed.test.js test/seeders.test.js
 
+  persistence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SBX_TEST_DOCKER_SOCKET: /var/run/docker.sock
+      # Node 24 Bookworm slim, NATS 2.15.3 Alpine and NATS CLI 0.5.0
+      SBX_TEST_NODE_IMAGE: node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+      SBX_TEST_NATS_IMAGE: nats@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+      SBX_TEST_NATS_BOX: natsio/nats-box@sha256:dd57687c32199867bfc42823e935174f37754a4281de957d6717469948b5b18b
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Preload isolated fixture images
+        run: |
+          test -S "$SBX_TEST_DOCKER_SOCKET"
+          for image in "$SBX_TEST_NODE_IMAGE" "$SBX_TEST_NATS_IMAGE" "$SBX_TEST_NATS_BOX"; do
+            docker pull "$image"
+          done
+      - name: Verify zero-port startup and persistent recovery
+        shell: bash
+        run: |
+          node --test --test-reporter=tap test/zero-port.test.js test/jetstream.test.js | tee "$RUNNER_TEMP/live.tap"
+          grep -qx '# pass 2' "$RUNNER_TEMP/live.tap"
+          grep -qx '# skipped 0' "$RUNNER_TEMP/live.tap"
+
   podman:
     runs-on: ubuntu-latest
     steps:
