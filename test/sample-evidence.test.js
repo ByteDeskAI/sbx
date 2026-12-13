@@ -3,7 +3,7 @@ import test from 'node:test';
 import { darwin } from './fixtures/plugins/sample-evidence/darwin.js';
 import { ownedBy } from '../src/plugins/evidence.js';
 import { evidenceChecks } from '../src/conformance/evidence.js';
-import { runSuite } from '../src/conformance/harness.js';
+import { runSuite } from '../src/conformance/harness.ts';
 
 test('a failed evidence assertion still retires both guarded listeners', async () => {
   /** @type {number[]} */

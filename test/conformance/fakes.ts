@@ -1,8 +1,21 @@
+import type { Created, Kind, Labels, Owned, Publication, Request, Tracked } from '../../src/conformance/runtime-contracts.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { RunError } from '../../src/run/errors.ts';
 
+interface FakeRequest extends Request { mounts?: { volume: string }[] }
+interface FakeIntent extends FakeRequest { engine: string; sealed: string[] }
+interface Item extends Tracked {
+  intent: FakeIntent;
+  name: string;
+  running?: boolean;
+  active?: boolean;
+  ports?: Publication[];
+}
+interface Image extends Created { volumes: string[] }
+interface State { running: boolean; exitCode: number }
+interface Output { stdout: string; stderr: string; code: number }
 const mismatch = () => new RunError('OWNERSHIP_MISMATCH', 'The exact ID or the ownership marks differ.');
-const refused = (message) => new RunError('ENGINE_OPERATION', message, { refused: true });
+const refused = (message: string) => Object.assign(new RunError('ENGINE_OPERATION', message), { refused: true });
 
 /**
  * An in-memory container engine that keeps the runtime contract in src/run/providers.js. Tests
@@ -12,31 +25,31 @@ const refused = (message) => new RunError('ENGINE_OPERATION', message, { refused
 export class FakeEngine {
   type = 'fake';
   identity = 'fake:engine-one';
-  objects = new Map();
-  mutations = [];
-  calls = [];
-  executions = [];
+  objects = new Map<string, Item>();
+  mutations: [string, string][] = [];
+  calls: (string | [string, string])[] = [];
+  executions: [string, string[]][] = [];
   offline = false;
   lostReply = false;
   beforeCreate = async () => {};
   #port = 20_000;
 
-  capabilities() {
+  capabilities(): string[] {
     return ['containers', 'networks', 'volumes', 'images', 'publish', 'exec', 'state', 'logs', 'find'];
   }
 
-  async identify() {
+  async identify(): Promise<string> {
     this.calls.push('identify');
     if (this.offline) throw Object.assign(new Error('Unavailable'), { code: 'ENGINE_UNAVAILABLE' });
     return this.identity;
   }
 
-  async image(reference) {
+  async image(reference: string): Promise<Image> {
     return { id: 'sha256:' + createHash('sha256').update(reference).digest('hex'), volumes: [] };
   }
 
   // The fake's intent is the request itself. It takes no engine options at all.
-  async plan(requests) {
+  async plan(requests: FakeRequest[]): Promise<FakeIntent[]> {
     return requests.map(({ engineOptions, ...request }) => {
       if (engineOptions !== undefined && Object.keys(engineOptions).length) {
         throw new RunError('ENGINE_OPTIONS', 'The fake engine takes no engine options.');
@@ -48,14 +61,14 @@ export class FakeEngine {
     });
   }
 
-  async create(intent) {
+  async create(intent: FakeIntent): Promise<Created> {
     await this.beforeCreate();
-    if (intent?.engine !== this.type || !['network', 'volume', 'workload'].includes(intent.kind) ||
+    if (intent?.engine !== this.type || (intent.kind !== 'network' && intent.kind !== 'volume' && intent.kind !== 'workload') ||
         !/^workbench-run-[a-f0-9-]{73}$/.test(intent.name ?? '')) throw refused('The fake engine creates only what it planned.');
     const { kind, marks: labels, network, mounts } = intent;
     if (kind === 'workload' && network) {
       // A workload joins only objects named by exact ID. That rules out host networking and host paths.
-      const joined = [['network', network.id], ...(mounts ?? []).map(({ volume }) => ['volume', volume])];
+      const joined: [string, string][] = [['network', network.id], ...(mounts ?? []).map<[string, string]>(({ volume }) => ['volume', volume])];
       if (joined.some(([wanted, id]) => this.objects.get(id)?.kind !== wanted)) {
         throw refused('A workload can join only a network and volumes named by exact ID.');
       }
@@ -68,13 +81,13 @@ export class FakeEngine {
     return { id };
   }
 
-  async inspect(kind, id) {
+  async inspect(kind: Kind, id: string): Promise<Item | null> {
     this.calls.push(['inspect', id]);
     const item = this.objects.get(id);
     return item?.kind === kind ? item : null;
   }
 
-  async find(kind, marks) {
+  async find(kind: Kind, marks: Labels): Promise<Owned[]> {
     this.calls.push(['find', kind]);
     if (this.offline) throw Object.assign(new Error('Unavailable'), { code: 'ENGINE_UNAVAILABLE' });
     return [...this.objects.values()].filter((item) => item.kind === kind &&
@@ -82,7 +95,7 @@ export class FakeEngine {
       .map(({ id, stamp, labels }) => ({ id, ...(stamp !== undefined && { stamp }), labels }));
   }
 
-  #confirm(kind, id, expected) {
+  #confirm(kind: Kind, id: string, expected: Owned): Item | null {
     const live = this.objects.get(id);
     if (live?.kind !== kind) return null;
     if (!expected || expected.id !== id || live.stamp !== expected.stamp ||
@@ -90,7 +103,7 @@ export class FakeEngine {
     return live;
   }
 
-  async start(id, expected) {
+  async start(id: string, expected: Owned): Promise<Publication[]> {
     const live = this.#confirm('container', id, expected);
     if (!live) throw mismatch();
     if (!live.running) {
@@ -100,15 +113,16 @@ export class FakeEngine {
       Object.assign(live, { running: true, active: true });
       this.mutations.push(['start', id]);
     }
+    if (!live.ports) throw mismatch();
     return live.ports.map((port) => ({ ...port }));
   }
 
-  async state(id, expected) {
+  async state(id: string, expected: Owned): Promise<State | null> {
     const live = this.#confirm('container', id, expected);
     return live && { running: Boolean(live.running), exitCode: 0 };
   }
 
-  async exec(id, expected, argv) {
+  async exec(id: string, expected: Owned, argv: string[]): Promise<Output> {
     if (!this.#confirm('container', id, expected)?.running) throw mismatch();
     this.executions.push([id, argv]);
     const [command, ...rest] = argv;
@@ -116,18 +130,18 @@ export class FakeEngine {
     return { stdout: '', stderr: '', code: command === 'true' ? 0 : 127 };
   }
 
-  async logs(id, expected) {
+  async logs(id: string, expected: Owned): Promise<string> {
     this.#confirm('container', id, expected);
     return '';
   }
 
-  async remove(kind, id, expected) {
+  async remove(kind: Kind, id: string, expected: Owned): Promise<void> {
     if (!this.#confirm(kind, id, expected)) return;
     this.mutations.push(['remove', id]);
     this.objects.delete(id);
   }
 
-  close() {}
+  close(): void {}
 }
 
 export { withTripwires } from '../../src/conformance/tripwires.js';
