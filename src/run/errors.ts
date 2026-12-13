@@ -5,6 +5,8 @@ export interface RunFailureDetails {
   readonly step?: string;
   readonly runId?: string;
   readonly log?: string;
+  readonly plugin?: string;
+  readonly sqlstate?: string;
 }
 
 export class RunError<TCode extends string = string> extends Error {
