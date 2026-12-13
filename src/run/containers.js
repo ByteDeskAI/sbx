@@ -52,7 +52,7 @@ async function treeMount(workload, mounts, engine) {
 }
 
 // `granted` holds the tree mounts the grant approved, by workload. Without it no host path is ever sent.
-// `forwards` opens the endpoints of an engine that declares `forward` in place of `publish`. See ./forwards.js.
+// `forwards` opens the endpoints of an engine that declares `forward` in place of `publish`. See ./forwards.ts.
 // `sourceFor(workload)` may name another source for one workload, such as an image plug-in.
 export function containerLauncher(run, engine, values, source = imageSource(), granted, forwards, sourceFor = () => undefined) {
   const images = new Map();

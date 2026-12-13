@@ -14,7 +14,7 @@ when its suite passes.
 | Evidence | `evidence.js` | `evidenceSources` in `src/run/ownership.js` |
 | Images | `images.js` | `imageSources` in `src/images/index.ts` |
 | Secrets | `secrets.js` | `secretSources` in `src/secrets/index.js` |
-| Checks | `checks.js` | `checkRunners` in `src/checks/index.js` |
+| Checks | `checks.js` | `checkRunners` in `src/checks/index.ts` |
 | Store | `store.js` | `stores` in `src/store/index.js` |
 | Agent | None. `test/agent.test.js` covers it. | `agentGateways` in `src/agent/index.js` |
 

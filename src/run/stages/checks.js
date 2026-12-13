@@ -1,4 +1,4 @@
-import { checkType, runCheck } from '../../checks/index.js';
+import { checkType, runCheck } from '../../checks/index.ts';
 import { checkRegistry } from '../../plugins/runtime.js';
 import { enforceNetworkPolicy } from '../../spi/contracts.ts';
 import { RunError } from '../errors.ts';

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { checkRunners } from '../src/checks/index.js';
+import { checkRunners } from '../src/checks/index.ts';
 import { imageSources } from '../src/images/index.ts';
 import { recipeProviders } from '../src/recipes/index.js';
 import { evidenceSources } from '../src/run/ownership.js';

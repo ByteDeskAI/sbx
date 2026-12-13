@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
-import { checkRun } from '../src/run/checks.js';
+import { checkRun } from '../src/run/checks.ts';
 import { readRunLog } from '../src/run/logs.js';
 import { runWorkloads } from '../src/run/runtime.js';
 import { openRunStore } from '../src/run/store.js';

@@ -387,7 +387,7 @@ Each extension point is a port with a registry of providers. Each port has a wri
 | Evidence | `src/run/ownership.js` | `linux`, `darwin` | Answers true only when the run's group holds every listener. Signals nothing. |
 | Image source | `src/images/index.ts` | `preloaded` | `resolve(reference, engine)` returns the exact local image ID. Never contact a registry. `pull` and `build` are capabilities a source must list and the grant must approve. No built-in source lists either. |
 | Secret source | `src/secrets/index.js` | `generated` | `open()` gives the generated values and test logins of one run. Values exist only at run time, never in a plan, a grant, a report, the journal or an event. A login password is cut from logs. Only `logins` shows a login. |
-| Check runner | `src/checks/index.js` | `http`, `command` | `run(check, host)` is bounded in time and size. It answers pass or fail with a code, and sends a credential only where the check declares it. |
+| Check runner | `src/checks/index.ts` | `http`, `command` | `run(check, host)` is bounded in time and size. It answers pass or fail with a code, and sends a credential only where the check declares it. |
 | Store | `src/store/index.js` | `local-files` | Run records, locks, private files and grants. A private per-user location outside the tree, atomic writes, exclusive locks and strict record validation. |
 | Agent | `src/agent/index.js` | `none`, `acp`, `spi` | Takes one text prompt and returns text. The agent gets no path, file access, terminal or tool. Optional and off by default. |
 
