@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, unlink, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { connect } from 'node:http2';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,7 @@ import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { OutgoingHttpHeaders } from 'node:http2';
 import type { RequestOptions } from 'node:https';
 import type { TestContext } from 'node:test';
-import { startGateway } from '../src/run/gateway.ts';
+import { startGateway, openLoopback, requestOptions } from '../src/run/gateway.ts';
 import { ready, listing, stored, removed, logs, failure, checks, echo } from './gateway-contracts.ts';
 
 interface Exit { code: number | null; stderr: string; result: unknown }
@@ -546,4 +546,53 @@ void test('gateway routes locally and limits identity headers on refusals', asyn
     assert.equal(response.headers['x-sbx-error-code'], error, path);
     assert.equal(response.body, '');
   }
+});
+
+void test('loopback forwarding strips hop headers, preserves query bytes and rechecks target ownership', async t => {
+  let current = true;
+  let failure: string | undefined;
+  const upstream = createServer((req, res) => {
+    if (req.url === '/lost') {
+      current = false;
+      failure = 'ENDPOINT_OWNERSHIP';
+    }
+    if (req.url === '/reset') {
+      req.socket.destroy();
+      return;
+    }
+    res.writeHead(202, { connection: 'x-private', 'x-private': 'internal', 'x-sbx-run-id': 'other' });
+    res.end([req.url, req.headers['x-private'], req.headers['x-forwarded-for']].join('|'));
+  });
+  const binding = await openLoopback(upstream);
+  t.after(() => binding.close());
+  const gateway = await startGateway(listener, [
+    { listener: 'ui', target: 'app', match: { kind: 'prefix', path: '/app' }, stripPrefix: true },
+  ], identity, undefined, () => ({
+    port: binding.port, origin: 'http://127.0.0.1:' + binding.port, current: () => current, failure: () => failure,
+  }), AbortSignal.timeout(3000));
+  t.after(() => gateway.close());
+  const base = gateway.origin + '/app';
+  const response = await reply(base + '?q=%2F&x=', {
+    headers: { connection: 'x-private', 'x-private': 'hidden', 'x-forwarded-for': 'not-forwarded' },
+  });
+  assert.equal(response.status, 202);
+  assert.equal(response.headers['x-private'], undefined);
+  assert.equal(response.headers['x-sbx-run-id'], identity.id);
+  assert.equal(response.body, '/?q=%2F&x=||');
+  assert.equal((await reply(base + '/reset')).status, 502);
+  const lost = await reply(base + '/lost');
+  assert.equal(lost.status, 503);
+  assert.equal(lost.headers['x-sbx-error-code'], 'ENDPOINT_OWNERSHIP');
+  assert.equal(lost.body, '');
+});
+
+void test('TLS options pin the loopback port and use the managed host for certificate identity', () => {
+  const ip = requestOptions(new URL('https://127.0.0.1:8443/check'), { port: 443 });
+  assert.equal(ip.servername, '');
+  const managed = requestOptions(new URL('https://one.ui.localhost:8443/check?q=1'), { port: 9040, ca: 'test' });
+  assert.deepEqual([managed.hostname, managed.port, managed.servername, managed.ca, managed.rejectUnauthorized, managed.path],
+    ['127.0.0.1', 9040, 'one.ui.localhost', 'test', true, '/check?q=1']);
+  const plain = requestOptions(new URL('http://one.ui.localhost/'), { port: 9040 });
+  assert.equal(plain.servername, undefined);
+  assert.equal(plain.ca, undefined);
 });
