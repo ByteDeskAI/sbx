@@ -11,7 +11,7 @@ import { loadRecipes, packSource } from '../recipes/index.js';
 import { maxStatement } from '../seed/client.js';
 import { runnerLimits } from './check-runner.js';
 import { pluginEvidence } from './evidence.js';
-import { readManifest } from './manifest.js';
+import { readManifest } from './manifest.ts';
 import { pluginProvider } from './provider.js';
 import { inventoryRows } from './reader.js';
 import { packProvider } from './recipe-pack.js';

@@ -3,7 +3,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "target": "ES2023",
-    "lib": ["ES2023"],
+    "lib": ["ES2024"],
     "types": ["node"],
     "typeRoots": ["./tools/node_modules/@types"],
     "strict": true,

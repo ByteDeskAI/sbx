@@ -3,10 +3,10 @@ import { lstat, mkdir, open, readdir, realpath, rename, rm, stat } from 'node:fs
 import { join, resolve } from 'node:path';
 import { readText } from '../files.js';
 import { defaultPluginStore } from '../stores.js';
-import { fail } from './errors.js';
-import { readManifest, startCommand } from './manifest.js';
-import { ports } from './protocol.js';
-import { copyTree, hashTree } from './tree.js';
+import { fail } from './errors.ts';
+import { readManifest, startCommand } from './manifest.ts';
+import { ports } from './protocol.ts';
+import { copyTree, hashTree } from './tree.ts';
 
 export const storeVersion = 1;
 const namePattern = /^[a-z][a-z0-9-]{0,31}$/;
