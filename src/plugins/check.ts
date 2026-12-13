@@ -23,7 +23,7 @@ import { pluginRuntimeChecks } from '../conformance/runtime.ts';
 import { pluginSeederChecks } from '../conformance/seeder.ts';
 import { checkLocations, checkRows } from '../conformance/source.ts';
 import { DiscoveryError } from '../errors.ts';
-import { loadRecipes, packSource } from '../recipes/index.js';
+import { loadRecipes, packSource } from '../recipes/index.ts';
 import { maxStatement } from '../seed/client.ts';
 import { runnerLimits } from './check-runner.ts';
 import { pluginEvidence } from './evidence.ts';
