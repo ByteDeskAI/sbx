@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
 import { readText } from '../files.js';
 import { RunError } from './errors.ts';
-import { loopback, openLoopback } from './gateway.js';
+import { loopback, openLoopback } from './gateway.ts';
 import { runVersion } from './store.js';
 
 const validPort = (value) => Number.isInteger(value) && value > 0 && value <= 65535;

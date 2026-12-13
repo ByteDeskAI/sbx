@@ -144,6 +144,7 @@ export const runtimeMethods = Object.freeze({
   native: Object.freeze(['start', 'inspect', 'stop', 'forget']),
 });
 
+/** @type {import('../providers/registry.ts').Registry<RuntimeProvider>} */
 export const runtimeProviders = createRegistry('runtime', ['open']);
 
 /** The version of every built-in provider type. */

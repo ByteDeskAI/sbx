@@ -15,7 +15,7 @@ import { readManifest } from './manifest.ts';
 import { pluginProvider } from './provider.ts';
 import { inventoryRows } from './reader.ts';
 import { packProvider } from './recipe-pack.ts';
-import { openPluginRuntime } from './runtime.js';
+import { openPluginRuntime } from './runtime.ts';
 import { installedPlugin, recordConformance, storeVersion, suiteVersion } from './store.ts';
 
 /**
