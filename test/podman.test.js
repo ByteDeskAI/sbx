@@ -11,7 +11,7 @@ import { commands, dispatch } from '../src/commands/index.js';
 import { createRegistry } from '../src/providers/registry.ts';
 import { dockerEngineOptions } from '../src/run/docker-intents.ts';
 import { doctor } from '../src/run/doctor.js';
-import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.js';
+import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.ts';
 import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.js';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
@@ -186,7 +186,7 @@ test('another engine, an older Podman, a remote service and another platform are
     { engine: 'Engine', version: '29.1.0' },
     { libpod: false }, // claims the name, and is not Podman
     { version: `${major}.${minor - 1}.9` }, { version: `${major - 1}.7.0` }, { version: '4.9.4' }, { version: '6.2' },
-    { version: 'v6.2.1' }, { version: undefined },
+    { version: ['6.2.1'] }, { version: 'v6.2.1' }, { version: undefined },
     { libpodVersion: '6.3.0' }, { remote: true }, { remote: undefined }, { os: 'windows' }, { rootless: 'yes' },
     { hostname: '' }, { root: undefined },
   ];
@@ -373,7 +373,7 @@ test('a started workload is stopped and refused when Podman reports a binding of
   assert.deepEqual(await engine.start(lit, { id: lit, labels: marks }), publications);
 
   // The list and the container's own settings must both say loopback.
-  const wide = [['0.0.0.0'], ['127.0.0.1', '0.0.0.0'], ['127.0.0.1', ''], ['::'], ['192.0.2.7'], ['127.0.0.2'], ['0.0.0.0', '127.0.0.1']];
+  const wide = [[undefined], ['0.0.0.0'], ['127.0.0.1', '0.0.0.0'], ['127.0.0.1', ''], ['::'], ['192.0.2.7'], ['127.0.0.2'], ['0.0.0.0', '127.0.0.1']];
   for (const [bind, settled] of wide) {
     Object.assign(d.service, { bind, settled });
     const id = await launch();
