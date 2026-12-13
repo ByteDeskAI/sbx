@@ -17,7 +17,7 @@ import { ports } from '../src/plugins/protocol.ts';
 import { checkRegistry, evidenceRegistry, runtimeRegistry } from '../src/plugins/runtime.ts';
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
-import { listRecipes, loadRecipes } from '../src/recipes/index.js';
+import { listRecipes, loadRecipes } from '../src/recipes/index.ts';
 import { listenerVerifier } from '../src/run/ownership.js';
 import { marks, objectName } from '../src/run/store.js';
 import { seedDatabase } from '../src/seed/index.ts';

@@ -11,7 +11,7 @@ import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath } from '../files.ts';
 import { configFiles, frontendDirectory, overlayErrors } from '../plan/config.js';
-import { loadRecipes, matchRecipe } from '../recipes/index.js';
+import { loadRecipes, matchRecipe } from '../recipes/index.ts';
 import { draftOverlay, draftVersion, proposalTable } from './draft.ts';
 import { repository } from './hints.ts';
 import { detect } from './index.ts';

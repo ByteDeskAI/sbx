@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { compilePlan } from '../src/plan/compiler.js';
-import { checkRecipe, isOfficial, listRecipes, loadRecipes, matchRecipe, recipeProviders } from '../src/recipes/index.js';
+import { checkRecipe, isOfficial, listRecipes, loadRecipes, matchRecipe, recipeProviders } from '../src/recipes/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const run = promisify(execFile);
@@ -110,4 +110,15 @@ test('sbx recipes lists built-in recipes and accepts only a tree', async () => {
   assert.deepEqual(result.sources, ['builtin']);
   assert.ok(result.recipes.some(({ image, seeder }) => image === 'postgres' && seeder === 'postgres'));
   await assert.rejects(run(process.execPath, [launcher, 'recipes', '--profile', 'x']), { code: 2 });
+});
+
+test('recipe reader replacement is scoped and validates contributed data', async () => {
+  const selected = recipeProviders.snapshot([{
+    type: 'repo',
+    recipes: () => [{ apiVersion: 'recipe/v1alpha1', image: 'postgres', generated: [] }],
+  }]);
+  assert.equal((await loadRecipes(undefined, undefined, selected)).match('postgres:16').source, 'repo');
+  assert.equal((await loadRecipes()).match('postgres:16').source, 'builtin');
+  const invalid = recipeProviders.snapshot([{ type: 'repo', recipes: () => [{ image: 'postgres' }] }]);
+  await assert.rejects(loadRecipes(undefined, undefined, invalid), { code: 'RECIPE_INVALID' });
 });

@@ -34,8 +34,6 @@ src/plan/runtime.js
 src/plan/values.js
 src/plan/walk.js
 src/plan/workloads.js
-src/recipes/index.js
-src/recipes/report.js
 src/run/builds.js
 src/run/cli.js
 src/run/containers.js
