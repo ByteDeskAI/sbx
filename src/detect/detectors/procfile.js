@@ -1,4 +1,4 @@
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { dirname, eachFile, lines, workloadId } from '../text.js';
 
 // A Procfile names process types and the command that starts each one. By convention the `web`

@@ -1,4 +1,4 @@
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { runtimeOfImage } from '../hints.js';
 import { basename, dirname, eachFile, invalidFile, workloadId } from '../text.js';
 

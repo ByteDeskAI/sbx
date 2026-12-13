@@ -1,4 +1,4 @@
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { frameworkFor, plainVersion, pythonName, serviceFor } from '../hints.js';
 import { basename, dirname, eachFile, invalidFile, isObject, keyLine, lines, parseJson, parseToml, workloadId } from '../text.js';
 

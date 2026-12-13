@@ -1,5 +1,5 @@
 import { decodeYaml } from '../../compose/yaml.ts';
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { basename, dirname, eachFile, invalidFile, isObject, jobId, keyLine, parseJson, workloadId, yamlMap } from '../text.js';
 
 // What a task name usually means, most likely name first. Other names are left out.

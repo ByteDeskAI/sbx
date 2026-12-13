@@ -8,7 +8,7 @@ import { acpVersion, promptAgent } from '../src/agent/acp.js';
 import { agentBinding, agentGateways } from '../src/agent/index.js';
 import { agentKinds, buildPrompt, defaultAllow, readReply } from '../src/agent/suggest.js';
 import { commands, dispatch } from '../src/commands/index.ts';
-import { isReport } from '../src/detect/facts.js';
+import { isReport } from '../src/detect/facts.ts';
 import { detect } from '../src/detect/index.js';
 import { decisionCodes } from '../src/detect/match.js';
 import { proposeOverlay } from '../src/detect/propose.js';
