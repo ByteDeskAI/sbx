@@ -6,6 +6,8 @@ export interface RunFailureDetails {
   readonly runId?: string;
   readonly log?: string;
   readonly plugin?: string;
+  readonly pluginCode?: string;
+  readonly refused?: boolean;
   readonly sqlstate?: string;
 }
 
