@@ -5,13 +5,13 @@ source: {kind: plugin, reader: procfile-reader}
 services:
   web:
     run: native
-    argv: [node, server.js]         # a native workload takes its argv from the overlay, not from the reader
+    argv: [node, server.mts]         # a native workload takes its argv from the overlay, not from the reader
     cwd: .
     endpoint: {port: auto}
     probe: {kind: http, url: "${services.web.origin}/ready"}
   worker:
     run: native
-    argv: [node, worker.js, --queue, mail]
+    argv: [node, worker.mts, --queue, mail]
     cwd: .
     needs: [web]
   release:

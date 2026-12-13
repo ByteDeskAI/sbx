@@ -6,7 +6,7 @@ inputs:
 services:
   api:
     run: native
-    argv: [node, server.js]
+    argv: [node, server.mts]
     cwd: .
     endpoint: {port: auto}          # the run picks a loopback port and passes it as SBX_PORT
     probe: {kind: http, url: "${services.api.origin}/ready"}

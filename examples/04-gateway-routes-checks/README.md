@@ -6,8 +6,8 @@ refused by the gateway, and four bounded checks run on demand: three HTTP checks
 ## Files
 
 - `sandbox.yaml` is the overlay: `instance.listeners`, `routes` and `checks`.
-- `server.js` is a stub app, started once as `api` and once as `docs`.
-- `scripts/same-run.js` is the command check. It compares the gateway's `X-Sbx-Run-Id` header with `SBX_RUN_ID`.
+- `server.mts` is a stub app, started once as `api` and once as `docs`.
+- `scripts/same-run.mts` is the command check. It compares the gateway's `X-Sbx-Run-Id` header with `SBX_RUN_ID`.
 
 ## Commands
 
