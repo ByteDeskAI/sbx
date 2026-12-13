@@ -6,6 +6,7 @@ import { DiscoveryError } from '../errors.js';
 import { isWithin, readText } from '../files.js';
 import { ownedDirectory, sameIdentity } from '../trust/identity.js';
 import { RunError } from './errors.js';
+import { validateVolume } from './volume-registry.js';
 
 export const runVersion = 1;
 export const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -118,6 +119,27 @@ function checkRecord(run, id, storeId) {
   return run;
 }
 
+/**
+ * @template T
+ * @param {string} lockPath @param {() => Promise<T>} effect @returns {Promise<T>}
+ */
+async function withLock(lockPath, effect) {
+  await inspectPrivateFile(lockPath);
+  // A transaction holds the OS lock across awaits. The OS releases it when the process dies.
+  const db = new DatabaseSync(lockPath);
+  try {
+    try {
+      db.exec('BEGIN IMMEDIATE');
+    } catch (error) {
+      if (error.errcode === 5 || error.errcode === 6) throw new RunError('RUN_BUSY', 'The run is being changed.');
+      throw error;
+    }
+    return await effect();
+  } finally {
+    db.close();
+  }
+}
+
 export async function openRunStore(input, { initialize = false, create = false, roots = [] } = {}) {
   if (typeof input !== 'string' || !isAbsolute(input)) throw invalidStore();
   if (initialize && create) {
@@ -174,6 +196,44 @@ export async function openRunStore(input, { initialize = false, create = false, 
 
   return {
     id: storeId,
+    async volumeKeys() {
+      if (!storeId) return [];
+      return (await readdir(path)).filter((name) => /^volume-[a-f0-9]{64}\.json$/.test(name))
+        .map((name) => name.slice(7, -5)).sort();
+    },
+    /**
+     * @template T
+     * @param {string} key
+     * @param {(journal: import('./volume-registry.js').VolumeJournal) => Promise<T>} effect
+     * @returns {Promise<T>}
+     */
+    async withVolume(key, effect) {
+      if (!storeId || !/^[a-f0-9]{64}$/.test(key)) throw invalidStore();
+      const target = join(path, 'volume-' + key + '.json');
+      const lock = target + '.lock';
+      try {
+        const file = await open(lock, 'wx', 0o600);
+        await file.close();
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+      return withLock(lock, async () => effect({
+        async read() {
+          try {
+            const record = validateVolume(key, await readJSON(target));
+            if (record.store !== storeId) throw invalidRecord();
+            return record;
+          } catch (error) {
+            if (error.code === 'ENOENT') return null;
+            throw error;
+          }
+        },
+        async save(record) {
+          if (record.store !== storeId) throw invalidRecord();
+          await atomicJSON(path, target, validateVolume(key, record));
+        },
+      }));
+    },
     logPath: (id) => base(id) + '.log',
     eventsPath: (id) => base(id) + '.events.jsonl',
     workPath: (id) => base(id) + '.work',
@@ -241,20 +301,7 @@ export async function openRunStore(input, { initialize = false, create = false, 
           await f.close();
         }
       }
-      await inspectPrivateFile(lockPath);
-      // A transaction holds the OS lock across awaits. The OS releases it when the process dies.
-      const db = new DatabaseSync(lockPath);
-      try {
-        try {
-          db.exec('BEGIN IMMEDIATE');
-        } catch (error) {
-          if (error.errcode === 5 || error.errcode === 6) throw new RunError('RUN_BUSY', 'The run is being changed.');
-          throw error;
-        }
-        return await effect();
-      } finally {
-        db.close();
-      }
+      return withLock(lockPath, effect);
     },
   };
 }
