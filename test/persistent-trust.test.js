@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { builtinProviders } from '../src/wiring/index.js';
+import { builtinProviders } from '../src/wiring/index.ts';
 
 test('retention has a separate grant scoped to one project, profile and runtime binding', async (t) => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-retention-')));
