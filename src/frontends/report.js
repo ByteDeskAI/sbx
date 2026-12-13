@@ -1,5 +1,5 @@
 import { readOverlay } from '../plan/config.js';
-import { readTree } from '../tree.js';
+import { readTree } from '../tree.ts';
 import { toolVersion } from './index.js';
 
 export const renderVersion = 1;

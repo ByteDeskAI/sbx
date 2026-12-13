@@ -1,25 +1,15 @@
 import type { Execute } from '../seed/client.ts';
-import type { DataObject, Data } from '../compose/yaml.ts';
+import type { Data } from '../compose/yaml.ts';
 import type { Session, Seed, SeedReply } from './methods.ts';
 import type { PluginProvider } from './provider.ts';
 
-interface Settings { user?: string; name?: string; file?: string; schemas: string[] }
-interface Report { seed: number; tables: DataObject[] }
+import type { Report, Settings, Seeder as SeedDialect } from '../seed/contracts.ts';
+import { tables, rows as keyRows } from '../seed/model.ts';
 type Fields = 'tables' | 'hasRows' | 'keys' | 'status';
 type Reply<F extends Fields> = Extract<SeedReply, { [K in F]: Data }>;
 type Params = Pick<Seed, 'table' | 'rows' | 'columns'>;
 type Query = <F extends Fields>(op: Seed['op'], params: Params, field: F) => Promise<Reply<F>>;
-interface Dialect {
-  type: string;
-  label: string;
-  connect(settings: Settings, execute: Execute, signal: AbortSignal, timeoutMs?: number): Query;
-  catalog(query: Query): Promise<DataObject[]>;
-  hasRows(query: Query, table: DataObject): Promise<boolean>;
-  keys(query: Query, table: DataObject, columns: string[]): Promise<Data[]>;
-  insert(query: Query, table: DataObject, rows: Data[]): Promise<Reply<'status'>>;
-  readable(table: DataObject): boolean;
-  excluded(table: DataObject): Data | undefined;
-}
+type Dialect = SeedDialect<Query>;
 interface Seeder {
   type: string;
   label: string;
@@ -32,8 +22,8 @@ function hasField<F extends Fields>(reply: SeedReply, field: F): reply is Reply<
 import { DiscoveryError } from '../errors.ts';
 import { RunError } from '../run/errors.ts';
 import { boundedExecute, maxStatement } from '../seed/client.ts';
-import { GenerationError } from '../seed/generate.js';
-import { seedWith } from '../seed/steps.js';
+import { GenerationError } from '../seed/generate.ts';
+import { seedWith } from '../seed/steps.ts';
 
 export const seedLimits = Object.freeze({ outputBytes: 256 * 1024 });
 
@@ -73,12 +63,12 @@ export function pluginDialect(session: Session<'seeder'>, type: string): Dialect
         return reply;
       };
     },
-    catalog: async (query) => (await query('catalog', {}, 'tables')).tables,
+    catalog: async (query) => tables((await query('catalog', {}, 'tables')).tables),
     hasRows: async (query, table) => (await query('hasRows', { table }, 'hasRows')).hasRows,
-    keys: async (query, table, columns) => (await query('keys', { table, columns }, 'keys')).keys,
+    keys: async (query, table, columns) => keyRows((await query('keys', { table, columns }, 'keys')).keys),
     insert: (query, table, rows) => query('insert', { table, rows }, 'status'),
-    readable: (table) => table['readable'] !== false,
-    excluded: (table) => table['excluded'],
+    readable: (table) => table.readable !== false,
+    excluded: (table) => table.excluded,
   };
 }
 

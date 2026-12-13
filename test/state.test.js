@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkRun } from '../src/run/checks.js';
+import { checkRun } from '../src/run/checks.ts';
 import { createEvents, runEmitter } from '../src/run/events.js';
 import { openEventLog } from '../src/run/logs.js';
 import { listRuns, runWorkloads } from '../src/run/runtime.js';

@@ -1,7 +1,7 @@
-import { fact } from '../facts.js';
-import { databaseOfUrl } from '../hints.js';
+import { fact } from '../facts.ts';
+import { databaseOfUrl } from '../hints.ts';
 import { basename, dirname, eachFile, folderAbove, invalidFile, isObject, keyLine, lineAt, lines, parseJson, workloadId, yamlDocuments,
-  yamlMap } from '../text.js';
+  yamlMap } from '../text.ts';
 
 const configured = (item) => ({ ...item, tier: 'configured' });
 const inferred = (item) => ({ ...item, tier: 'inferred' });

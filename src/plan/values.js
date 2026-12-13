@@ -1,4 +1,4 @@
-import { isExpression } from '../compose/fields.js';
+import { isExpression } from '../compose/fields.ts';
 import { entries, fail, own, projectPath } from './config.js';
 import { coerceCliInputValue } from './expand.js';
 

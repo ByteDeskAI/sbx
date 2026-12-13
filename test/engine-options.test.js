@@ -17,7 +17,7 @@ import { containerLauncher } from '../src/run/containers.js';
 import { runtimeValues } from '../src/run/values.js';
 import { resolveCapabilities } from '../src/trust/capabilities.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { FakeEngine } from './conformance/fakes.js';
+import { FakeEngine } from './conformance/fakes.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const docker = runtimeProviders.get('docker');

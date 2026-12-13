@@ -4,10 +4,10 @@ import { access, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 import { RunError } from '../run/errors.ts';
-import { readTree } from '../tree.js';
-import { repository } from './hints.js';
+import { readTree } from '../tree.ts';
+import { repository } from './hints.ts';
 
 export const machineVersion = 1;
 

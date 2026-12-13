@@ -275,7 +275,7 @@ test('port ownership preserves check refusal for another run’s endpoint', asyn
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server });
   const first = (await up(f)).result;
   const other = (await up(f)).result;
-  const { httpAssertion } = await import('../src/run/checks.js');
+  const { httpAssertion } = await import('../src/run/checks.ts');
   for (const [phase, foreign] of [['hostEndpoint', other.endpoints[0]], ['listener', other.listeners[0]]]) {
     const own = phase === 'listener' ? first.listeners[0] : first.endpoints[0];
     const check = { url: { kind: 'reference', phase, target: own.id ?? own.workload, field: 'origin' } };

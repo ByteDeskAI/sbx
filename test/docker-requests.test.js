@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { containerLauncher } from '../src/run/containers.js';
 import { dockerBackend } from '../src/run/docker.ts';
-import { workloadHealth } from '../src/run/probes.js';
+import { workloadHealth } from '../src/run/probes.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { runtimeValues } from '../src/run/values.js';
 import { enrollTrust, reviewTrust } from '../src/trust/index.js';

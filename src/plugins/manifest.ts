@@ -17,7 +17,7 @@ import { Ajv } from 'ajv';
 import schema from '../../schema/plugin-v1alpha1.json' with { type: 'json' };
 import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin, readText } from '../files.js';
+import { isWithin, readText } from '../files.ts';
 import { fail } from './errors.ts';
 
 export const manifestName = 'sbx-plugin.yaml';

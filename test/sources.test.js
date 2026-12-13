@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { readSource, sourceReaders } from '../src/sources/index.js';
+import { readSource, sourceReaders } from '../src/sources/index.ts';
 
 const source = (path) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
@@ -29,7 +29,17 @@ test('a reader that returns another shape is refused', async (t) => {
 });
 
 test('the planner and the inventory name no source format', async () => {
-  for (const path of ['../src/plan/workloads.js', '../src/inventory.js']) {
+  for (const path of ['../src/plan/workloads.js', '../src/inventory.ts']) {
     assert.doesNotMatch(await source(path), /compose\/reader/, path);
   }
+});
+
+test('a reader override is confined to the selected inventory operation', async () => {
+  const readers = sourceReaders.snapshot([{
+    type: 'compose',
+    read: async () => ({ source: { kind: 'compose', path: 'fixture.yaml' }, workloads: [], storage: [] }),
+  }]);
+  const fixture = await readSource('/nonexistent', {}, { readers });
+  assert.equal(fixture.source.path, 'fixture.yaml');
+  assert.notEqual(sourceReaders.get('compose'), readers.get('compose'));
 });

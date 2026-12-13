@@ -10,8 +10,8 @@ import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
 import { runWorkloads } from '../src/run/runtime.js';
 import { openRunStore } from '../src/run/store.js';
-import * as mysql from '../src/seed/mysql.js';
-import * as sqlite from '../src/seed/sqlite.js';
+import * as mysql from '../src/seed/mysql.ts';
+import * as sqlite from '../src/seed/sqlite.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
