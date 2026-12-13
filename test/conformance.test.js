@@ -73,7 +73,7 @@ runtimeConformance('kubernetes', {
 runtimeConformance('native', { workloads: 'native', open: () => runtimeProviders.get('native').open() });
 
 // Source reader port.
-const sources = new URL('../src/sources/index.js', import.meta.url).href;
+const sources = new URL('../src/sources/index.ts', import.meta.url).href;
 const observatory = readFileSync(new URL('./fixtures/observatory/compose.yaml', import.meta.url), 'utf8');
 const lamp = 'services:\n  lamp:\n    image: example.invalid/lamp\n';
 

@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { access, lstat, open, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { isWithin } from '../files.js';
+import { isWithin } from '../files.ts';
 
 export function deny(code, message, location) {
   throw new DiscoveryError(code, message, location);
