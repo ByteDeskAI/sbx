@@ -249,6 +249,7 @@ export function reopenProvider({ type, options = {}, executables }, registry = r
 // Test engines may not list capabilities. Then a method's presence stands for it.
 const methodFor = { exec: 'exec', state: 'state', logs: 'logs', images: 'image', find: 'find', forward: 'forward' };
 
+/** @returns {boolean} */
 export function supports(engine, capability) {
   if (!engine) return false;
   if (typeof engine.capabilities === 'function') return engine.capabilities().includes(capability);
