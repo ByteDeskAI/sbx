@@ -1,9 +1,13 @@
 import { posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
+import type {
+  DockerIntent, Health, HealthRequest, IntentDialect, IntentPlanner, Marks, ResourceRequest, Settings,
+  TreeBind, Tuning, WorkloadIntent, WorkloadRequest,
+} from './docker-contracts.ts';
 import { RunError } from './errors.ts';
 
-// Docker's words live here and in docker.js. The core asks for neutral resources. This module turns
+// Docker's words live here and in docker.ts. The core asks for neutral resources. This module turns
 // one request into an intent: the exact Docker API request that `create` will send. An engine that
 // serves the same API, such as Podman, plans with a dialect that holds only what it does differently.
 
@@ -45,17 +49,21 @@ export const dockerEngineOptions = Object.freeze({
   },
 });
 
-const refuse = (message) => { throw new RunError('ENGINE_REQUEST', message); };
-const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-const strings = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string' && !item.includes('\0'));
-const only = (value, keys) => isMap(value) && Object.keys(value).every((key) => keys.includes(key));
-const compact = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
-const portNumber = (value) => Number.isInteger(value) && value >= 1 && value <= 65535;
-const bytes = (text) => Number(text.slice(0, -1)) * 1024 ** ('kmg'.indexOf(text.at(-1)) + 1);
-
+function refuse(message: string): never { throw new RunError('ENGINE_REQUEST', message); }
+const isMap = (value: unknown): value is object => typeof value === 'object' && value !== null && !Array.isArray(value);
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item: unknown) => typeof item === 'string' && !item.includes('\0'));
+const only = (value: unknown, keys: string[]): boolean => isMap(value) && Object.keys(value).every((key) => keys.includes(key));
+const portNumber = (value: number): boolean => Number.isInteger(value) && value >= 1 && value <= 65535;
+const bytes = (text: string): number => Number(text.slice(0, -1)) * 1024 ** ('kmg'.indexOf(text.slice(-1)) + 1);
+function optional<K extends string, T>(key: K, value: T | undefined): Partial<Record<K, T>> {
+  const result: Partial<Record<K, T>> = {};
+  if (value !== undefined) result[key] = value;
+  return result;
+}
 
 /** What Docker itself needs. Another engine's dialect replaces only the entries that differ. */
-export const dockerDialect = Object.freeze({
+export const dockerDialect = Object.freeze<IntentDialect>({
   engine: 'docker', label: 'Docker', engineOptions: dockerEngineOptions,
   // Publications on the run network bind loopback even if a request names no address.
   networkOptions: Object.freeze({
@@ -71,37 +79,37 @@ export const dockerDialect = Object.freeze({
       VolumeOptions: { NoCopy: noCopy ?? false },
     })),
   }),
-  safeMount: (mount) => mount?.Type === 'volume' && objectName.test(mount.Source),
+  safeMount: (mount) => typeof mount !== 'string' && mount?.Type === 'volume' && objectName.test(mount.Source),
   // The `mount` capability: one granted directory of the tree, as a read-only bind. An engine whose
   // dialect has no `treeBind` refuses every `mount` request.
   treeBind: ({ source, target }) => ({ Type: 'bind', Source: source, Target: target, ReadOnly: true }),
-  mountTarget: (mount) => mount?.Target,
+  mountTarget: (mount) => typeof mount === 'string' ? undefined : mount?.Target,
 });
 
 // The one host path a workload can be given: the granted directory of the tree, read-only. The core
 // sends `mount` only for a workload whose grant names that exact directory. Neither end may be a
 // place that holds the host's or the engine's own state.
 const reserved = /^\/(?:proc|sys|dev|etc|run|var\/run)(?:\/|$)|\.sock$/;
-const cleanPath = (path) => typeof path === 'string' && path.startsWith('/') && path !== '/' && !/[\x00-\x1f]/.test(path) &&
+const cleanPath = (path: string) => typeof path === 'string' && path.startsWith('/') && path !== '/' && !/[\x00-\x1f]/.test(path) &&
   posix.normalize(path) === path && !path.endsWith('/') && !reserved.test(path);
-const treeMount = (mount) => only(mount, ['source', 'target']) && cleanPath(mount.source) && cleanPath(mount.target) &&
+const treeMount = (mount: TreeBind) => only(mount, ['source', 'target']) && cleanPath(mount.source) && cleanPath(mount.target) &&
   /^(?:\/[A-Za-z0-9._-]+)+$/.test(mount.target);
-const under = (target, mount) => target === mount.target || String(target).startsWith(mount.target + '/');
+const under = (target: string | undefined, mount: TreeBind) => target === mount.target || String(target).startsWith(mount.target + '/');
 
 /** The planner and the intent check of one engine that serves the Docker API. */
-export function intentPlanner(dialect) {
+export function intentPlanner(dialect: IntentDialect): IntentPlanner {
   const { engine, label } = dialect;
   const validOptions = new Ajv({ allErrors: true, ownProperties: true, strict: true, strictTypes: false })
-    .compile(dialect.engineOptions);
+    .compile<Tuning>(dialect.engineOptions);
 
-  function labels(marks) {
+  function labels(marks: Marks): Marks {
     if (!isMap(marks) || !Object.values(marks).every((value) => typeof value === 'string')) {
       refuse(`${label} needs the ownership marks of every object it creates.`);
     }
     return { ...marks };
   }
 
-  function healthcheck(health) {
+  function healthcheck(health: HealthRequest | undefined): Health {
     if (health === undefined) return { Test: ['NONE'] };
     const { argv, interval, timeout, startPeriod, startInterval, retries } = health;
     const times = [interval, timeout, startPeriod, startInterval, retries];
@@ -109,38 +117,41 @@ export function intentPlanner(dialect) {
         !times.every((value) => value === undefined || (Number.isSafeInteger(value) && value >= 0))) {
       refuse(`${label} runs a health command given as an argv list, with times in nanoseconds.`);
     }
-    return compact({
-      Test: ['CMD', ...argv], Interval: interval, Timeout: timeout, StartPeriod: startPeriod, StartInterval: startInterval,
-      Retries: retries,
-    });
+    return {
+      Test: ['CMD', ...argv], ...optional('Interval', interval), ...optional('Timeout', timeout),
+      ...optional('StartPeriod', startPeriod), ...optional('StartInterval', startInterval), ...optional('Retries', retries),
+    };
   }
 
   // Each option has one place in the request. None of them is a field the request already sets.
-  function tuning(options = {}) {
+  function tuning(options: unknown = {}): Settings {
     if (!validOptions(options)) {
-      const [{ instancePath, keyword, params }] = validOptions.errors;
-      const field = [instancePath.slice(1), keyword === 'additionalProperties' ? params.additionalProperty : undefined]
+      const issue = validOptions.errors?.[0];
+      if (!issue) throw new RunError('ENGINE_OPTIONS', 'Invalid engine options.');
+      const { instancePath, keyword, params } = issue;
+      const field = [instancePath.slice(1), keyword === 'additionalProperties' ? params['additionalProperty'] : undefined]
         .filter(Boolean).join('/');
       throw new RunError('ENGINE_OPTIONS', `${label} does not accept the engine option "${field}".`);
     }
     const { memory, shmSize, cpus, pidsLimit, ulimits, tmpfs, platform, stopSignal, user } = options;
     return {
       platform,
-      config: compact({ User: user, StopSignal: stopSignal }),
-      host: compact({
-        Memory: memory && bytes(memory), NanoCpus: cpus && Math.round(cpus * 1e9), PidsLimit: pidsLimit,
-        ShmSize: shmSize && bytes(shmSize),
-        Ulimits: ulimits && Object.entries(ulimits).map(([name, { soft, hard }]) => ({ Name: name, Soft: soft, Hard: hard })),
-        Tmpfs: tmpfs && Object.fromEntries(Object.entries(tmpfs)
-          .map(([target, { size: limit }]) => [target, limit ? `size=${bytes(limit)}` : ''])),
-      }),
+      config: { ...optional('User', user), ...optional('StopSignal', stopSignal) },
+      host: {
+        ...optional('Memory', memory ? bytes(memory) : undefined),
+        ...optional('NanoCpus', cpus && Math.round(cpus * 1e9)), ...optional('PidsLimit', pidsLimit),
+        ...optional('ShmSize', shmSize ? bytes(shmSize) : undefined),
+        ...optional('Ulimits', ulimits && Object.entries(ulimits).map(([Name, { soft, hard }]) => ({ Name, Soft: soft, Hard: hard }))),
+        ...optional('Tmpfs', tmpfs && Object.fromEntries(Object.entries(tmpfs)
+          .map(([target, { size: limit }]) => [target, limit ? `size=${bytes(limit)}` : '']))),
+      },
     };
   }
 
   const workloadFields = ['kind', 'name', 'marks', 'image', 'argv', 'entrypoint', 'env', 'network', 'mounts', 'mount',
     'endpoints', 'health', 'engineOptions'];
 
-  function workload(request) {
+  function workload(request: WorkloadRequest): WorkloadIntent {
     const { name, marks, image, argv, entrypoint, env = {}, network, mounts = [], endpoints = [], health } = request;
     if (!only(request, workloadFields)) refuse(`${label} was asked for a workload field it does not know.`);
     if (!imageId.test(image ?? '')) refuse(`${label} runs a workload from the exact ID of a local image.`);
@@ -161,7 +172,10 @@ export function intentPlanner(dialect) {
         'no directory of the tree'}. Any other host path is refused.`);
     }
     const attached = dialect.mounts(mounts);
-    if (mount) attached[dialect.mountField].push(dialect.treeBind(mount));
+    if (mount) {
+      if (!dialect.treeBind || !('Mounts' in attached)) refuse('This engine cannot bind a tree.');
+      attached.Mounts.push(dialect.treeBind(mount));
+    }
     if (!Array.isArray(endpoints) || !endpoints.every((endpoint) => only(endpoint, ['target', 'protocol', 'host', 'port']) &&
         portNumber(endpoint.target) && ['tcp', 'udp'].includes(endpoint.protocol) && endpoint.host === loopback &&
         (endpoint.port === 'auto' || portNumber(endpoint.port)))) {
@@ -172,10 +186,11 @@ export function intentPlanner(dialect) {
     ]));
     if (Object.keys(bindings).length !== endpoints.length) refuse(`${label} publishes each workload port once.`);
     const { platform, config, host } = tuning(request.engineOptions);
-    return compact({
-      engine, kind: 'workload', name, platform, mount: mount && { source: mount.source, target: mount.target },
-      body: compact({
-        Image: image, Labels: labels(marks), Cmd: argv, Entrypoint: entrypoint,
+    return {
+      engine, kind: 'workload', name, ...optional('platform', platform),
+      ...optional('mount', mount && { source: mount.source, target: mount.target }),
+      body: {
+        Image: image, Labels: labels(marks), ...optional('Cmd', argv), ...optional('Entrypoint', entrypoint),
         Env: Object.entries(env).map(([key, setting]) => `${key}=${setting}`),
         Healthcheck: dialect.health(healthcheck(health)),
         ExposedPorts: Object.fromEntries(Object.keys(bindings).map((key) => [key, {}])),
@@ -183,35 +198,35 @@ export function intentPlanner(dialect) {
           NetworkMode: network.id, PortBindings: bindings, ...attached, ...host,
         },
         // The command starts in the mounted directory, as it would in the repo.
-        WorkingDir: mount?.target,
+        ...optional('WorkingDir', mount?.target),
         NetworkingConfig: { EndpointsConfig: { [network.id]: { NetworkID: network.id, Aliases: network.aliases ?? [] } } },
         ...config,
-      }),
+      },
       // Run values. The journal keeps a digest of each in place of the value.
       sealed: ['body.Cmd', 'body.Entrypoint', 'body.Env', 'body.Healthcheck'],
-    });
+    };
   }
 
   const planners = {
     // The private network of one run.
-    network: ({ name, marks }) => ({
+    network: ({ name, marks }: Pick<ResourceRequest, 'name' | 'marks'>): DockerIntent => ({
       engine, kind: 'network', name,
       body: { Name: name, Driver: 'bridge', EnableIPv6: false, Labels: labels(marks), Options: { ...dialect.networkOptions } },
     }),
-    volume: ({ name, marks }) => ({
+    volume: ({ name, marks }: Pick<ResourceRequest, 'name' | 'marks'>): DockerIntent => ({
       engine, kind: 'volume', name, body: { Name: name, Driver: 'local', Labels: labels(marks) },
     }),
     workload,
   };
 
   /** Turns one neutral resource request into this engine's intent for it. It reaches nothing. */
-  function planIntent(request) {
+  function planIntent(request: ResourceRequest): DockerIntent {
     if (!isMap(request) || !Object.hasOwn(planners, request.kind)) refuse(`${label} creates a network, a volume or a workload.`);
     if (!objectName.test(request.name ?? '')) refuse(`${label} needs the exact run-scoped name of the object.`);
     if (request.kind !== 'workload' && !only(request, ['kind', 'name', 'marks'])) {
       refuse(`${label} was asked for a ${request.kind} field it does not know.`);
     }
-    return planners[request.kind](request);
+    return request.kind === 'workload' ? workload(request) : planners[request.kind](request);
   }
 
   const hostFields = ['NetworkMode', 'PortBindings', dialect.mountField, 'Memory', 'NanoCpus', 'PidsLimit', 'ShmSize', 'Ulimits',
@@ -221,23 +236,27 @@ export function intentPlanner(dialect) {
 
   // A host path is in an intent only as the one read-only bind its own `mount` names, with the working
   // directory set to it. Without `mount`, no bind and no working directory pass.
-  function safeMounts({ mount, body }) {
-    const entries = body.HostConfig[dialect.mountField];
+  function safeMounts({ mount, body }: WorkloadIntent): boolean {
+    const host = body.HostConfig;
+    const entries = dialect.mountField === 'Mounts' && 'Mounts' in host ? host.Mounts
+      : dialect.mountField === 'Binds' && 'Binds' in host ? host.Binds : undefined;
+    if (!Array.isArray(entries)) return false;
     const others = entries.filter((entry) => !dialect.safeMount(entry));
     if (mount === undefined) return others.length === 0 && body.WorkingDir === undefined;
-    return Boolean(dialect.treeBind) && treeMount(mount) && others.length === 1 &&
+    return !!dialect.treeBind && !!dialect.mountTarget && treeMount(mount) && others.length === 1 &&
       isDeepStrictEqual(others[0], dialect.treeBind(mount)) && body.WorkingDir === mount.target &&
-      !entries.some((entry) => entry !== others[0] && under(dialect.mountTarget(entry), mount));
+      !entries.some((entry) => entry !== others[0] && under(dialect.mountTarget?.(entry), mount));
   }
 
   // A workload intent cannot be planned again from itself, so its safety rules are checked field by field.
-  function safeWorkload({ body, platform, mount }) {
+  function safeWorkload(intent: WorkloadIntent): boolean {
+    const { body, platform } = intent;
     const host = body?.HostConfig;
     const network = host?.NetworkMode;
     return only(body, bodyFields) && only(host, hostFields) && imageId.test(body.Image) && isMap(body.Labels) &&
       fullId.test(network ?? '') && isDeepStrictEqual(Object.keys(body.NetworkingConfig?.EndpointsConfig ?? {}), [network]) &&
-      body.NetworkingConfig.EndpointsConfig[network].NetworkID === network &&
-      Array.isArray(host[dialect.mountField]) && safeMounts({ mount, body }) &&
+      body.NetworkingConfig.EndpointsConfig[network]?.NetworkID === network &&
+      safeMounts(intent) &&
       isMap(host.PortBindings) && Object.values(host.PortBindings).every((list) => Array.isArray(list) && list.length === 1 &&
         list[0]?.HostIp === loopback && /^\d*$/.test(list[0].HostPort)) &&
       isDeepStrictEqual(Object.keys(body.ExposedPorts ?? {}), Object.keys(host.PortBindings)) &&
@@ -250,8 +269,9 @@ export function intentPlanner(dialect) {
    * safety rule: an exact network, run volumes and at most the one named read-only tree mount, loopback
    * publications and no field off the list.
    */
-  function checkIntent(intent) {
-    const { engine: claimed, kind, name, body } = intent ?? {};
+  function checkIntent(intent: DockerIntent): DockerIntent {
+    if (!intent) refuse('Missing intent.');
+    const { engine: claimed, kind, name, body } = intent;
     const known = claimed === engine && Object.hasOwn(planners, kind) && objectName.test(name ?? '') && isMap(body);
     const safe = known && (kind === 'workload'
       ? only(intent, ['engine', 'kind', 'name', 'platform', 'mount', 'body', 'sealed']) && safeWorkload(intent)

@@ -505,7 +505,7 @@ const migrationJob = (store, workload, argv) => `
 
 // Runs the fixture twice on the real engine. Each run returns the seed report and the table contents.
 async function seededTwice(t, f, workload, dump) {
-  const { dockerBackend } = await import('../src/run/docker.js');
+  const { dockerBackend } = await import('../src/run/docker.ts');
   const { marks } = await import('../src/run/store.js');
   const runs = [];
   for (let iteration = 0; iteration < 2; iteration++) {

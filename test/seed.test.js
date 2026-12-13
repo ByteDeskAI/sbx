@@ -449,7 +449,7 @@ test('identities are stable except for the password, scoped and removed with the
 test('Postgres accepts migrated rows, keeps an app login, and repeats rows across two runs', {
   skip: process.env.SBX_TEST_DOCKER !== '1', timeout: 90_000,
 }, async (t) => {
-  const { dockerBackend } = await import('../src/run/docker.js');
+  const { dockerBackend } = await import('../src/run/docker.ts');
   const { marks } = await import('../src/run/store.js');
   const { seedDatabase } = await import('../src/seed/postgres.js');
   const socket = process.env.SBX_TEST_DOCKER_SOCKET ?? '/var/run/docker.sock';
