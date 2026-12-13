@@ -15,7 +15,7 @@ import { proposeOverlay } from '../src/detect/propose.ts';
 import { readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixture = join(project, 'test', 'fixtures', 'agents', 'agent.js');
 const head = 'apiVersion: sbx.config/v1alpha1\n';
 // Obviously fake. It stands for a secret in files the agent must never be sent.

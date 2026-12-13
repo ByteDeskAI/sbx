@@ -46,7 +46,7 @@ void test('JetStream retains messages and durable positions with no host ports',
   const [tree, store, grantStore] = [join(base, 'tree'), join(base, 'runs'), join(base, 'grants')];
   for (const path of [tree, store, grantStore]) await mkdir(path, { mode: 0o700 });
   const engine = openDocker(socket);
-  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)), grantStore };
   const values = { tree, 'run-store': store, 'docker-socket': socket };
   t.after(async () => {
     engine.close();

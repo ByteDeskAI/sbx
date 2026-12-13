@@ -10,7 +10,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const reference = (key) => '$' + '{' + key + '}';
 const manifest = (data) => ({ apiVersion: 'sandbox/v1alpha1', source: { kind: 'overlay' }, ...data });
 const native = (script, extra) => ({ run: 'native', workload: {}, argv: [process.execPath, script], ...extra });

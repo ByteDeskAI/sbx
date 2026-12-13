@@ -18,7 +18,7 @@ import { openRunStore } from '../src/run/store.ts';
 import { downRun } from '../src/run/supervisor.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name) => '$' + '{identities.lark.' + name + '}';
 const show = 'if (!process.env.PASS) process.exit(3); console.log(process.env.PASS);';
 const environment = { PASS: ref('password'), MAIL: ref('email') };

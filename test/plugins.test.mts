@@ -32,7 +32,7 @@ import { defaultPluginStore } from '../src/stores.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'plugins');
 const procfile = join(fixtures, 'procfile-reader');
 const overlay = { apiVersion: 'sandbox/v1alpha1', source: { kind: 'plugin', reader: 'procfile-reader' } };

@@ -8,7 +8,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ensureSbx } from '../scripts/ensure-sbx.mjs';
 
-const source = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const source = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const assets = process.env.SBX_TEST_RELEASE_DIR;
 const settings = [
   'spi: {discovery: false}',

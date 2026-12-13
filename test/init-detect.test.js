@@ -26,7 +26,7 @@ import { reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures');
 const ref = (name) => '$' + '{' + name + '}';
 const marker = 'tripwire-value-51c0de';

@@ -10,7 +10,7 @@ const socket = process.env['SBX_TEST_DOCKER_SOCKET'];
 assert.ok(tree && grantStore && store && socket && (phase === 'lease' || phase === 'started'));
 const engine = runtimeProviders.get('docker').open({ socket });
 assert.ok('images' in engine && engine.type === 'docker');
-const launcher = fileURLToPath(new URL('../../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../../bin/sbx.ts', import.meta.url));
 
 // Terminate this child at a deterministic boundary while the run lock is held.
 const runtime = { store, engine };

@@ -17,7 +17,7 @@ import { reviewTrust } from '../src/trust/index.ts';
 import { imageEngine } from './conformance/images.ts';
 import { entropy } from './conformance/secrets.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 
 test('the image, secret, check and store ports each register today\'s code as their providers', () => {
   assert.deepEqual([imageSources, secretSources, checkRunners, stores].map(({ port, types }) => [port, types()]), [

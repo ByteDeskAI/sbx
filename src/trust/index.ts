@@ -9,8 +9,7 @@ function gitDirectory(tree: Tree): string | undefined {
   return tree.kind === 'git' ? tree.git.gitDir : undefined;
 }
 import { dirname, isAbsolute } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { commandName } from '../branding.ts';
+import { launcherPath as entry } from '../branding.ts';
 import { compilePlan } from '../plan/compiler.ts';
 import { detectedVersion, readOverlay } from '../plan/config.ts';
 import { readTree } from '../tree.ts';
@@ -26,7 +25,6 @@ import { packageHash } from './package.ts';
 import { openGrantStore as openStore, readGrant, removeGrant, saveGrant } from '../store/index.ts';
 
 const version = 1;
-const entry = fileURLToPath(new URL(`../../bin/${commandName}.js`, import.meta.url));
 
 function checkoutRoots(tree: Tree, family: Checkout, linkedRoots: readonly Identity[] = []): string[] {
   return [tree.root, family.root.path, family.kind === 'git' ? family.common.path : undefined, ...linkedRoots.map(({ path }) => path)].filter((path) => path !== undefined);

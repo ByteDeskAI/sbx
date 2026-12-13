@@ -9,7 +9,7 @@ import { commands, dispatch, usageText } from '../src/commands/index.ts';
 import { resolveCommandOutputSchema } from '../src/commands/schemas.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const launcher = join(project, 'bin', 'sbx.js');
+const launcher = join(project, 'bin', 'sbx.ts');
 const settingsHead = 'apiVersion: sbx.config/v1alpha1\n';
 
 async function makeAcpFixture(t) {

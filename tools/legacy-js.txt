@@ -1,4 +1,3 @@
-bin/sbx.js
 scripts/ensure-sbx.mjs
 scripts/local-npm.js
 scripts/package-alpha.js

@@ -17,6 +17,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const lock = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8'));
 const [name] = Object.keys(manifest.bin);
+const installedEntry = 'bin/sbx.js';
 const prepacked = process.env.SBX_TEST_TARBALL;
 let base;
 let tarball;
@@ -45,7 +46,7 @@ test('packed archive contains the CLI, docs, schema and all locked dependency li
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   const files = result.stdout.trim().split('\n').map((path) => path.replace(/^package\//, ''));
-  for (const file of [manifest.bin[name].replace(/^\.\//, ''), 'package.json',
+  for (const file of [installedEntry, 'package.json',
     'README.md', 'capabilities.json', 'schema/sandbox-v1alpha1.json', 'src/trust/index.js',
     'src/run/processes.js', 'src/run/child-monitor.js', 'src/run/child-guard.js', 'src/run/child-protocol.js']) assert.ok(files.includes(file), file);
   for (const [path, { license }] of Object.entries(lock.packages).slice(1)) {
@@ -118,7 +119,7 @@ test('installed context provider advertises and serves the same contract', async
 
 test('installed executable works after local offline installation by its package bin name', async (t) => {
   const { bin, installed, command } = await install(t);
-  assert.equal(await realpath(bin), join(installed, manifest.bin[name]));
+  assert.equal(await realpath(bin), join(installed, installedEntry));
   const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   assert.equal(metadata.name, '@ryanhelms/sbx');
   assert.equal(installed, join(dirname(dirname(dirname(bin))), 'node_modules', '@ryanhelms', 'sbx'));

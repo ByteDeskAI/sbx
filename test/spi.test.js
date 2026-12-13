@@ -23,7 +23,7 @@ import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const launcher = join(project, 'bin', 'sbx.js');
+const launcher = join(project, 'bin', 'sbx.ts');
 const settingsHead = 'apiVersion: sbx.config/v1alpha1\n';
 
 async function makeSpiFixture(t) {

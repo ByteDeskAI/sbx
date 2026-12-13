@@ -14,7 +14,7 @@ import { parseToml } from '../src/detect/text.ts';
 import { readInventory } from '../src/inventory.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'detect');
 
 async function temporary(t) {

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const bin = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const bin = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 
 const compose = (image = 'example.invalid/nectar/index:4', readOnly = true) => `services:
   index:

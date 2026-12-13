@@ -24,7 +24,7 @@ import { readRunStatus } from '../../src/run/status.ts';
 import { enrollTrust, reviewTrust } from '../../src/trust/index.ts';
 import { FakeEngine, withTripwires } from './fakes.ts';
 
-const launcher = fileURLToPath(new URL('../../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../../bin/sbx.ts', import.meta.url));
 const ref = (name: string) => '$' + '{' + name + '}';
 const key = { id: 'ledger-key', bytes: 16, encoding: 'hex' };
 const token = { id: 'gate-token', bytes: 12, encoding: 'base64url' };
