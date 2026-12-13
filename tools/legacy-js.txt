@@ -7,8 +7,6 @@ examples/04-gateway-routes-checks/server.js
 examples/07-detected-nextjs-prisma/next.config.mjs
 examples/10-procfile-reader-plugin/server.js
 examples/10-procfile-reader-plugin/worker.js
-plugins/buildpack-image/main.js
-plugins/procfile-reader/main.js
 scripts/ensure-sbx.mjs
 scripts/local-npm.js
 scripts/package-alpha.js
@@ -157,7 +155,6 @@ test/examples.test.js
 test/fixtures/agents/agent.js
 test/fixtures/kubernetes/fake-kubectl.cjs
 test/fixtures/plugins/faulty-reader/main.js
-test/fixtures/plugins/procfile-reader/main.js
 test/fixtures/plugins/sample-check/main.js
 test/fixtures/plugins/sample-evidence/darwin.js
 test/fixtures/plugins/sample-evidence/main.js

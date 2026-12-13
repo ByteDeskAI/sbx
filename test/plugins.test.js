@@ -93,7 +93,7 @@ test('add, ls, test and remove manage the machine store, and a repo can only ask
     name: 'procfile-reader', kind: 'reader', version: '0.1.0', sha256, source: procfile, directory: join(store, 'procfile-reader'),
   });
   assert.deepEqual((await readdir(store)).sort(), ['procfile-reader', 'procfile-reader.json']);
-  assert.deepEqual((await readdir(added.directory)).sort(), ['main.js', 'sbx-plugin.yaml']);
+  assert.deepEqual((await readdir(added.directory)).sort(), ['main.mts', 'sbx-plugin.yaml']);
   assert.equal((await hashTree(added.directory)).sha256, sha256);
   assert.deepEqual((await cli('plugin', 'ls', ...flags)).result, { version: 1, plugins: [{ ...added, tested: false }] });
   assert.equal((await cli('plugin', 'add', procfile, ...flags)).error.code, 'PLUGIN_EXISTS');
@@ -312,12 +312,12 @@ test('add refuses links, special files, oversize trees and manifests that reach 
     return directory;
   };
   const manifest = (fields) => (directory) => writeFile(join(directory, 'sbx-plugin.yaml'), JSON.stringify({
-    apiVersion: 'sbx.plugin/v1alpha1', name: 'procfile-reader', kind: 'reader', version: '0.1.0', command: ['node', 'main.js'],
+    apiVersion: 'sbx.plugin/v1alpha1', name: 'procfile-reader', kind: 'reader', version: '0.1.0', command: ['node', 'main.mts'],
     reads: ['Procfile'], ...fields,
   }));
   const refused = [
     ['link', (directory) => symlink('/etc/hosts', join(directory, 'hosts')), 'PLUGIN_INVALID'],
-    ['inner-link', (directory) => symlink('main.js', join(directory, 'alias.js')), 'PLUGIN_INVALID'],
+    ['inner-link', (directory) => symlink('main.mts', join(directory, 'alias.js')), 'PLUGIN_INVALID'],
     ['fifo', (directory) => assert.equal(spawnSync('mkfifo', [join(directory, 'pipe')]).status, 0), 'PLUGIN_INVALID'],
     ['large', async (directory) => {
       await writeFile(join(directory, 'blob'), '');
@@ -330,7 +330,7 @@ test('add refuses links, special files, oversize trees and manifests that reach 
     ['no-manifest', (directory) => rm(join(directory, 'sbx-plugin.yaml')), 'PLUGIN_INVALID'],
     ['unknown-field', manifest({ sandbox: false }), 'PLUGIN_INVALID'],
     ['no-reads', manifest({ reads: undefined }), 'PLUGIN_INVALID'],
-    ['escape', manifest({ command: ['node', '../main.js'] }), 'PLUGIN_INVALID'],
+    ['escape', manifest({ command: ['node', '../main.mts'] }), 'PLUGIN_INVALID'],
     ['absolute', manifest({ command: ['/bin/sh', '-c', 'true'] }), 'PLUGIN_INVALID'],
     ['path-lookup', manifest({ command: ['python3', 'main.py'] }), 'PLUGIN_INVALID'],
     ['node-flag', manifest({ command: ['node', '--eval', '0'] }), 'PLUGIN_INVALID'],
@@ -355,7 +355,7 @@ test('add refuses links, special files, oversize trees and manifests that reach 
   });
   const { directory } = await addPlugin(store, native);
   assert.deepEqual((await hashTree(directory)).files.map(({ name, mode }) => [name, mode]),
-    [['main.js', (await hashTree(procfile)).files[0].mode], ['run', 0o755], ['sbx-plugin.yaml', 0o644]]);
+    [['main.mts', (await hashTree(procfile)).files[0].mode], ['run', 0o755], ['sbx-plugin.yaml', 0o644]]);
   assert.equal((await readManifest(directory)).command[0], 'run');
   // It answers nothing, so the start fails. A program that cannot be executed fails earlier.
   const installed = await installedPlugin(store, 'procfile-reader');
@@ -371,10 +371,10 @@ test('the directory hash covers every path, mode and byte, and a changed plug-in
   const { sha256 } = await hashTree(procfile);
   assert.match(sha256, /^[0-9a-f]{64}$/);
   const changes = [
-    (directory) => appendFile(join(directory, 'main.js'), ' '),
+    (directory) => appendFile(join(directory, 'main.mts'), ' '),
     (directory) => appendFile(join(directory, 'sbx-plugin.yaml'), '#'),
-    (directory) => chmod(join(directory, 'main.js'), 0o755),
-    (directory) => rename(join(directory, 'main.js'), join(directory, 'main.mjs')),
+    (directory) => chmod(join(directory, 'main.mts'), 0o755),
+    (directory) => rename(join(directory, 'main.mts'), join(directory, 'main.mjs')),
     (directory) => writeFile(join(directory, 'extra'), ''),
     (directory) => mkdir(join(directory, 'empty')),
   ];
@@ -454,7 +454,7 @@ test('a plan that uses a reader plug-in shows it in the review and pins its hash
   assert.equal(checked.capabilities.find(({ kind }) => kind === 'plugin').scope.sha256, sha256);
 
   // Any changed byte in the installed directory stops the plug-in before it starts.
-  const installed = join(store, 'procfile-reader', 'main.js');
+  const installed = join(store, 'procfile-reader', 'main.mts');
   const original = await readFile(installed, 'utf8');
   await writeFile(installed, original + '\n');
   await assert.rejects(checkTrust({ tree }, authority), { code: 'PLUGIN_CHANGED' });
@@ -464,7 +464,7 @@ test('a plan that uses a reader plug-in shows it in the review and pins its hash
   // A changed plug-in that is properly installed again is outside the grant. It is not started
   // until a new review is enrolled, so its marker file never appears during the check.
   const marker = join(root, 'changed-plugin-ran');
-  await writeFile(join(source, 'main.js'),
+  await writeFile(join(source, 'main.mts'),
     `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, '');\n` + original);
   const cliArgs = ['--plugin-store', store];
   await cli('plugin', 'remove', 'procfile-reader', ...cliArgs);
