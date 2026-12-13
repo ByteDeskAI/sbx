@@ -7,7 +7,7 @@ import { isWithin, readText } from '../files.js';
 import { ownedDirectory, sameIdentity } from '../trust/identity.js';
 import { RunError } from './errors.ts';
 import { runId, uuidPattern } from '../domain/identity.ts';
-import { validateVolume } from './volume-registry.ts';
+import { volumeFiles } from './volume-journal.ts';
 
 export const runVersion = 1;
 export { uuidPattern };
@@ -199,49 +199,7 @@ export async function openRunStore(input, { initialize = false, create = false, 
 
   return {
     id: storeId,
-    async volumeKeys() {
-      if (!storeId) return [];
-      return (await readdir(path)).filter((name) => /^volume-[a-f0-9]{64}\.json$/.test(name))
-        .map((name) => name.slice(7, -5)).sort();
-    },
-    /**
-     * @template T
-     * @param {string} key
-     * @param {(journal: import('./volume-registry.ts').VolumeJournal) => Promise<T>} effect
-     * @returns {Promise<T>}
-     */
-    async withVolume(key, effect) {
-      if (!storeId || !/^[a-f0-9]{64}$/.test(key)) throw invalidStore();
-      const target = join(path, 'volume-' + key + '.json');
-      const lock = target + '.lock';
-      try {
-        const file = await open(lock, 'wx', 0o600);
-        await file.close();
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-      }
-      return withLock(lock, async () => effect({
-        async read() {
-          try {
-            const record = validateVolume(key, await readJSON(target));
-            if (record.store !== storeId) throw invalidRecord();
-            return record;
-          } catch (error) {
-            if (error.code === 'ENOENT') return null;
-            throw error;
-          }
-        },
-        async forget() {
-          await rm(target);
-          const directory = await open(path, 'r');
-          try { await directory.sync(); } finally { await directory.close(); }
-        },
-        async save(record) {
-          if (record.store !== storeId) throw invalidRecord();
-          await atomicJSON(path, target, validateVolume(key, record));
-        },
-      }));
-    },
+    ...volumeFiles(path, storeId, { readJSON, atomicJSON, withLock, invalidStore, invalidRecord }),
     logPath: (id) => base(id) + '.log',
     eventsPath: (id) => base(id) + '.events.jsonl',
     workPath: (id) => base(id) + '.work',
