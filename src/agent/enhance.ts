@@ -1,22 +1,50 @@
+import type { Values } from '../commands/dispatch.ts';
+import type { CommandResult } from '../commands/result.ts';
+import type { OutputDescriptor } from '../commands/schemas.ts';
+import type { Data } from '../compose/yaml.ts';
+import type { Scope, Voice } from '../spi/ports.ts';
+import type { Limits } from './acp.ts';
+import type { Selection } from './contracts.ts';
+import { isData } from '../data.ts';
+
+interface Prompt {
+  request: Data; originalResponse: Data; schemaDescriptor: OutputDescriptor; instruction: string; voice?: Voice | null;
+}
+interface Enhancement extends Selection, Scope {
+  commandName: string; positionals?: readonly string[]; options?: Values; result: CommandResult | string;
+  schemaDescriptor: OutputDescriptor; prompt: string; limits?: Partial<Limits>;
+}
+interface Attempt { harness: string; code: string; message: string }
+interface Enhanced { harness: string; value: Data; attempts: Attempt[] }
+type Parsed = {ok: false} | {ok: true; value: Data};
+function parse(text: string): Parsed {
+  const value: unknown = JSON.parse(text);
+  return isData(value) ? {ok: true, value} : {ok: false};
+}
+function payload(value: object | string | undefined): Data {
+  const decoded: unknown = JSON.parse(JSON.stringify(value ?? null));
+  if (!isData(decoded)) throw new DiscoveryError('AGENT_RESPONSE', 'Expected JSON command data.');
+  return decoded;
+}
 import { DiscoveryError } from '../errors.ts';
 import { applyDlp, resolveVoiceDirectives, sanitizeForAi } from '../spi/contracts.ts';
 import { resolveHarnessChain } from './index.ts';
 
 export const maxEnhancePayloadBytes = 128 * 1024;
 
-function extractJsonReply(text) {
+function extractJsonReply(text: string): Parsed {
   const trimmed = String(text ?? '').trim();
   if (!trimmed) return { ok: false };
   const fenced = /```(?:json)?[ \t]*\r?\n([\s\S]*?)```/.exec(trimmed);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
+  const candidate = fenced?.[1]?.trim() ?? trimmed;
   try {
-    return { ok: true, value: JSON.parse(candidate) };
+    return parse(candidate);
   } catch {
     const startObj = candidate.indexOf('{');
     const endObj = candidate.lastIndexOf('}');
     if (startObj !== -1 && endObj > startObj) {
       try {
-        return { ok: true, value: JSON.parse(candidate.slice(startObj, endObj + 1)) };
+        return parse(candidate.slice(startObj, endObj + 1));
       } catch {}
     }
     return { ok: false };
@@ -30,7 +58,7 @@ function extractJsonReply(text) {
  * 3. The expected response JSON Schema (or string type)
  * 4. The operator's `--prompt` instruction (plus optional `voice-profile@0.1` directives)
  */
-export function buildEnhancePrompt({ request, originalResponse, schemaDescriptor, instruction, voice }) {
+export function buildEnhancePrompt({ request, originalResponse, schemaDescriptor, instruction, voice }: Prompt): string {
   const voiceBlock = voice
     ? [
       '',
@@ -85,19 +113,6 @@ export function buildEnhancePrompt({ request, originalResponse, schemaDescriptor
  * Enhances or filters a command's output through `--acp` using `--harness` or `--harness-or-first-available`,
  * validating the returned value against the command's expected output schema before returning it.
  *
- * @param {object} params
- * @param {string} params.commandName
- * @param {readonly string[]} params.positionals
- * @param {Record<string, unknown>} params.options
- * @param {unknown} params.result
- * @param {ReturnType<import('../commands/schemas.ts').resolveCommandOutputSchema>} params.schemaDescriptor
- * @param {string} params.prompt
- * @param {string} [params.root]
- * @param {object} [params.machine]
- * @param {string} [params.harness]
- * @param {readonly string[] | string} [params.harnessOrFirstAvailable]
- * @param {object} [params.limits]
- * @param {AbortSignal} [params.signal]
  */
 export async function enhanceCommandOutput({
   commandName,
@@ -112,14 +127,14 @@ export async function enhanceCommandOutput({
   harnessOrFirstAvailable,
   limits,
   signal,
-}) {
+}: Enhancement): Promise<Enhanced> {
   const { acp: _acp, harness: _h, 'harness-or-first-available': _ho, prompt: _p, ...cleanOptions } = options;
   const sanitizedRequest = await sanitizeForAi(
-    { command: commandName, positionals: [...positionals], options: cleanOptions },
+    payload({ command: commandName, positionals: [...positionals], options: cleanOptions }),
     { root, machine, channel: 'acp-request', signal },
   );
   const sanitizedResponse = await sanitizeForAi(
-    result,
+    payload(result),
     { root, machine, channel: 'acp-response', scrubInventoryEnv: commandName === 'inventory', signal },
   );
 
@@ -137,8 +152,9 @@ export async function enhanceCommandOutput({
     voice,
   }), { root, machine, channel: 'acp-prompt', signal });
 
+  if (typeof fullPrompt !== 'string') throw new DiscoveryError('DLP_UNAVAILABLE', 'Expected sanitized prompt text.');
   const { candidates } = await resolveHarnessChain(root, machine, { harness, harnessOrFirstAvailable });
-  const attempts = [];
+  const attempts: Attempt[] = [];
 
   for (const candidate of candidates) {
     signal?.throwIfAborted();
@@ -165,11 +181,12 @@ export async function enhanceCommandOutput({
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      const code = error instanceof DiscoveryError && error.code?.startsWith('AGENT_') ? error.code : 'AGENT_ERROR';
+      const failure: DiscoveryError | undefined = error instanceof DiscoveryError ? error : undefined;
+      const code = failure?.code.startsWith('AGENT_') ? failure.code : 'AGENT_ERROR';
       attempts.push({
         harness: candidate.id,
         code,
-        message: error.message ?? `Harness "${candidate.id}" failed.`,
+        message: error instanceof Error ? error.message : `Harness "${candidate.id}" failed.`,
       });
       continue;
     }

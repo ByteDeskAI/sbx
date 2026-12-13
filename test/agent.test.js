@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { acpVersion, promptAgent } from '../src/agent/acp.ts';
 import { agentBinding, agentGateways } from '../src/agent/index.ts';
-import { agentKinds, buildPrompt, defaultAllow, readReply } from '../src/agent/suggest.js';
+import { agentKinds, buildPrompt, defaultAllow, readReply } from '../src/agent/suggest.ts';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { isReport } from '../src/detect/facts.ts';
 import { detect } from '../src/detect/index.ts';
