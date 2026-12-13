@@ -1,3 +1,4 @@
+import type { VolumeIdentity, VolumeBackend } from '../src/run/volume-registry.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -7,19 +8,21 @@ import test from 'node:test';
 import { openRunStore } from '../src/run/store.js';
 import { acquireVolume, releaseVolume, volumeKey } from '../src/run/volume-registry.ts';
 
-test('volume leases survive reopening, never enter run GC and cannot be stolen', async (t) => {
+void test('volume leases survive reopening, never enter run GC and cannot be stolen', async (t) => {
   const path = await realpath(await mkdtemp(join(tmpdir(), 'sbx-registry-')));
   t.after(() => rm(path, { force: true, recursive: true }));
   const store = await openRunStore(path, { initialize: true });
-  const scope = { store: store.id, tree: '/example', engine: 'local', profile: null, source: 'state' };
+  const storeId: unknown = store.id;
+  assert.ok(typeof storeId === 'string');
+  const scope = { store: storeId, tree: '/example', engine: 'local', profile: null, source: 'state' };
   const key = volumeKey(scope);
   const owner = randomUUID();
   const other = randomUUID();
   /** @type {import('../src/run/volume-registry.ts').VolumeIdentity | null} */
-  let live = null;
+  let live: VolumeIdentity | null = null;
   let creates = 0;
   /** @type {import('../src/run/volume-registry.ts').VolumeBackend} */
-  const backend = {
+  const backend: VolumeBackend = {
     async create({ name, marks }) {
       creates++;
       live = { id: name, labels: marks, stamp: 'created' };
@@ -41,6 +44,7 @@ test('volume leases survive reopening, never enter run GC and cannot be stolen',
     const next = await acquireVolume(journal, scope, other, backend);
     assert.equal(next.id, first.id);
     await releaseVolume(journal, other);
+    assert.ok(live);
     for (const bad of [null, { ...live, stamp: 'replaced' }, { ...live, labels: {} }]) {
       await assert.rejects(acquireVolume(journal, scope, owner, { ...backend, inspect: async () => bad }),
         { code: 'VOLUME_MISMATCH' });
@@ -53,7 +57,7 @@ test('volume leases survive reopening, never enter run GC and cannot be stolen',
     await assert.rejects(acquireVolume(journal, fresh, owner, {
       ...backend, async create(intent) { await backend.create(intent); throw new Error('lost reply'); },
     }), /lost reply/);
-    assert.equal((await journal.read()).stamp, null);
+    assert.equal((await journal.read())?.stamp, null);
     const recovered = await acquireVolume(journal, fresh, other, backend);
     assert.equal(recovered.stamp, 'created');
     assert.equal(creates, 2);
