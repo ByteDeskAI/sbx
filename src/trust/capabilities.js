@@ -5,6 +5,7 @@ import { walkPlan } from '../plan/walk.js';
 import { deny, digest, outsideCheckouts, resolveExecutable } from './identity.js';
 
 const denialCodes = {
+  persistentVolume: 'TRUST_PERSISTENT_VOLUME',
   frontend: 'TRUST_FRONTEND', seed: 'TRUST_SEED', image: 'TRUST_IMAGE', mount: 'TRUST_MOUNT', build: 'TRUST_BUILD', path: 'TRUST_PATH', input: 'TRUST_INPUT',
   executable: 'TRUST_EXECUTABLE', plugin: 'TRUST_PLUGIN', network: 'TRUST_NETWORK', alias: 'TRUST_NETWORK',
   publication: 'TRUST_NETWORK', endpoint: 'TRUST_NETWORK', listener: 'TRUST_NETWORK', route: 'TRUST_NETWORK',
@@ -23,7 +24,7 @@ export function imageSourceRow(id, { source, version, sha256, capability, contex
   };
 }
 
-export async function resolveCapabilities(plan, executableDirs, checkoutRoots) {
+export async function resolveCapabilities(plan, executableDirs, checkoutRoots, runtime) {
   const { capabilities, inputs } = plan;
   const root = plan.inventory.tree.root;
   const workloads = new Map(plan.workloads.map((workload) => [workload.id, workload]));
@@ -116,7 +117,20 @@ export async function resolveCapabilities(plan, executableDirs, checkoutRoots) {
       add('build', id, { context, dockerfile }, location);
     }
     for (const { location: at, ...port } of ports) add('publication', id, port, at);
-    for (const { location: at, ...mount } of storage) add('mount', id, mount, at);
+    for (const { location: at, ...mount } of storage) {
+      if (mount.lifetime === 'persistent') {
+        if (!runtime?.type || !runtime.instance) {
+          deny('TRUST_PERSISTENT_VOLUME', 'Persistent storage needs a named runtime provider.', at);
+        }
+        // Grants can span profiles and linked checkouts. Retained data cannot.
+        add('persistentVolume', id, {
+          project: root, profile: plan.profile.name, provider: runtime.type, instance: runtime.instance,
+          source: mount.source, target: mount.target, readOnly: mount.readOnly ?? false, noCopy: mount.noCopy,
+        }, at, runtime);
+      } else {
+        add('mount', id, mount, at);
+      }
+    }
     if (tree) {
       // The one host path a container may see. The row names the real directory, so a grant for
       // one checkout never covers the same path in another.
