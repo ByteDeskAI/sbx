@@ -3169,7 +3169,7 @@ and Docker socket before running the test.
 
 ```sh
 SBX_TEST_NATS_IMAGE="$server_image" SBX_TEST_NATS_BOX="$client_image" \
-  SBX_TEST_DOCKER_SOCKET="$socket" node --test test/jetstream.test.js
+  SBX_TEST_DOCKER_SOCKET="$socket" node --test test/jetstream.test.mts
 ```
 
 The test creates a temporary checkout and private stores. SBX starts a broker
