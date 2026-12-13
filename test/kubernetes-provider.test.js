@@ -17,7 +17,7 @@ import {
 import { kinds, marks as marksOf, objectName } from '../src/run/store.js';
 import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { checkCapabilities, resolveProviders } from '../src/wiring/index.js';
+import { checkCapabilities, resolveProviders } from '../src/wiring/index.ts';
 import { privateSettings } from '../src/wiring/settings.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
