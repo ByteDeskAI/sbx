@@ -4,7 +4,7 @@ import { shape } from '../src/conformance/runtime.ts';
 import { readFileSync } from 'node:fs';
 import { checkRunners } from '../src/checks/index.ts';
 import { imageSources } from '../src/images/index.ts';
-import { recipeProviders } from '../src/recipes/index.js';
+import { recipeProviders } from '../src/recipes/index.ts';
 import { evidenceSources } from '../src/run/ownership.js';
 import { runtimeProviders } from '../src/run/providers.js';
 import { secretSources } from '../src/secrets/index.js';

@@ -9,7 +9,7 @@ export const detectCommands: Action[] = [{
   // A wider allow-list means nothing without the agent it is for.
   validate: (values) => values.suggest === true || values['suggest-file'] === undefined,
   async execute({ values, machine }) {
-    const { detect } = await import('../detect/index.js');
+    const { detect } = await import('../detect/index.ts');
     return detect({
       tree: values.tree, app: values.app, envTemplates: values['env-templates'], suggest: values.suggest,
       suggestFiles: values['suggest-file'], harness: values.harness,
