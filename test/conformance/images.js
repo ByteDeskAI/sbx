@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
-import { checkImageCapabilities, imageCapabilities, requireImageCapability } from '../../src/images/index.js';
+import { checkImageCapabilities, imageCapabilities, requireImageCapability } from '../../src/images/index.ts';
 import { RunError } from '../../src/run/errors.ts';
 import { withTripwires } from './fakes.ts';
 
@@ -49,7 +49,7 @@ const buildPlan = {
  *
  * @param {string} name Shown in test names.
  * @param {object} options
- * @param {object} options.source The source, as registered in src/images/index.js.
+ * @param {object} options.source The source, as registered in src/images/index.ts.
  * @param {() => {engine: object, lookups: string[], tripped: string[]}} [options.engine] A new engine
  *   that holds the suite's images. The default is `imageEngine`.
  */

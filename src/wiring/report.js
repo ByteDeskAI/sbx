@@ -1,6 +1,6 @@
 import { checkRunners } from '../checks/index.js';
 import { DiscoveryError } from '../errors.ts';
-import { imageSources } from '../images/index.js';
+import { imageSources } from '../images/index.ts';
 import { recipeProviders } from '../recipes/index.js';
 import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
