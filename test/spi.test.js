@@ -490,7 +490,7 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
       process.execPath,
       [launcher, 'spi', 'context-provider', '--run-store', f.runs],
       {
-        input: JSON.stringify({ spi: '0.2', id: 'cli-1', op: 'collect', params: { workspaceRoot: f.tree } }) + '\n',
+        input: JSON.stringify({ spi: '0.2', id: 'cli-1', contract: 'context-provider@1', op: 'collect', params: { workspaceRoot: f.tree } }) + '\n',
         encoding: 'utf8',
         env: { PATH: process.env.PATH, HARNESS_SPI_HOME: f.spiHome },
       },

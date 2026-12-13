@@ -99,6 +99,22 @@ function json(result, expected = 0, code) {
   return data;
 }
 
+test('installed context provider advertises and serves the same contract', async (t) => {
+  const { installed, bin, env, outside } = await install(t);
+  const descriptor = JSON.parse(await readFile(join(installed, 'capabilities.json'), 'utf8'));
+  const provider = descriptor.provides.find(({ contract }) => contract === 'context-provider@1');
+  assert.ok(provider.transports.includes('exec'));
+  const request = { spi: descriptor.spiVersion, contract: provider.contract, id: 'offline', op: 'collect', params: {} };
+  const result = spawnSync(bin, ['spi', 'context-provider'], {
+    input: JSON.stringify(request) + '\n', env, cwd: outside, encoding: 'utf8', timeout: 26000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    spi: '0.2', provider: provider.id, id: request.id, ok: true, result: { items: [] },
+  });
+});
+
 test('installed executable works after local offline installation by its package bin name', async (t) => {
   const { bin, installed, command } = await install(t);
   assert.equal(await realpath(bin), join(installed, manifest.bin[name]));
