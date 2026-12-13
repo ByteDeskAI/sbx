@@ -3098,18 +3098,18 @@ systemd, because Podman runs health checks from systemd timers. The
 
 | Variable | Also set | Runs | Needs |
 | --- | --- | --- | --- |
-| `SBX_TEST_DOCKER=1` | `SBX_TEST_DOCKER_SOCKET`, default `/var/run/docker.sock` | `test/docker.test.js`, `test/conformance.test.mts`, `test/seed.test.js`, `test/seeders.test.js` | Docker Engine 28+, or Docker Desktop with Engine 28+. `busybox:1.37`. For the seeders: `mysql:8.4`, `mariadb:11.8` and `keinos/sqlite3:latest`, or the images named by `SBX_TEST_MYSQL_IMAGE`, `SBX_TEST_MARIADB_IMAGE` and `SBX_TEST_SQLITE_IMAGE`. |
+| `SBX_TEST_DOCKER=1` | `SBX_TEST_DOCKER_SOCKET`, default `/var/run/docker.sock` | `test/docker.test.mts`, `test/conformance.test.mts`, `test/seed.test.js`, `test/seeders.test.js` | Docker Engine 28+, or Docker Desktop with Engine 28+. `busybox:1.37`. For the seeders: `mysql:8.4`, `mariadb:11.8` and `keinos/sqlite3:latest`, or the images named by `SBX_TEST_MYSQL_IMAGE`, `SBX_TEST_MARIADB_IMAGE` and `SBX_TEST_SQLITE_IMAGE`. |
 | `SBX_TEST_PODMAN=1` | `SBX_TEST_PODMAN_SOCKET`, required | `test/conformance.test.mts`, `test/podman.test.js` | Linux, beside a Podman 6.2+ service. `busybox:1.37`. |
 | `SBX_TEST_KUBERNETES=1` | `SBX_TEST_KUBECTL` and `SBX_TEST_KUBE_CONTEXT`, required. `SBX_TEST_KUBECONFIG`, optional. | `test/kubernetes.test.js`, `test/conformance.test.mts` | A local cluster with `busybox:1.37` on its nodes. |
 | `SBX_TEST_CUE`, `SBX_TEST_JSONNET`, `SBX_TEST_PKL` | Each is the absolute path of that evaluator. | The real-evaluator cases of `test/frontends.test.js` | CUE v0.18.0, go-jsonnet v0.22.0 or Pkl 0.33.1 are the tested versions. |
 
 ```sh
-SBX_TEST_DOCKER=1 node --test test/docker.test.js
+SBX_TEST_DOCKER=1 node --test test/docker.test.mts
 # With an explicitly selected Docker Desktop socket
-SBX_TEST_DOCKER=1 SBX_TEST_DOCKER_SOCKET="$HOME/.docker/run/docker.sock" node --test test/docker.test.js
+SBX_TEST_DOCKER=1 SBX_TEST_DOCKER_SOCKET="$HOME/.docker/run/docker.sock" node --test test/docker.test.mts
 # The seed jobs and the three seeders
 SBX_TEST_DOCKER=1 SBX_TEST_DOCKER_SOCKET=/var/run/docker.sock \
-  node --test test/docker.test.js test/seed.test.js test/seeders.test.js
+  node --test test/docker.test.mts test/seed.test.js test/seeders.test.js
 
 SBX_TEST_PODMAN=1 SBX_TEST_PODMAN_SOCKET="$XDG_RUNTIME_DIR/podman/podman.sock" \
   node --test test/conformance.test.mts test/podman.test.js
