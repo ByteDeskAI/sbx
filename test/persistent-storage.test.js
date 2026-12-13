@@ -41,7 +41,7 @@ test('persistent mounts survive plan reporting and cannot enter the run allocato
   }
   assert.equal(supports({}, 'persistent-volumes'), false);
   const refusal = { code: 'PROVIDER_CAPABILITY', message: /persistent-volumes/ };
-  for (const type of ['docker', 'podman', 'kubernetes']) {
+  for (const type of ['podman', 'kubernetes']) {
     const runtime = { instance: { type, name: type }, capabilities: runtimeProviders.get(type).capabilities };
     assert.throws(() => checkCapabilities(plan, { runtime }), refusal);
   }

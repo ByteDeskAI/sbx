@@ -109,7 +109,7 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
     if (workload.role === 'job' && fixtureFields(workload).length) unsupported('Fixture exports require a long-running workload.', location);
     if (workload.run === 'container') {
       if (!engine) unsupported('Provide an explicitly accepted Docker socket for container workloads.', location);
-      validateContainer(workload);
+      validateContainer(workload, engine);
       if (workload.mount) {
         // A host directory reaches a container only as the exact row the grant holds.
         const source = join(root, workload.mount.path);

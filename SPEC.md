@@ -286,8 +286,14 @@ Persistent mounts require the explicit `persistent-volumes` runtime capability.
 Approval requires a distinct `persistentVolume` row for each workload, real
 checkout root, profile, runtime instance, source, target and access mode. Pin the
 runtime options by digest without exposing their values. An ordinary mount grant
-cannot authorize retention. Until ownership and exclusive leases are implemented,
-no provider advertises this capability. Refuse startup with
+cannot authorize retention. Docker advertises this capability. Keep one
+private record per store, real checkout, selected profile, engine identity and
+logical source. Journal intent before creation, check the exact name, creation
+stamp and volume-specific ownership marks before use, and refuse missing or
+changed objects. Record the attachment key in the run before taking the lease.
+Release only that run’s lease after its resources are reconciled. A failed
+cleanup retains the lease for retry. Neither teardown nor GC deletes persistent
+volumes. On unsupported runtimes refuse startup with
 `PROVIDER_CAPABILITY` before allocating run resources. Never downgrade retained
 storage to a run-owned volume.
 

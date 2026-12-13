@@ -13,17 +13,15 @@ function command(raw, location) {
   return raw;
 }
 
-// A retained mount must never enter the run-owned volume allocator, even for direct runtime callers.
-/** @param {{storage?: ReadonlyArray<{lifetime?: string, location?: object}>}} workload @returns {void} */
-function requireRunStorage(workload) {
+function checkStorage(workload, engine) {
   const retained = workload.storage?.find(({ lifetime }) => lifetime === 'persistent');
-  if (retained) {
+  if (retained && (engine?.type !== 'docker' || !supports(engine, 'persistent-volumes'))) {
     throw new RunError('PROVIDER_CAPABILITY', 'This runtime cannot provide persistent-volumes.', { location: retained.location });
   }
 }
 
-export function validateContainer(workload) {
-  requireRunStorage(workload);
+export function validateContainer(workload, engine) {
+  checkStorage(workload, engine);
   if (workload.build && !imageSource().capabilities.includes('build')) {
     unsupported('Container images must already be loaded in the accepted local engine.', workload.location);
   }
@@ -90,12 +88,17 @@ export function containerLauncher(run, engine, values, source = imageSource(), g
     // Asks the engine for neutral resources: the run's private network, run volumes, then the workload
     // with its endpoints. The engine turns each into its own objects.
     async start(workload, health) {
-      requireRunStorage(workload);
+      checkStorage(workload, engine);
       const argv = values.argv(workload.argvData, workload) ?? workload.argv;
       const image = images.get(keyOf(workload));
       network ??= await run.create('network', 'private');
       const mounts = [];
-      for (const { source, target, readOnly, noCopy } of workload.storage) {
+      for (const { lifetime, source, target, readOnly, noCopy } of workload.storage) {
+        if (lifetime === 'persistent') {
+          const retained = await run.attachVolume(workload.id, source, target, readOnly ?? false);
+          mounts.push({ volume: retained, target, readOnly, noCopy: true });
+          continue;
+        }
         if (!named.has(source)) named.set(source, await volume(source));
         mounts.push({ volume: named.get(source), target, readOnly, noCopy });
       }
@@ -147,7 +150,7 @@ export async function launchContainers(plan, run, engine) {
     if (workload.run !== 'container' || workload.role !== 'long-running') {
       unsupported('This entry point starts only long-running containers.', workload.location);
     }
-    validateContainer(workload);
+    validateContainer(workload, engine);
     for (const edge of [...workload.dependencies, ...workload.references]) {
       const target = workloads.get(edge.effectiveTarget ?? edge.target);
       if (target && !skipped.has(target.id)) {

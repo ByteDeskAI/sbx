@@ -110,6 +110,8 @@ function checkRecord(run, id, storeId) {
       (run.managed !== undefined && typeof run.managed !== 'boolean') ||
       (run.expireWhenTreeVanishes !== undefined && typeof run.expireWhenTreeVanishes !== 'boolean') ||
       (run.engine !== null && (typeof run.engine !== 'string' || !run.engine)) || !validProviders(run.providers) ||
+      (run.volumeKeys !== undefined && (!Array.isArray(run.volumeKeys) ||
+        !run.volumeKeys.every((key) => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key)))) ||
       !Array.isArray(run.resources) || !run.resources.every((resource) => validResource(run, resource)) ||
       (run.resources.length > 0 && run.engine === null) ||
       !Array.isArray(run.processes) || !run.processes.every((item) => isProcessIdentity(item) &&
