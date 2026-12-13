@@ -3,7 +3,7 @@ import { DiscoveryError, type SourceLocation } from '../errors.ts';
 const typeName = /^[a-z][a-z0-9-]{0,31}$/;
 
 export interface Provider { readonly type: string }
-type Method<P> = { [K in keyof P]-?: P[K] extends (...args: never[]) => unknown ? K : never }[keyof P] & string;
+export type Method<P> = { [K in keyof P]-?: P[K] extends (...args: never[]) => unknown ? K : never }[keyof P] & string;
 
 export interface Catalog<P extends Provider> {
   readonly port: string;

@@ -41,6 +41,7 @@ export async function checkRun({ store: path, tree: input, id: requested }) {
 
 // `judge` is the check's runner, when it names one. It sees the status and the body of a response that
 // already passed every test the core makes, and returns a failure code or nothing.
+/** @returns {Promise<import('../checks/index.js').CheckResult>} */
 export async function httpAssertion(check, values, getTarget, signal, run, judge) {
   const managed = references(check.url)[0];
   signal.throwIfAborted();
