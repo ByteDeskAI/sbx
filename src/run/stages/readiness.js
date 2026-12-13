@@ -1,6 +1,6 @@
 import { lstat, realpath, rm } from 'node:fs/promises';
 import { loadFixture } from '../exports.js';
-import { ownershipCode } from '../ownership.js';
+import { ownershipCode } from '../ownership.ts';
 import { edgesOf, targetOf } from '../preflight.js';
 import { probeEndpoint, problem, untilReady } from '../probes.ts';
 import { retire, startProcess, waitCommand } from './commands.js';

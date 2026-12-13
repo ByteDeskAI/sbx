@@ -8,7 +8,7 @@ import { get as httpsGet } from 'node:https';
 import { createConnection, createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RunError } from './errors.ts';
-import { ownershipCode } from './ownership.js';
+import { ownershipCode } from './ownership.ts';
 import { DiscoveryError } from '../errors.ts';
 import { checkReferences as references } from '../checks/references.ts';
 

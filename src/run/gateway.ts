@@ -10,7 +10,7 @@ import { createSecureServer } from 'node:http2';
 import { request as secureRequest } from 'node:https';
 import { checkServerIdentity, connect } from 'node:tls';
 import { RunError } from './errors.ts';
-import { ownershipCode } from './ownership.js';
+import { ownershipCode } from './ownership.ts';
 
 type Request = IncomingMessage | Http2ServerRequest;
 // Common surface of ServerResponse and the HTTP/2 compatibility response.

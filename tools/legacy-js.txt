@@ -15,7 +15,6 @@ src/run/doctor.js
 src/run/exports.js
 src/run/logins.js
 src/run/logs.js
-src/run/ownership.js
 src/run/preflight.js
 src/run/runtime.js
 src/run/stages/builds.js
