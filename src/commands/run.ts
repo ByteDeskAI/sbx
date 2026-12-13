@@ -72,11 +72,11 @@ runCommands.push({
   positionals: { min: 1, max: 2 },
   validate: (values, [action, source]) => (action === 'ls' ? !source && values['docker-socket'] === undefined : Boolean(source)) &&
     (action === 'rm' ? Boolean(values.confirm) : values.confirm === undefined),
-  /** @param {import('../run/volumes.js').VolumeCommand} command @returns {Promise<import('../run/volumes.js').VolumeReport>} */
+  /** @param {import('../run/volumes.ts').VolumeCommand} command @returns {Promise<import('../run/volumes.ts').VolumeReport>} */
   async execute(command) {
     const [action, source] = command.positionals;
     if (action !== 'ls' && action !== 'inspect' && action !== 'rm') throw new TypeError('Expected a volume action.');
-    return (await import('../run/volumes.js')).manageVolumes({
+    return (await import('../run/volumes.ts')).manageVolumes({
       values: command.values, positionals: source === undefined ? [action] : [action, source],
     });
   },
