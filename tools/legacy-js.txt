@@ -110,7 +110,6 @@ src/run/kubernetes/manifests.js
 src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
-src/run/podman.js
 src/run/preflight.js
 src/run/probes.js
 src/run/processes.js
