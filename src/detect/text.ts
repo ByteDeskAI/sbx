@@ -1,3 +1,4 @@
+import { isData } from '../data.ts';
 import type { Data, DataObject, YamlNode } from '../compose/yaml.ts';
 export interface Content { path: string; text: string; truncated?: boolean }
 export interface Warning { code: string; file: string; line: number; message: string }
@@ -50,12 +51,6 @@ function plainJson(text: string) {
     }
   }
   return out.join('');
-}
-
-function isData(value: unknown): value is Data {
-  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return true;
-  if (typeof value !== 'object') return false;
-  return Object.values(value).every(isData);
 }
 
 /** Parses JSON, or JSON with comments, and reports the line of a syntax error without quoting the file. */
