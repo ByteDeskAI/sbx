@@ -1,8 +1,5 @@
 test/commands.test.js
 test/control.test.js
-test/detect.test.js
-test/detectors.test.js
-test/discovery.test.js
 test/engine-options.test.js
 test/examples.test.js
 test/fixtures/procfile-app/server.js
