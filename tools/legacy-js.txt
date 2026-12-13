@@ -101,10 +101,6 @@ src/run/events.js
 src/run/exports.js
 src/run/forwards.js
 src/run/gateway.js
-src/run/kubernetes/images.js
-src/run/kubernetes/index.js
-src/run/kubernetes/kubectl.js
-src/run/kubernetes/manifests.js
 src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
