@@ -83,12 +83,10 @@ src/plugins/check-runner.js
 src/plugins/check.js
 src/plugins/evidence.js
 src/plugins/image.js
-src/plugins/provider.js
 src/plugins/reader.js
 src/plugins/recipe-pack.js
 src/plugins/runtime.js
 src/plugins/seeder.js
-src/plugins/store.js
 src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js
@@ -106,7 +104,6 @@ src/run/kubernetes/manifests.js
 src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
-src/run/podman.js
 src/run/preflight.js
 src/run/probes.js
 src/run/providers.js
@@ -134,7 +131,6 @@ src/seed/postgres.js
 src/seed/sqlite.js
 src/seed/steps.js
 src/sources/index.js
-src/spi/contracts.js
 src/store/index.js
 src/stores.js
 src/tree.js

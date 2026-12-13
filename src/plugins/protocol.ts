@@ -1,3 +1,4 @@
+import type { MethodName } from './methods.ts';
 import { Ajv, type ValidateFunction } from 'ajv';
 import schema from '../../schema/plugin-protocol-v1.json' with { type: 'json' };
 
@@ -21,17 +22,17 @@ export const validResponse = definition<Response>('response');
 export const validInitialize = definition<Hello>('initialize');
 
 type Definition = keyof typeof schema.definitions;
-type MethodName = { [K in Definition]: `${K}Request` extends Definition ? K : never }[Definition];
-interface Method {
+type Published = { [K in Definition]: `${K}Request` extends Definition ? K : never }[Definition];
+export interface Method {
   readonly validate: ValidateFunction<unknown>;
   readonly request: ValidateFunction<unknown>;
   readonly optional?: boolean;
 }
-interface Port<M extends MethodName> {
+interface Port<M extends MethodName & Published> {
   readonly port: string;
   readonly methods: Readonly<Partial<Record<M, Method>>>;
 }
-function row<const M extends MethodName>(port: string, required: readonly M[], optional: readonly M[] = []): Port<M> {
+function row<const M extends MethodName & Published>(port: string, required: readonly M[], optional: readonly M[] = []): Port<M> {
   const methods: Partial<Record<M, Method>> = {};
   for (const name of [...required, ...optional]) {
     methods[name] = Object.freeze({

@@ -13,7 +13,7 @@ export const spiCommands: Action[] = [{
   validate: (values, [action]) => (action === 'status' ? values['run-store'] === undefined : values.tree === undefined),
   async execute({ values, positionals: [action], machine, out }) {
     if (action === 'status') {
-      const { spiStatusReport } = await import('../spi/contracts.js');
+      const { spiStatusReport } = await import('../spi/contracts.ts');
       return spiStatusReport({ tree: values.tree, machine });
     }
     const { readContextRequest } = await import('../spi/context-input.ts');

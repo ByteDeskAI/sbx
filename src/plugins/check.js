@@ -12,11 +12,11 @@ import { maxStatement } from '../seed/client.js';
 import { runnerLimits } from './check-runner.js';
 import { pluginEvidence } from './evidence.js';
 import { readManifest } from './manifest.ts';
-import { pluginProvider } from './provider.js';
+import { pluginProvider } from './provider.ts';
 import { inventoryRows } from './reader.js';
 import { packProvider } from './recipe-pack.js';
 import { openPluginRuntime } from './runtime.js';
-import { installedPlugin, recordConformance, storeVersion, suiteVersion } from './store.js';
+import { installedPlugin, recordConformance, storeVersion, suiteVersion } from './store.ts';
 
 /**
  * A seam for further checks. A suite is `async (session, plugin) => checks`, where each check is
