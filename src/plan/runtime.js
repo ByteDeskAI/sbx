@@ -1,8 +1,8 @@
 import { detectedVersion, entries, fail, own, projectPath } from './config.ts';
-import { checkCycles, runnable } from './graph.js';
+import { checkCycles, runnable } from './graph.ts';
 import { hasPlugin, selectPlugin } from '../plugins/provider.ts';
 import { seeders } from '../seed/index.ts';
-import { isSelected } from './workloads.js';
+import { isSelected } from './workloads.ts';
 
 function managedUrl(values, value, caller, location) {
   const result = values.compile(value, caller, location, { expected: 'url' });

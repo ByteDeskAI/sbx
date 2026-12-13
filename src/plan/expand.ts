@@ -1,58 +1,88 @@
-import { checkCycles, runnable } from './graph.js';
-import { detectedVersion, entries, fail, own } from './config.ts';
+import type { Data, YamlNode } from '../compose/yaml.ts';
+import type { SourceLocation } from '../errors.ts';
+import type { EngineOptions, InlineCheck, Job, Mounts, Needs, Scalar, Service, ServiceCheck, ValueType } from './overlay.ts';
+import { checkCycles } from './cycles.ts';
+import { detectedVersion, entries, fail, isTemplate, type Overlay } from './config.ts';
 
-const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+type Path = (string | number)[];
+interface Instantiation { spec: Service; usedTemplates: string[] }
+interface LocatedService { spec: Service; origins: string[][] }
+export interface ProfileSpec {
+  name: string;
+  positive: boolean;
+  directServices: string[] | null;
+  directJobs: string[] | null;
+  inputs: Record<string, Scalar>;
+  routes: Record<string, string>;
+}
+interface Expansion {
+  config: Overlay;
+  effectiveProfile: string | undefined;
+  defaultProfile: string | null;
+  profileSpecs: Map<string, ProfileSpec>;
+}
+interface SelectionEdge { target: string; effectiveTarget?: string; required?: boolean }
+interface SelectionNode {
+  run?: string;
+  replacement?: string;
+  dependencies?: readonly SelectionEdge[];
+  references?: readonly SelectionEdge[];
+}
+export type Provenance = { kind: 'profile'; profile: string } |
+  { kind: 'dependency'; profile: string; requiredBy: string[] };
+interface Selection { activeIds: Set<string>; provenance: Map<string, Provenance> }
+
+function inlineCheck(check: ServiceCheck): check is InlineCheck {
+  return (Object.hasOwn(check, 'url') && typeof check.url === 'string') ||
+    (Object.hasOwn(check, 'argv') && Array.isArray(check.argv));
+}
 const selfIdPattern = /\$\{self\.id\}/g;
 
 /**
  * Substitutes `${self.id}` recursively across all string values in a template fragment.
- *
- * @param {unknown} value
- * @param {string} serviceId
- * @returns {unknown}
  */
-function substituteSelfId(value, serviceId) {
+function substituteSelfId(value: Data, serviceId: string): Data {
   if (typeof value === 'string') return value.replace(selfIdPattern, serviceId);
   if (Array.isArray(value)) return value.map((item) => substituteSelfId(item, serviceId));
-  if (!isMap(value)) return value;
-  const out = {};
+  if (value === null || typeof value !== 'object') return value;
+  const out: { [key: string]: Data } = {};
   for (const [key, item] of Object.entries(value)) {
     out[key.replace(selfIdPattern, serviceId)] = substituteSelfId(item, serviceId);
   }
   return out;
 }
 
-function needTarget(entry) {
+function needTarget(entry: Needs[number]): string {
   return typeof entry === 'string' ? entry : entry.target;
 }
 
-function mergeNeeds(baseNeeds, overrideNeeds, replaceNeeds) {
+function mergeNeeds(baseNeeds?: Needs, overrideNeeds?: Needs, replaceNeeds?: Needs): Pick<Service, 'needs' | 'replaceNeeds'> {
   if (replaceNeeds !== undefined) return { replaceNeeds };
   if (baseNeeds === undefined && overrideNeeds === undefined) return {};
-  if (baseNeeds === undefined) return { needs: overrideNeeds };
+  if (baseNeeds === undefined) return overrideNeeds ? { needs: overrideNeeds } : {};
   if (overrideNeeds === undefined) return { needs: baseNeeds };
-  const merged = new Map();
+  const merged = new Map<string, Needs[number]>();
   for (const item of baseNeeds) merged.set(needTarget(item), item);
   for (const item of overrideNeeds) merged.set(needTarget(item), item);
   return { needs: [...merged.values()] };
 }
 
-function mergeStorage(baseStorage, overrideStorage) {
+function mergeStorage(baseStorage?: Mounts, overrideStorage?: Mounts): Mounts | undefined {
   if (baseStorage === undefined && overrideStorage === undefined) return undefined;
   if (baseStorage === undefined) return overrideStorage;
   if (overrideStorage === undefined) return baseStorage;
-  const merged = new Map();
+  const merged = new Map<string, Mounts[number]>();
   for (const item of baseStorage) merged.set(item.target, item);
   for (const item of overrideStorage) merged.set(item.target, item);
   return [...merged.values()];
 }
 
-function mergeEngineOptions(baseOptions, overrideOptions) {
+function mergeEngineOptions(baseOptions?: EngineOptions, overrideOptions?: EngineOptions): EngineOptions | undefined {
   if (baseOptions === undefined && overrideOptions === undefined) return undefined;
   if (!baseOptions) return overrideOptions;
   if (!overrideOptions) return baseOptions;
   const engines = new Set([...Object.keys(baseOptions), ...Object.keys(overrideOptions)]);
-  const out = {};
+  const out: EngineOptions = {};
   for (const engine of engines) {
     out[engine] = { ...(baseOptions[engine] ?? {}), ...(overrideOptions[engine] ?? {}) };
   }
@@ -61,12 +91,8 @@ function mergeEngineOptions(baseOptions, overrideOptions) {
 
 /**
  * Merges a child service/template specification over a base template specification.
- *
- * @param {Record<string, unknown>} base
- * @param {Record<string, unknown>} override
- * @returns {Record<string, unknown>}
  */
-export function mergeServiceSpecs(base, override) {
+export function mergeServiceSpecs(base: Service, override: Service): Service {
   const result = { ...base, ...override };
   delete result.use;
   delete result.needs;
@@ -76,11 +102,9 @@ export function mergeServiceSpecs(base, override) {
   const storage = mergeStorage(base.storage, override.storage);
   if (storage !== undefined) result.storage = storage;
 
-  for (const mapField of ['addEnv', 'outputs', 'envFiles']) {
-    if (base[mapField] || override[mapField]) {
-      result[mapField] = { ...(base[mapField] ?? {}), ...(override[mapField] ?? {}) };
-    }
-  }
+  if (base.addEnv || override.addEnv) result.addEnv = { ...base.addEnv, ...override.addEnv };
+  if (base.outputs || override.outputs) result.outputs = { ...base.outputs, ...override.outputs };
+  if (base.envFiles || override.envFiles) result.envFiles = { ...base.envFiles, ...override.envFiles };
   const engineOptions = mergeEngineOptions(base.engineOptions, override.engineOptions);
   if (engineOptions !== undefined) result.engineOptions = engineOptions;
 
@@ -89,12 +113,9 @@ export function mergeServiceSpecs(base, override) {
 
 /**
  * Parses CLI `--input <name>=<value>` strings and coerces values to each declared input's type.
- *
- * @param {readonly string[] | undefined} rawInputs
- * @returns {Map<string, string>}
  */
-export function parseCliInputs(rawInputs = []) {
-  const parsed = new Map();
+export function parseCliInputs(rawInputs: readonly string[] = []): Map<string, string> {
+  const parsed = new Map<string, string>();
   for (const entry of rawInputs) {
     const eq = typeof entry === 'string' ? entry.indexOf('=') : -1;
     if (eq <= 0) fail('INVALID_ARGUMENT', 'Pass --input as <name>=<value>.');
@@ -108,13 +129,8 @@ export function parseCliInputs(rawInputs = []) {
 
 /**
  * Coerces a raw CLI string to the declared input scalar type.
- *
- * @param {string} raw
- * @param {string} type
- * @param {object} location
- * @returns {string | number | boolean}
  */
-export function coerceCliInputValue(raw, type, location) {
+export function coerceCliInputValue(raw: string, type: ValueType, location: SourceLocation): Scalar {
   if (type === 'boolean') {
     if (raw === 'true') return true;
     if (raw === 'false') return false;
@@ -132,7 +148,7 @@ export function coerceCliInputValue(raw, type, location) {
   return raw;
 }
 
-function buildAstNode(value, locate, path = []) {
+function buildAstNode(value: Data, locate: (path: Path) => SourceLocation, path: Path = []): YamlNode {
   const location = locate(path);
   if (Array.isArray(value)) {
     return {
@@ -152,19 +168,15 @@ function buildAstNode(value, locate, path = []) {
   return { kind: 'mapping', entries: mapEntries, location, keyLocation: location, via: [] };
 }
 
-function lookupOriginalNode(config, prefix, rest) {
+function lookupOriginalNode(config: Overlay, prefix: Path, rest: Path): YamlNode | undefined {
   return config.node?.(...prefix, ...rest);
 }
 
 /**
  * Expands `sandbox/v1alpha2` templates, inline service routes/checks, `defaultProfile`, and positive
  * profile service maps into a canonical overlay view while validating every declared profile up front.
- *
- * @param {object} config Result of `readOverlay`.
- * @param {string | undefined} requestedProfile Profile requested via `--profile`.
- * @returns {{config: object, effectiveProfile: string | undefined, defaultProfile: string | null, profileSpecs: Map<string, object>}}
  */
-export function expandOverlay(config, requestedProfile) {
+export function expandOverlay(config: Overlay, requestedProfile?: string): Expansion {
   if (config.version !== detectedVersion) {
     return {
       config,
@@ -196,17 +208,19 @@ export function expandOverlay(config, requestedProfile) {
     'Service templates form an inheritance cycle.',
   );
 
-  const resolvedTemplates = new Map();
-  const templateChains = new Map();
-  function resolveTemplate(tid) {
-    if (resolvedTemplates.has(tid)) return resolvedTemplates.get(tid);
+  const resolvedTemplates = new Map<string, Service>();
+  const templateChains = new Map<string, string[]>();
+  function resolveTemplate(tid: string): Service {
+    const cached = resolvedTemplates.get(tid);
+    if (cached) return cached;
     const spec = templates[tid];
+    if (!spec) fail('INVALID_REFERENCE', 'Unknown template.', config.at('templates', tid));
     const chain = [tid];
     let merged = spec;
     if (spec.use) {
       const parent = resolveTemplate(spec.use);
       merged = mergeServiceSpecs(parent, spec);
-      chain.push(...templateChains.get(spec.use));
+      chain.push(...templateChains.get(spec.use) ?? []);
     } else {
       merged = { ...spec };
     }
@@ -216,14 +230,15 @@ export function expandOverlay(config, requestedProfile) {
   }
   for (const tid of Object.keys(templates)) resolveTemplate(tid);
 
-  function instantiateService(serviceId, rawSpec, atUse) {
+  function instantiateService(serviceId: string, rawSpec: Service, atUse: () => SourceLocation): Instantiation {
     let spec = { ...rawSpec };
-    let usedTemplates = [];
+    let usedTemplates: string[] = [];
     if (spec.use !== undefined) {
       if (!Object.hasOwn(templates, spec.use)) {
         fail('INVALID_REFERENCE', `Unknown service template "${spec.use}".`, atUse());
       }
       const tpl = substituteSelfId(resolveTemplate(spec.use), serviceId);
+      if (!isTemplate(tpl)) fail('INVALID_OVERLAY', 'The expanded service template is invalid.', atUse());
       usedTemplates = templateChains.get(spec.use) ?? [spec.use];
       spec = mergeServiceSpecs(tpl, spec);
     }
@@ -231,8 +246,8 @@ export function expandOverlay(config, requestedProfile) {
   }
 
   // 2. Expand top-level services.
-  const topExpanded = new Map();
-  const serviceOrigins = new Map(); // id -> Array<string[]> (ordered YAML lookup prefixes)
+  const topExpanded = new Map<string, Service>();
+  const serviceOrigins = new Map<string, string[][]>(); // id -> Array<string[]> (ordered YAML lookup prefixes)
   for (const [id, raw] of entries(data.services)) {
     const { spec, usedTemplates } = instantiateService(id, raw, () => config.at('services', id, 'use'));
     topExpanded.set(id, spec);
@@ -245,8 +260,8 @@ export function expandOverlay(config, requestedProfile) {
   // 3. Validate EVERY declared profile's templates, inputs, and job references up front.
   const declaredInputs = data.inputs ?? {};
   const declaredJobs = data.jobs ?? {};
-  const profileExpandedMaps = new Map(); // profileName -> Map<serviceId, { spec, origins }>
-  const profileSpecs = new Map();
+  const profileExpandedMaps = new Map<string, Map<string, LocatedService>>(); // profileName -> Map<serviceId, { spec, origins }>
+  const profileSpecs = new Map<string, ProfileSpec>();
 
   for (const [pName, pSpec] of entries(profiles)) {
     for (const inputId of Object.keys(pSpec.inputs ?? {})) {
@@ -259,9 +274,9 @@ export function expandOverlay(config, requestedProfile) {
         fail('INVALID_PROFILE', `Profile "${pName}" selects unknown job "${jobId}".`, config.at('profiles', pName, 'jobs', idx));
       }
     }
-    const positive = Object.hasOwn(pSpec, 'services');
-    if (positive && isMap(pSpec.services)) {
-      const map = new Map();
+    const positive = pSpec.services !== undefined;
+    if (pSpec.services && !Array.isArray(pSpec.services)) {
+      const map = new Map<string, LocatedService>();
       for (const [id, inlineRaw] of entries(pSpec.services)) {
         const { spec: inlineExpanded, usedTemplates } = instantiateService(
           id,
@@ -282,7 +297,7 @@ export function expandOverlay(config, requestedProfile) {
     profileSpecs.set(pName, {
       name: pName,
       positive,
-      directServices: positive ? (Array.isArray(pSpec.services) ? [...pSpec.services] : Object.keys(pSpec.services)) : null,
+      directServices: positive ? (Array.isArray(pSpec.services) ? [...pSpec.services] : Object.keys(pSpec.services ?? {})) : null,
       directJobs: pSpec.jobs ? [...pSpec.jobs] : null,
       inputs: pSpec.inputs ?? {},
       routes: pSpec.routes ?? {},
@@ -299,7 +314,7 @@ export function expandOverlay(config, requestedProfile) {
   const unifiedOrigins = new Map(serviceOrigins);
 
   if (effectiveProfile !== undefined && profileExpandedMaps.has(effectiveProfile)) {
-    for (const [id, { spec, origins }] of profileExpandedMaps.get(effectiveProfile)) {
+    for (const [id, { spec, origins }] of profileExpandedMaps.get(effectiveProfile) ?? []) {
       unifiedServices.set(id, spec);
       unifiedOrigins.set(id, origins);
     }
@@ -320,7 +335,7 @@ export function expandOverlay(config, requestedProfile) {
   const unifiedChecks = { ...(data.checks ?? {}) };
   const checkOrigins = new Map(Object.keys(data.checks ?? {}).map((cid) => [cid, [['checks', cid]]]));
 
-  const strippedServices = {};
+  const strippedServices: Record<string, Service> = {};
   for (const [serviceId, spec] of unifiedServices) {
     const { route, check, ...cleanService } = spec;
     strippedServices[serviceId] = cleanService;
@@ -342,8 +357,7 @@ export function expandOverlay(config, requestedProfile) {
     }
 
     if (check !== undefined) {
-      const isSingle = Object.hasOwn(check, 'url') || Object.hasOwn(check, 'argv');
-      if (isSingle) {
+      if (inlineCheck(check)) {
         const { id: explicitId, services: extraServices, ...rest } = check;
         const checkId = explicitId ?? serviceId;
         const originPrefixes = svcOrigins.map((p) => [...p, 'check']);
@@ -378,7 +392,7 @@ export function expandOverlay(config, requestedProfile) {
     ...(Object.keys(unifiedChecks).length ? { checks: unifiedChecks } : {}),
   };
 
-  function resolveFromPrefixes(origConfig, prefixes, subPath) {
+  function resolveFromPrefixes(origConfig: Overlay, prefixes: string[][], subPath: Path): SourceLocation {
     for (const prefix of prefixes) {
       const found = lookupOriginalNode(origConfig, prefix, subPath);
       if (found) return found.keyLocation ?? found.location;
@@ -390,31 +404,27 @@ export function expandOverlay(config, requestedProfile) {
     return origConfig.at();
   }
 
-  function locatePath(path) {
-    if (path[0] === 'services' && path[1] && unifiedOrigins.has(path[1])) {
-      return resolveFromPrefixes(config, unifiedOrigins.get(path[1]), path.slice(2));
-    }
-    if (path[0] === 'routes' && path[1] && routeOrigins.has(path[1])) {
-      return resolveFromPrefixes(config, routeOrigins.get(path[1]), path.slice(2));
-    }
-    if (path[0] === 'checks' && path[1] && checkOrigins.has(path[1])) {
-      return resolveFromPrefixes(config, checkOrigins.get(path[1]), path.slice(2));
-    }
-    return config.at(...path);
+  function locatePath(path: Path): SourceLocation {
+    const [section, id] = path;
+    const origins = section === 'services' ? unifiedOrigins : section === 'routes' ? routeOrigins
+      : section === 'checks' ? checkOrigins : undefined;
+    const prefixes = typeof id === 'string' ? origins?.get(id) : undefined;
+    return prefixes ? resolveFromPrefixes(config, prefixes, path.slice(2)) : config.at(...path);
   }
 
   const ast = buildAstNode(expandedData, locatePath);
-  function nodeAtExpanded(...keys) {
+  function nodeAtExpanded(...keys: Path): YamlNode | undefined {
     let current = ast;
     for (const key of keys) {
-      const next = current?.entries?.get(String(key)) ?? current?.items?.[Number(key)];
+      const next: YamlNode | undefined = current.kind === 'mapping' ? current.entries.get(String(key))
+        : current.kind === 'sequence' ? current.items[Number(key)] : undefined;
       if (!next) return undefined;
       current = next;
     }
     return current;
   }
 
-  const expandedConfig = {
+  const expandedConfig: Overlay = {
     ...config,
     data: expandedData,
     at: (...keys) => locatePath(keys),
@@ -435,19 +445,15 @@ export function expandOverlay(config, requestedProfile) {
  * For legacy delta profiles (`!profile.positive`), returns `null` so `isSelected()` applies unchanged.
  * For positive profiles (`profile.positive === true`), computes transitive required dependency closure
  * starting from `profile.directServices` (and `profile.directJobs`, or matching build/seed jobs).
- *
- * @param {object} profile Entry from `planProfiles`.
- * @param {Map<string, object>} plans Compiled workload plans map.
- * @param {Map<string, object>} jobSpecs Raw `config.data.jobs` map.
- * @returns {{activeIds: Set<string>, provenance: Map<string, {kind: string, profile: string, requiredBy?: string[]}>} | null}
  */
-export function resolvePositiveSelection(profile, plans, jobSpecs = {}) {
+export function resolvePositiveSelection(profile: Pick<ProfileSpec, 'name' | 'positive' | 'directServices' | 'directJobs'>,
+  plans: ReadonlyMap<string, SelectionNode>, jobSpecs: Readonly<Record<string, Job>> = {}): Selection | null {
   if (!profile?.positive) return null;
   const profileName = profile.name;
   const direct = new Set([...(profile.directServices ?? []), ...(profile.directJobs ?? [])]);
-  const activeIds = new Set();
-  const requiredBy = new Map(); // depId -> Set<rootOrUpstreamId>
-  const queue = [];
+  const activeIds = new Set<string>();
+  const requiredBy = new Map<string, Set<string>>(); // depId -> Set<rootOrUpstreamId>
+  const queue: string[] = [];
 
   for (const id of direct) {
     const plan = plans.get(id);
@@ -456,12 +462,12 @@ export function resolvePositiveSelection(profile, plans, jobSpecs = {}) {
     queue.push(id);
   }
 
-  function addDependency(depId, requesterId) {
+  function addDependency(depId: string, requesterId: string): void {
     const target = plans.get(depId);
     if (!target || target.run === 'exclude') return;
     if (!direct.has(depId)) {
       if (!requiredBy.has(depId)) requiredBy.set(depId, new Set());
-      requiredBy.get(depId).add(requesterId);
+      requiredBy.get(depId)?.add(requesterId);
     }
     if (!activeIds.has(depId)) {
       activeIds.add(depId);
@@ -469,8 +475,7 @@ export function resolvePositiveSelection(profile, plans, jobSpecs = {}) {
     }
   }
 
-  while (queue.length) {
-    const currentId = queue.shift();
+  for (const currentId of queue) {
     const current = plans.get(currentId);
     if (!current) continue;
     if (current.run === 'fake' && current.replacement) {
@@ -491,7 +496,7 @@ export function resolvePositiveSelection(profile, plans, jobSpecs = {}) {
     }
   }
 
-  const provenance = new Map();
+  const provenance = new Map<string, Provenance>();
   for (const id of activeIds) {
     if (direct.has(id)) {
       provenance.set(id, { kind: 'profile', profile: profileName });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { appendFile, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,7 +10,7 @@ import { forwarders } from '../src/run/forwards.ts';
 import { canonicalImage, distribution, imageOnNodes, loadCommand } from '../src/run/kubernetes/images.ts';
 import { kubernetesBackend, kubernetesCapabilities } from '../src/run/kubernetes/index.ts';
 import { localServer } from '../src/run/kubernetes/kubectl.ts';
-import { checkIntent, kubernetesEngineOptions, parseId, planIntent } from '../src/run/kubernetes/manifests.ts';
+import { checkIntent, kubernetesEngineOptions, parseId } from '../src/run/kubernetes/manifests.ts';
 import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
 } from '../src/run/providers.js';
@@ -20,13 +20,41 @@ import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 import { checkCapabilities, resolveProviders } from '../src/wiring/index.ts';
 import { privateSettings } from '../src/wiring/settings.ts';
 
+import { ChildProcess } from 'node:child_process';
+import type { TestContext } from 'node:test';
+import type { Bindings } from '../src/wiring/bindings.ts';
+import type { Kubernetes } from '../src/run/kubernetes/contracts.ts';
+import type { Workload } from '../src/run/kubernetes/intents.ts';
+import type { ResourceRequest, WorkloadRequest } from '../src/run/providers.js';
+import type { Launch } from '../src/run/child-protocol.ts';
+import { engine as checkedEngine, type Context, type Authority, pair, reviewData, reviewProviders, checked,
+  failed, stoppedData, collectedData, previewData, stateData, lookup, policyData, podData, serviceData, namespaceData } from './kubernetes-contracts.ts';
+
+interface NegativeCases {
+  plan(requests: object[]): Promise<object[]>;
+  create(intent: unknown): Promise<unknown>;
+  forward(id: string, expected: object, endpoint: object): Promise<unknown>;
+}
+function handlesInvalidInput(value: unknown): value is NegativeCases {
+  return !!value && typeof value === 'object' && 'plan' in value && typeof value.plan === 'function' &&
+    'create' in value && typeof value.create === 'function' && 'forward' in value && typeof value.forward === 'function';
+}
+function negativeCases(value: unknown): NegativeCases {
+  assert.ok(handlesInvalidInput(value));
+  return value;
+}
+
+// Exercise runtime validation with the missing values JavaScript callers may send.
+function acceptsMissing(value: unknown): value is (input: string | undefined) => unknown {
+  return typeof value === 'function';
+}
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
-const template = new URL('./fixtures/kubernetes/fake-kubectl.cjs', import.meta.url);
+const template = new URL('./fixtures/kubernetes/fake-kubectl.mts', import.meta.url);
 const provider = runtimeProviders.get('kubernetes');
-const codes = (issues) => issues.map(({ code }) => code);
-const coded = (code) => (error) => error.code === code;
+const codes = (issues: { code: string }[]) => issues.map(({ code }) => code);
+const coded = (code: string) => (error: unknown) => !!error && typeof error === 'object' && 'code' in error && error.code === code;
 const server = 'https://127.0.0.1:6443';
-const view = (address = server, cluster = {}, user = { 'client-certificate-data': 'DATA+OMITTED' }) => ({
+const view = (address = server, cluster = {}, user: object = { 'client-certificate-data': 'DATA+OMITTED' }) => ({
   clusters: [{ name: 'kind-test', cluster: { server: address, ...cluster } }], users: [{ name: 'kind-test', user }],
 });
 const node = (images = ['docker.io/library/busybox:1.37']) => ({
@@ -35,46 +63,54 @@ const node = (images = ['docker.io/library/busybox:1.37']) => ({
 });
 
 // A fake kubectl in its own directory, with the state file that records its calls and holds its objects.
-async function cluster(t, limits = { callMs: 20_000, goneMs: 5_000 }) {
+async function cluster(t: TestContext, limits = { callMs: 20_000, goneMs: 5_000 }) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-kube-')));
   t.after(() => rm(base, { recursive: true, force: true }));
-  const [stateFile, kubectl, tree, store, grantStore] = ['state.json', 'kubectl', 'tree', 'runs', 'grants'].map((part) => join(base, part));
+  const [stateFile, kubectl, tree, store, grantStore] = ['state.json', 'kubectl', 'tree', 'runs', 'grants'].map((part) => join(base, part === 'kubectl' ? 'kubectl.mts' : part));
+  assert.ok(stateFile && kubectl && tree && store && grantStore);
   await Promise.all([tree, store, grantStore].map((path) => mkdir(path, { mode: 0o700 })));
   await writeFile(join(tree, 'compose.yaml'), 'services:\n  lamp:\n    image: busybox:1.37\n');
   await writeFile(stateFile, JSON.stringify({ calls: [], objects: {}, clusterUid: randomUUID(), nodes: [node()], config: view() }));
   const script = (await readFile(template, 'utf8')).replaceAll('STATE_FILE', stateFile);
   await writeFile(kubectl, `#!${process.execPath}\n${script}`, { mode: 0o755 });
   const options = { kubectl, context: 'kind-test', kubeconfig: join(base, 'kubeconfig') };
-  const read = async () => JSON.parse(await readFile(stateFile, 'utf8'));
+  const read = async () => stateData(JSON.parse(await readFile(stateFile, 'utf8')));
+  const authority: Authority = { launcher, grantStore };
   const f = {
-    base, kubectl, tree, store, options, read, authority: { launcher, grantStore },
-    update: async (change) => {
+    base, kubectl, tree, store, options, read, authority,
+    update: async (change: (state: ReturnType<typeof stateData>) => void) => {
       const state = await read();
       change(state);
       await writeFile(stateFile, JSON.stringify(state));
     },
-    calls: async (verb) => (await read()).calls.filter((call) => verb === undefined || call.verb === verb),
-    open: (pin, bounds = limits) => ({ capabilities: () => [...kubernetesCapabilities], ...kubernetesBackend(options, pin, bounds) }),
-    enroll: async () => enrollTrust({ tree }, f.authority, (await reviewTrust({ tree }, f.authority)).reviewId),
-    begin: (engine, effect) => superviseRun({ tree }, f.authority, { store, engine }, effect),
+    calls: async (verb?: string) => (await read()).calls.filter((call) => verb === undefined || call.verb === verb),
+    open: (pin?: Parameters<typeof kubernetesBackend>[1], bounds: Parameters<typeof kubernetesBackend>[2] = limits) => ({ capabilities: () => [...kubernetesCapabilities], ...kubernetesBackend(options, pin, bounds) }),
+    enroll: async () => enrollTrust({ tree }, f.authority, reviewData(await reviewTrust({ tree }, authority)).reviewId),
+    begin: async (engine: Kubernetes, effect: (context: Context) => Promise<object>) => pair(await superviseRun({ tree }, authority,
+      { store, engine, processes: undefined, events: undefined, preflight: undefined }, effect)),
   };
   return f;
 }
 
 const run = { id: '11111111-1111-4111-8111-111111111111', storeId: randomUUID(), generation: randomUUID() };
-function named(kind, request = {}) {
+function named<K extends 'network' | 'volume'>(kind: K, request: object = {}) {
   const resource = { token: randomUUID() };
   return { ...request, kind, name: objectName(run, resource), marks: marksOf(run, resource) };
 }
-const make = async (engine, request) => engine.create((await engine.plan([request]))[0]);
-const expected = (request, id) => ({ id, labels: request.marks });
-const workload = (network, extra) => named('workload', {
+const make = async (engine: Kubernetes, request: ResourceRequest) => {
+  const [intent] = await engine.plan([request]);
+  assert.ok(intent);
+  return engine.create(intent);
+};
+const expected = (request: ResourceRequest, id: string) => ({ id, labels: request.marks });
+const workload = (network: string, extra: object = {}): WorkloadRequest => ({
+  ...named('network'), kind: 'workload',
   image: 'docker.io/library/busybox:1.37', argv: ['serve'], env: { LAMP: 'lit' }, network: { id: network, aliases: ['lamp'] },
   mounts: [], endpoints: [{ target: 8093, protocol: 'tcp', host: '127.0.0.1', port: 'auto' }], ...extra,
 });
 
 // Every key in a manifest, at any depth.
-function keysOf(value, found = new Set()) {
+function keysOf(value: unknown, found = new Set<string>()) {
   if (Array.isArray(value)) value.forEach((item) => keysOf(item, found));
   else if (value && typeof value === 'object') {
     for (const [key, item] of Object.entries(value)) {
@@ -93,14 +129,20 @@ const forbidden = ['hostNetwork', 'hostPID', 'hostIPC', 'hostPath', 'hostPort', 
   'nodeSelector', 'serviceAccountName', 'serviceAccount', 'runtimeClassName', 'procMount', 'sysctls',
   'shareProcessNamespace', 'initContainers', 'ephemeralContainers', 'runAsUser', 'windowsOptions', 'tolerations'];
 
-test('the kubernetes type declares what it can do, and a plan that needs more fails before anything starts', async () => {
+void test('the kubernetes type declares what it can do, and a plan that needs more fails before anything starts', async () => {
   assert.deepEqual(provider.capabilities, ['containers', 'networks', 'volumes', 'scoped-volumes', 'images', 'forward', 'exec',
     'state', 'logs', 'find']);
   assert.ok(!provider.capabilities.includes('publish'));
   assert.deepEqual([provider.locations, provider.executables], [['context', 'kubectl', 'kubeconfig'], ['kubectl']]);
-  const bound = (capabilities) => ({ runtime: { instance: { name: 'kind-dev', type: 'kubernetes' }, capabilities } });
+  const source = { layer: 'global', file: 'config.yaml' } as const;
+  const bound = (capabilities: readonly string[]): Bindings => ({
+    runtime: { port: 'runtime', source, binding: 'kind-dev', located: true, overridden: [], capabilities: [...capabilities],
+      instance: { name: 'kind-dev', type: 'kubernetes', options: {}, source } },
+    processes: { port: 'processes', source, binding: 'native', located: true, overridden: [], capabilities: [],
+      instance: { name: 'native', type: 'native', options: {}, source } },
+  });
   const echo = { id: 'echo', ports: [{ target: 7, protocol: 'tcp' }] };
-  const plan = (ports) => ({ workloads: [], capabilities: { containers: [{ id: 'lamp', ports }, echo] } });
+  const plan = (ports: { target: number; protocol: string }[]) => ({ workloads: [], capabilities: { containers: [{ id: 'lamp', ports }, echo] } });
   // A TCP endpoint is met by a forwarder. A UDP endpoint needs an engine that publishes.
   const tcp = plan([{ target: 8080, protocol: 'tcp' }]);
   assert.deepEqual(requiredCapabilities(tcp).find(({ capability }) => capability === 'publish'),
@@ -110,17 +152,19 @@ test('the kubernetes type declares what it can do, and a plan that needs more fa
   const udp = plan([{ target: 53, protocol: 'udp' }]);
   assert.deepEqual(missingCapabilities(udp, { capabilities: () => provider.capabilities }), [{ capability: 'publish', workload: 'lamp' }]);
   assert.throws(() => checkCapabilities(udp, bound(provider.capabilities)),
-    (error) => error.code === 'PROVIDER_CAPABILITY' && /kubernetes provider "kind-dev" cannot provide "publish", which "lamp"/.test(error.message));
+    (error) => error instanceof Error && 'code' in error && error.code === 'PROVIDER_CAPABILITY' && /kubernetes provider "kind-dev" cannot provide "publish", which "lamp"/.test(error.message));
   // Docker publishes both, as before.
   checkCapabilities(udp, bound(runtimeProviders.get('docker').capabilities));
   assert.deepEqual(missingCapabilities(udp, { capabilities: () => runtimeProviders.get('docker').capabilities }), []);
 });
 
-test('only a loopback server is local, and a remote cluster is refused before any other call', async (t) => {
+void test('only a loopback server is local, and a remote cluster is refused before any other call', async (t) => {
   for (const address of ['https://127.0.0.1:6443', 'https://[::1]:6443', 'https://localhost:6443']) assert.equal(localServer(address), true);
   for (const address of ['https://192.0.2.7:6443', 'https://10.0.0.1', 'https://cluster.example.invalid:6443', 'http://127.0.0.1:8080',
     'https://127.0.0.1.example.invalid', 'https://user:pw@127.0.0.1:6443', 'https://0.0.0.0:6443', 'tcp://127.0.0.1', '', undefined]) {
-    assert.equal(localServer(address), false, String(address));
+    const validate: unknown = localServer;
+    assert.ok(acceptsMissing(validate));
+    assert.equal(validate(address), false, String(address));
   }
   const f = await cluster(t);
   for (const config of [view('https://192.0.2.7:6443'), view('https://cluster.example.invalid'),
@@ -143,7 +187,7 @@ test('only a loopback server is local, and a remote cluster is refused before an
   assert.equal(await f.open().identify(), `kubernetes:kind-test/${clusterUid}@https://localhost:7443`);
 });
 
-test('every call names the context, the kubeconfig, a timeout and the checked server, in an empty environment', async (t) => {
+void test('every call names the context, the kubeconfig, a timeout and the checked server, in an empty environment', async (t) => {
   const f = await cluster(t);
   const names = ['KUBECONFIG', 'HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'NO_PROXY', 'ALL_PROXY', 'KUBECTL_PLUGINS_PATH'];
   const before = Object.fromEntries(names.map((name) => [name, process.env[name]]));
@@ -185,7 +229,7 @@ test('every call names the context, the kubeconfig, a timeout and the checked se
   }
 });
 
-test('a network is a namespace with a policy, a volume a claim and a workload a bare pod with services', async (t) => {
+void test('a network is a namespace with a policy, a volume a claim and a workload a bare pod with services', async (t) => {
   const f = await cluster(t);
   const engine = f.open();
   const network = named('network');
@@ -202,15 +246,15 @@ test('a network is a namespace with a policy, a volume a claim and a workload a 
   assert.deepEqual(Object.keys(objects).sort(), [base, `/apis/networking.k8s.io/v1/namespaces/${namespace}/networkpolicies/sbx-private`,
     `${base}/persistentvolumeclaims/${parseId('volume', claim).name}`, `${base}/pods/${parseId('container', container).name}`,
     `${base}/services/lamp`].sort());
-  assert.equal(objects[base].metadata.uid, uid);
-  assert.equal(objects[base].metadata.labels['pod-security.kubernetes.io/enforce'], 'baseline');
-  for (const [key, value] of Object.entries(network.marks)) assert.equal(objects[base].metadata.labels[key], value);
-  const policy = objects[`/apis/networking.k8s.io/v1/namespaces/${namespace}/networkpolicies/sbx-private`].spec;
+  assert.equal(lookup(objects, base).metadata.uid, uid);
+  assert.equal(lookup(objects, base).metadata.labels['pod-security.kubernetes.io/enforce'], 'baseline');
+  for (const [key, value] of Object.entries(network.marks)) assert.equal(lookup(objects, base).metadata.labels[key], value);
+  const policy = policyData(objects[`/apis/networking.k8s.io/v1/namespaces/${namespace}/networkpolicies/sbx-private`]).spec;
   assert.deepEqual([policy.podSelector, policy.policyTypes, policy.ingress], [{}, ['Ingress', 'Egress'], [{ from: [{ podSelector: {} }] }]]);
   assert.deepEqual(policy.egress[0], { to: [{ podSelector: {} }] });
-  assert.deepEqual(objects[`${base}/services/lamp`].spec.clusterIP, 'None');
+  assert.deepEqual(serviceData(objects[`${base}/services/lamp`]).spec.clusterIP, 'None');
 
-  const made = objects[`${base}/pods/${parseId('container', container).name}`];
+  const made = podData(objects[`${base}/pods/${parseId('container', container).name}`]);
   assert.equal(made.kind, 'Pod');
   const { containers: [spec], ...rest } = made.spec;
   assert.deepEqual(rest, {
@@ -227,28 +271,32 @@ test('a network is a namespace with a policy, a volume a claim and a workload a 
   });
   // A pod is created but not scheduled. `start` removes the gate from that exact pod and publishes nothing.
   const own = expected(pod, container);
-  assert.deepEqual([(await engine.inspect('container', container)).running, (await engine.inspect('container', container)).active], [false, false]);
+  assert.deepEqual([(await engine.inspect('container', container))?.running, (await engine.inspect('container', container))?.active], [false, false]);
   await assert.rejects(engine.exec(container, own, ['true']), coded('OWNERSHIP_MISMATCH'));
   assert.deepEqual(await engine.start(container, own), []);
   assert.deepEqual(await engine.start(container, own), []);
   assert.equal((await f.calls('replace')).length, 1);
-  assert.equal(JSON.parse((await f.calls('replace'))[0].stdin).metadata.uid, parseId('container', container).uid);
-  assert.equal((await engine.state(container, own)).health, 'healthy');
+  assert.equal(namespaceData(JSON.parse((await f.calls('replace'))[0]?.stdin ?? 'null')).metadata.uid, parseId('container', container).uid);
+  assert.equal((await engine.state(container, own))?.health, 'healthy');
   // An object is opened only by its exact ID, as its own kind.
-  for (const [kind, exact] of [['network', id], ['volume', claim], ['container', container]]) {
-    assert.deepEqual((await engine.inspect(kind, exact)).labels, { network, volume, container: pod }[kind].marks);
-    for (const other of kinds.filter((item) => item !== kind)) await assert.rejects(engine.inspect(other, exact), coded('OWNERSHIP_MISMATCH'));
+  for (const [kind, exact] of [['network', id], ['volume', claim], ['container', container]] as const) {
+    assert.deepEqual((await engine.inspect(kind, exact))?.labels, { network, volume, container: pod }[kind].marks);
+    for (const other of kinds.filter((item) => item !== kind)) {
+      assert.ok(other === 'network' || other === 'volume' || other === 'container');
+      await assert.rejects(engine.inspect(other, exact), coded('OWNERSHIP_MISMATCH'));
+    }
     for (const guess of [exact.toUpperCase(), exact.slice(0, -1), exact.split('/').at(-1), namespace]) {
-      await assert.rejects(engine.inspect(kind, guess), coded('OWNERSHIP_MISMATCH'), guess);
+      await assert.rejects(engine.inspect(kind, guess ?? ''), coded('OWNERSHIP_MISMATCH'), guess);
     }
   }
   // The journal's copy seals the run values of a workload.
   const [intent] = await engine.plan([pod]);
+  assert.ok(intent?.kind === 'workload');
   assert.deepEqual(intent.sealed, ['container.command', 'container.args', 'container.env', 'container.readinessProbe']);
   assert.deepEqual(JSON.parse(JSON.stringify(intent)), intent);
 });
 
-test('a pod manifest never holds a host field or a privilege, for hostile requests and for every engine option', async (t) => {
+void test('a pod manifest never holds a host field or a privilege, for hostile requests and for every engine option', async (t) => {
   const f = await cluster(t);
   const engine = f.open();
   const { id } = await make(engine, named('network'));
@@ -264,6 +312,7 @@ test('a pod manifest never holds a host field or a privilege, for hostile reques
   for (const [index, engineOptions] of options.entries()) {
     if (engineOptions) assert.equal(engineOptionErrors(provider, engineOptions), null);
     const [intent] = await engine.plan([workload(id, { engineOptions, mounts: [{ volume: claim, target: '/data' }] })]);
+    assert.ok(intent?.kind === 'workload' && intent.pod.spec.volumes[0]);
     assert.deepEqual(intent.container.resources, wanted[index], JSON.stringify(engineOptions));
     const keys = keysOf(intent);
     for (const key of forbidden) assert.ok(!keys.has(key), `${key} with ${JSON.stringify(engineOptions)}`);
@@ -310,47 +359,48 @@ test('a pod manifest never holds a host field or a privilege, for hostile reques
   ];
   // The provider does not take the tree mount, so the launcher never sends it one.
   assert.ok(!provider.capabilities.includes('mount'));
-  assert.equal((await engine.plan([{ ...workload(id), mount: undefined }])).length, 1);
+  assert.equal((await negativeCases(engine).plan([{ ...workload(id), mount: undefined }])).length, 1);
   for (const extra of hostile) {
-    await assert.rejects(engine.plan([{ ...workload(id), ...extra }]), coded('ENGINE_REQUEST'), JSON.stringify(extra));
+    await assert.rejects(negativeCases(engine).plan([{ ...workload(id), ...extra }]), coded('ENGINE_REQUEST'), JSON.stringify(extra));
   }
   for (const request of [named('network', { hostNetwork: true }), named('volume', { network: { id }, hostPath: '/' }),
     named('volume'), named('volume', { network: { id: 'host' } }), { ...named('network'), kind: 'node' }]) {
-    await assert.rejects(engine.plan([request]), coded('ENGINE_REQUEST'), JSON.stringify(request));
+    await assert.rejects(negativeCases(engine).plan([request]), coded('ENGINE_REQUEST'), JSON.stringify(request));
   }
   // An intent that the plan could not have made is refused before any call. Nothing is created.
   const [good] = await engine.plan([workload(id, { mounts: [{ volume: claim, target: '/data' }] })]);
   const [goodNetwork] = await engine.plan([named('network')]);
-  const edit = (change) => { const copy = structuredClone(good); change(copy); return copy; };
+  assert.ok(good?.kind === 'workload' && goodNetwork?.kind === 'network');
+  const edit = (change: (intent: Workload) => void) => { const copy = structuredClone(good); change(copy); return copy; };
   const forged = [
-    edit((intent) => { intent.pod.spec.hostNetwork = true; }), edit((intent) => { intent.pod.spec.hostPID = true; }),
-    edit((intent) => { intent.pod.spec.volumes[0] = { name: 'v0', hostPath: { path: '/' } }; }),
-    edit((intent) => { intent.pod.spec.volumes[0].persistentVolumeClaim.claimName = 'other'; }),
-    edit((intent) => { intent.pod.spec.serviceAccountName = 'admin'; }), edit((intent) => { intent.pod.spec.automountServiceAccountToken = true; }),
-    edit((intent) => { intent.pod.spec.securityContext = {}; }), edit((intent) => { intent.pod.spec.restartPolicy = 'Always'; }),
-    edit((intent) => { intent.pod.spec.containers = [{ name: 'side', image: 'x', securityContext: { privileged: true } }]; }),
-    edit((intent) => { intent.pod.metadata.namespace = 'kube-system'; }), edit((intent) => { intent.pod.metadata.labels.extra = 'x'; }),
-    edit((intent) => { intent.container.securityContext.privileged = true; }),
-    edit((intent) => { intent.container.securityContext.capabilities.add = ['SYS_ADMIN']; }),
-    edit((intent) => { intent.container.securityContext.allowPrivilegeEscalation = true; }),
-    edit((intent) => { intent.container.ports[0].hostPort = 8093; }), edit((intent) => { intent.container.ports[0].hostIP = '0.0.0.0'; }),
-    edit((intent) => { intent.container.imagePullPolicy = 'Always'; }), edit((intent) => { intent.container.volumeDevices = []; }),
-    edit((intent) => { intent.container.volumeMounts[0].name = 'v9'; }), edit((intent) => { intent.container.resources = { limits: { gpu: '1' } }; }),
-    edit((intent) => { intent.container.lifecycle = { postStart: { exec: { command: ['true'] } } }; }),
-    edit((intent) => { intent.services[0].spec.type = 'NodePort'; }), edit((intent) => { intent.services[0].spec.externalIPs = ['192.0.2.1']; }),
-    edit((intent) => { intent.network = other; }), edit((intent) => { intent.extra = {}; }),
+    edit((intent) => { Object.assign(intent.pod.spec, { hostNetwork: true }); }), edit((intent) => { Object.assign(intent.pod.spec, { hostPID: true }); }),
+    edit((intent) => { Object.assign(intent.pod.spec.volumes, { 0: { name: 'v0', hostPath: { path: '/' } } }); }),
+    edit((intent) => { assert.ok(intent.pod.spec.volumes[0]); Object.assign(intent.pod.spec.volumes[0].persistentVolumeClaim, { claimName: 'other' }); }),
+    edit((intent) => { Object.assign(intent.pod.spec, { serviceAccountName: 'admin' }); }), edit((intent) => { Object.assign(intent.pod.spec, { automountServiceAccountToken: true }); }),
+    edit((intent) => { Object.assign(intent.pod.spec, { securityContext: {} }); }), edit((intent) => { Object.assign(intent.pod.spec, { restartPolicy: 'Always' }); }),
+    edit((intent) => { Object.assign(intent.pod.spec, { containers: [{ name: 'side', image: 'x', securityContext: { privileged: true } }] }); }),
+    edit((intent) => { Object.assign(intent.pod.metadata, { namespace: 'kube-system' }); }), edit((intent) => { Object.assign(intent.pod.metadata.labels, { extra: 'x' }); }),
+    edit((intent) => { Object.assign(intent.container.securityContext, { privileged: true }); }),
+    edit((intent) => { Object.assign(intent.container.securityContext.capabilities, { add: ['SYS_ADMIN'] }); }),
+    edit((intent) => { Object.assign(intent.container.securityContext, { allowPrivilegeEscalation: true }); }),
+    edit((intent) => { assert.ok(intent.container.ports[0]); Object.assign(intent.container.ports[0], { hostPort: 8093 }); }), edit((intent) => { assert.ok(intent.container.ports[0]); Object.assign(intent.container.ports[0], { hostIP: '0.0.0.0' }); }),
+    edit((intent) => { Object.assign(intent.container, { imagePullPolicy: 'Always' }); }), edit((intent) => { Object.assign(intent.container, { volumeDevices: [] }); }),
+    edit((intent) => { assert.ok(intent.container.volumeMounts[0]); Object.assign(intent.container.volumeMounts[0], { name: 'v9' }); }), edit((intent) => { Object.assign(intent.container, { resources: { limits: { gpu: '1' } } }); }),
+    edit((intent) => { Object.assign(intent.container, { lifecycle: { postStart: { exec: { command: ['true'] } } } }); }),
+    edit((intent) => { assert.ok(intent.services[0]); Object.assign(intent.services[0].spec, { type: 'NodePort' }); }), edit((intent) => { assert.ok(intent.services[0]); Object.assign(intent.services[0].spec, { externalIPs: ['192.0.2.1'] }); }),
+    edit((intent) => { intent.network = other; }), edit((intent) => { Object.assign(intent, { extra: {} }); }),
     { ...goodNetwork, namespace: { ...goodNetwork.namespace, metadata: { ...goodNetwork.namespace.metadata, name: 'kube-system' } } },
     { ...goodNetwork, policy: { ...goodNetwork.policy, spec: { podSelector: {}, policyTypes: [] } } },
     { ...good, engine: 'docker' }, { ...good, kind: 'host' }, {}, null,
   ];
   const before = (await f.calls()).length;
   for (const intent of forged) {
-    await assert.rejects(engine.create(intent), (error) => error.code === 'ENGINE_REQUEST' && error.refused === true, JSON.stringify(intent));
+    await assert.rejects(negativeCases(engine).create(intent), (error) => error instanceof Error && 'code' in error && error.code === 'ENGINE_REQUEST' && 'refused' in error && error.refused === true, JSON.stringify(intent));
   }
   assert.equal((await f.calls()).length, before);
 });
 
-test('a namespace is deleted only while it has the recorded UID, and the API server checks that itself', async (t) => {
+void test('a namespace is deleted only while it has the recorded UID, and the API server checks that itself', async (t) => {
   const f = await cluster(t);
   const engine = f.open();
   const network = named('network');
@@ -360,23 +410,24 @@ test('a namespace is deleted only while it has the recorded UID, and the API ser
   const own = expected(network, id);
 
   // A malformed object with the right UID must not authorize deletion.
-  await f.update((state) => { state.objects[path].metadata.name = [namespace]; });
+  await f.update((state) => { lookup(state.objects, path).metadata.name = [namespace]; });
   await assert.rejects(f.open().remove('network', id, own), coded('ENGINE_RESPONSE'));
   assert.deepEqual(await f.calls('delete'), []);
-  await f.update((state) => { state.objects[path].metadata.name = namespace; });
+  await f.update((state) => { lookup(state.objects, path).metadata.name = namespace; });
 
   // A namespace recreated under the same name has another UID. The recorded ID no longer opens it.
   const replaced = randomUUID();
-  await f.update((state) => { state.objects[path].metadata.uid = replaced; });
+  await f.update((state) => { lookup(state.objects, path).metadata.uid = replaced; });
   assert.equal(await engine.inspect('network', id), null);
   await engine.remove('network', id, own);
   assert.deepEqual(await f.calls('delete'), []);
-  assert.equal((await f.read()).objects[path].metadata.uid, replaced);
+  assert.equal(lookup((await f.read()).objects, path).metadata.uid, replaced);
 
   // The same swap between the check and the delete: the precondition makes the server refuse.
-  await f.update((state) => { state.objects[path].metadata.uid = uid; state.swapBeforeDelete = true; });
+  await f.update((state) => { lookup(state.objects, path).metadata.uid = uid; state.swapBeforeDelete = true; });
   await assert.rejects(engine.remove('network', id, own), coded('OWNERSHIP_MISMATCH'));
   const [call] = await f.calls('delete');
+  assert.ok(call);
   assert.deepEqual(call.argv.slice(-4), ['--raw', path, '-f', '-']);
   assert.deepEqual(JSON.parse(call.stdin), { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid }, propagationPolicy: 'Background' });
   assert.ok((await f.read()).objects[path], 'the replacement is still there');
@@ -384,7 +435,7 @@ test('a namespace is deleted only while it has the recorded UID, and the API ser
   // Marks that differ are refused before any delete. A foreign namespace with a similar name and no marks stays.
   await f.update((state) => {
     state.swapBeforeDelete = false;
-    state.objects[path].metadata.uid = uid;
+    lookup(state.objects, path).metadata.uid = uid;
     state.objects[path + '0'] = { metadata: { name: namespace + '0', uid: randomUUID(), labels: {} } };
   });
   for (const key of Object.keys(own.labels)) {
@@ -398,7 +449,7 @@ test('a namespace is deleted only while it has the recorded UID, and the API ser
   assert.equal((await f.calls('delete')).length, 2);
 });
 
-test('a changed cluster identity blocks cleanup, and the journal alone reopens the provider for down and gc', async (t) => {
+void test('a changed cluster identity blocks cleanup, and the journal alone reopens the provider for down and gc', async (t) => {
   const f = await cluster(t);
   const pin = await f.open().pin();
   assert.deepEqual(Object.keys(pin), ['path', 'sha256']);
@@ -407,7 +458,7 @@ test('a changed cluster identity blocks cleanup, and the journal alone reopens t
     runtime: { instance: 'kind-dev', type: 'kubernetes', version: builtinVersion, options: f.options, executables: { kubectl: pin } },
   };
   await f.enroll();
-  const launch = async ({ run: journal }) => {
+  const launch = async ({ run: journal }: Context) => {
     const network = await journal.create('network', 'private');
     return { network, volume: await journal.create('volume', 'scratch', { network: { id: network } }) };
   };
@@ -419,7 +470,7 @@ test('a changed cluster identity blocks cleanup, and the journal alone reopens t
   // Another cluster answers at the same address. Nothing is removed.
   const { clusterUid } = await f.read();
   await f.update((state) => { state.clusterUid = randomUUID(); });
-  const refused = await downRun({ store: f.store, tree: f.tree, id: record.id });
+  const refused = stoppedData(await downRun({ store: f.store, tree: f.tree, id: record.id }));
   assert.deepEqual(codes(refused.issues), ['ENGINE_CHANGED']);
   assert.deepEqual(await f.calls('delete'), []);
   assert.equal(Object.keys((await f.read()).objects).length, 3);
@@ -428,12 +479,12 @@ test('a changed cluster identity blocks cleanup, and the journal alone reopens t
   const original = await readFile(f.kubectl);
   await appendFile(f.kubectl, '\n// changed\n');
   const calls = (await f.calls()).length;
-  assert.deepEqual(codes((await downRun({ store: f.store, tree: f.tree, id: record.id })).issues), ['ENGINE_UNAVAILABLE']);
+  assert.deepEqual(codes((stoppedData(await downRun({ store: f.store, tree: f.tree, id: record.id }))).issues), ['ENGINE_UNAVAILABLE']);
   assert.equal((await f.calls()).length, calls);
   await writeFile(f.kubectl, original);
 
   // No engine, flag or settings are given: the run names its provider.
-  const stopped = await downRun({ store: f.store, tree: f.tree, id: record.id });
+  const stopped = stoppedData(await downRun({ store: f.store, tree: f.tree, id: record.id }));
   assert.deepEqual(stopped.issues, []);
   assert.equal(stopped.record.status, 'stopped');
   assert.deepEqual((await f.read()).objects, {});
@@ -445,19 +496,19 @@ test('a changed cluster identity blocks cleanup, and the journal alone reopens t
   const failure = await f.begin(quick, async (context) => {
     await launch(context);
     throw new RunError('STAGED', 'A staged failure.');
-  }).then(() => assert.fail('the run must fail'), (error) => error);
+  }).then(() => assert.fail('the run must fail'), (error: unknown) => failed(error));
   // A call that does not answer is a coded error, and cleanup goes on to the next object.
   assert.deepEqual(codes(failure.issues), ['REMOVE_FAILED', 'REMOVE_FAILED']);
   assert.equal((await f.calls('delete')).length, 4);
   await f.update((state) => { delete state.hang; });
-  const preview = await collectRuns({ store: f.store, tree: f.tree });
+  const preview = previewData(await collectRuns({ store: f.store, tree: f.tree }));
   assert.deepEqual(preview.candidates, [{ id: failure.runId, reason: 'pending' }]);
-  const collected = await collectRuns({ store: f.store, tree: f.tree, apply: true });
+  const collected = collectedData(await collectRuns({ store: f.store, tree: f.tree, apply: true }));
   assert.deepEqual(collected.results.map(({ issues }) => issues), [[]]);
   assert.deepEqual((await f.read()).objects, {});
 });
 
-test('a call that never answers ends in ENGINE_TIMEOUT and its process group is killed', async (t) => {
+void test('a call that never answers ends in ENGINE_TIMEOUT and its process group is killed', async (t) => {
   const f = await cluster(t);
   const engine = f.open(undefined, { callMs: 1_500 });
   await f.update((state) => { state.hang = 'get'; });
@@ -466,7 +517,7 @@ test('a call that never answers ends in ENGINE_TIMEOUT and its process group is 
   assert.ok(Date.now() - started < 10_000);
 });
 
-test('an endpoint is a port-forward bound to 127.0.0.1, for the exact running pod', async (t) => {
+void test('an endpoint is a port-forward bound to 127.0.0.1, for the exact running pod', async (t) => {
   const f = await cluster(t);
   const engine = f.open();
   const { id } = await make(engine, named('network'));
@@ -487,24 +538,35 @@ test('an endpoint is a port-forward bound to 127.0.0.1, for the exact running po
   // The address is not an input. A caller that sends one changes nothing.
   for (const endpoint of [{ target: 8093, port: 18093, host: '0.0.0.0' }, { target: 8093, port: 18093, address: '0.0.0.0' }]) {
     const { args } = await engine.forward(container, own, endpoint);
-    assert.deepEqual(args.filter((arg, index) => args[index - 1] === '--address'), ['127.0.0.1']);
+    assert.deepEqual(args.filter((_arg, index) => args[index - 1] === '--address'), ['127.0.0.1']);
     assert.ok(!args.includes('0.0.0.0'));
   }
   for (const endpoint of [{ target: 0, port: 18093 }, { target: 8093, port: '18093' }, { target: 8093, port: 70_000 },
     { target: '8093:0.0.0.0', port: 1 }]) {
-    await assert.rejects(engine.forward(container, own, endpoint), coded('ENGINE_REQUEST'));
+    await assert.rejects(negativeCases(engine).forward(container, own, endpoint), coded('ENGINE_REQUEST'));
   }
 
   // The core starts that command through the process runtime, which journals it first, and restarts it when it exits.
-  const started = [];
-  const journal = {
+  const started: [string, Launch | number][] = [];
+  const configs: Launch[] = [];
+  const journal: Parameters<typeof forwarders>[0]['run'] = {
+    recordProcess: async () => {},
     workPath: f.base,
-    inspectResource: async (_kind, resource, read) => read(own, await engine.inspect('container', resource)),
-    retireProcess: async (identity) => started.push(['retire', identity.pid]),
+    inspectResource: async (_kind, resource, read) => {
+      const live = await engine.inspect('container', resource);
+      assert.ok(live && typeof live.running === 'boolean');
+      return read(own, { running: live.running });
+    },
+    retireProcess: async (identity) => { started.push(['retire', identity.pid]); },
   };
-  const processes = {
+  const processes: Parameters<typeof forwarders>[0]['processes'] = {
+    inspect: async () => null,
     start: async (_run, config) => {
-      const child = { identity: { pid: started.length + 1 }, config };
+      configs.push(config);
+      const child = {
+        child: new ChildProcess(), identity: { pid: started.length + 1, start: 'fixture' }, closed: false,
+        exit: Promise.resolve({ code: 0, signal: null }), drained: Promise.resolve(),
+      };
       started.push(['start', config]);
       return child;
     },
@@ -513,28 +575,31 @@ test('an endpoint is a port-forward bound to 127.0.0.1, for the exact running po
   const forwards = forwarders({ run: journal, engine, processes, signal: new AbortController().signal });
   const opened = await forwards.open(container, [{ target: 8093, protocol: 'tcp' }]);
   assert.equal(opened.length, 1);
-  const [{ port, host, child }] = opened;
+  assert.ok(opened[0] && configs[0]);
+  const { port, host, child } = opened[0];
   assert.equal(host, '127.0.0.1');
   assert.ok(Number.isInteger(port) && port > 1023);
-  assert.deepEqual(child.config.args.slice(-4), ['--address', '127.0.0.1', 'pod/' + name, `${port}:8093`]);
-  assert.deepEqual([child.config.executable, child.config.env, child.config.cwd], [command.executable, {}, f.base]);
+  assert.deepEqual(configs[0].args.slice(-4), ['--address', '127.0.0.1', 'pod/' + name, `${port}:8093`]);
+  assert.deepEqual([configs[0].executable, configs[0].env, configs[0].cwd], [command.executable, {}, f.base]);
   await forwards.restore(container, opened);
   assert.equal(started.length, 1, 'a live forwarder is left alone');
   child.closed = true;
   opened[0].startedAt = 0;
   await forwards.restore(container, opened);
   assert.deepEqual(started.map(([step]) => step), ['start', 'retire', 'start']);
-  assert.deepEqual(opened[0].child.config.args.at(-1), `${port}:8093`, 'the same loopback port');
+  assert.deepEqual(configs[1]?.args.at(-1), `${port}:8093`, 'the same loopback port');
 });
 
-test('images are local only: one that a node lacks is IMAGE_NOT_LOCAL, with the command that loads it', async (t) => {
+void test('images are local only: one that a node lacks is IMAGE_NOT_LOCAL, with the command that loads it', async (t) => {
   assert.equal(canonicalImage('busybox:1.37'), 'docker.io/library/busybox:1.37');
   assert.equal(canonicalImage('busybox'), 'docker.io/library/busybox:latest');
   assert.equal(canonicalImage('grafana/loki:3'), 'docker.io/grafana/loki:3');
   assert.equal(canonicalImage('localhost:5000/app'), 'localhost:5000/app:latest');
   const digest = 'registry.example.invalid/team/app@sha256:' + 'a'.repeat(64);
   assert.equal(canonicalImage(digest), digest);
-  for (const bad of ['', 'busybox --privileged', 'a//b', undefined]) assert.equal(canonicalImage(bad), undefined);
+  const normalize: unknown = canonicalImage;
+  assert.ok(acceptsMissing(normalize));
+  for (const bad of ['', 'busybox --privileged', 'a//b', undefined]) assert.equal(normalize(bad), undefined);
   assert.equal(imageOnNodes([node(), node()], 'busybox:1.37'), 'docker.io/library/busybox:1.37');
   assert.equal(imageOnNodes([node(), node([])], 'busybox:1.37'), undefined, 'every node must hold it');
   assert.equal(imageOnNodes([], 'busybox:1.37'), undefined);
@@ -556,13 +621,13 @@ test('images are local only: one that a node lacks is IMAGE_NOT_LOCAL, with the 
   t.mock.timers.enable({ apis: ['Date'] });
   const lookup = engine.image('busybox:1.37');
   t.mock.timers.tick(60_000);
-  await assert.rejects(lookup, (error) => error.code === 'IMAGE_NOT_LOCAL' &&
+  await assert.rejects(lookup, (error) => error instanceof Error && 'code' in error && error.code === 'IMAGE_NOT_LOCAL' &&
     error.message.includes('`kind load docker-image busybox:1.37 --name test`'));
   // Nothing was pulled or loaded: the node list was only read.
   assert.deepEqual([...new Set((await f.calls()).map(({ verb }) => verb))], ['config', 'get']);
 });
 
-test('kubectl comes only from machine or private settings, is pinned in the grant, and a changed one needs a new review', async (t) => {
+void test('kubectl comes only from machine or private settings, is pinned in the grant, and a changed one needs a new review', async (t) => {
   const f = await cluster(t);
   const configHome = join(f.base, 'xdg');
   const machineFile = join(configHome, 'sbx', 'config.yaml');
@@ -570,8 +635,8 @@ test('kubectl comes only from machine or private settings, is pinned in the gran
   const head = 'apiVersion: sbx.config/v1alpha1\n';
   const instance = (extra = '') => `providers:\n  kind-dev:\n    type: kubernetes\n    context: kind-test\n    kubectl: ${f.kubectl}\n` +
     `    kubeconfig: ${f.options.kubeconfig}\n${extra}`;
-  const machine = (text) => writeFile(machineFile, head + text);
-  const resolve = (profile) => resolveProviders({ tree: f.tree, configHome, profile });
+  const machine = (text: string) => writeFile(machineFile, head + text);
+  const resolve = (profile?: string) => resolveProviders({ tree: f.tree, configHome, profile });
 
   await machine(instance('    namespacePrefix: sbx-\ndefaults:\n  kubernetes: kind-dev\n' +
     'profiles:\n  k8s:\n    bindings:\n      runtime: {type: kubernetes}\n'));
@@ -583,31 +648,33 @@ test('kubectl comes only from machine or private settings, is pinned in the gran
     options: { context: 'kind-test', kubectl: f.kubectl, kubeconfig: f.options.kubeconfig, namespacePrefix: 'sbx-' },
   });
   assert.equal(providers.runtime.located, true);
-  const opened = providers.open('runtime');
-  assert.deepEqual([opened.type, opened.capabilities()], ['kubernetes', provider.capabilities]);
+  const candidate = providers.open('runtime');
+  assert.ok(candidate && 'capabilities' in candidate && typeof candidate.capabilities === 'function');
+  const opened = checkedEngine(candidate);
+  assert.deepEqual([opened.type, candidate.capabilities()], ['kubernetes', provider.capabilities]);
   assert.match(await opened.identify(), /^kubernetes:kind-test\//);
 
   // The grant holds the path and the SHA-256, and the review shows them.
   f.authority.providers = providers.records;
-  const review = await reviewTrust({ tree: f.tree }, f.authority);
+  const review = reviewProviders(await reviewTrust({ tree: f.tree }, f.authority));
   assert.deepEqual(review.providers.runtime, { type: 'kubernetes', version: builtinVersion, instance: 'kind-dev', executables: { kubectl: pin } });
   await enrollTrust({ tree: f.tree }, f.authority, review.reviewId);
-  assert.equal((await checkTrust({ tree: f.tree }, f.authority)).approved, true);
+  assert.equal(checked(await checkTrust({ tree: f.tree }, f.authority)).approved, true);
   // A grant made for Docker does not cover Kubernetes, and the other way round.
   await assert.rejects(checkTrust({ tree: f.tree }, { ...f.authority, providers: (await resolve()).records }), coded('TRUST_PROVIDER'));
 
   await appendFile(f.kubectl, '\n// another build\n');
   const changed = await resolve('k8s');
-  assert.notEqual(changed.records.runtime.executables.kubectl.sha256, pin.sha256);
+  assert.notEqual(changed.records.runtime.executables?.['kubectl']?.sha256, pin.sha256);
   await assert.rejects(checkTrust({ tree: f.tree }, { ...f.authority, providers: changed.records }), coded('TRUST_PROVIDER'));
   // A runtime opened with the approved pin does not start the changed program either.
   const calls = (await f.calls()).length;
   await assert.rejects(opened.identify().then(() => opened.inspect('network', 'ns/sbx-x/' + randomUUID())), coded('ENGINE_KUBECTL'));
-  await assert.rejects(provider.open(f.options, { executables: { kubectl: pin } }).identify(), coded('ENGINE_KUBECTL'));
+  await assert.rejects(checkedEngine(provider.open(f.options, { executables: { kubectl: pin } })).identify(), coded('ENGINE_KUBECTL'));
   assert.equal((await f.calls()).length, calls);
 
   // Where the engine is, and which program reaches it, are machine facts. A checkout can ask for the type only.
-  const shared = async (text, profile) => {
+  const shared = async (text: string, profile?: string) => {
     await mkdir(join(f.tree, '.sbx'), { recursive: true });
     await writeFile(join(f.tree, '.sbx', 'config.yaml'), head + text);
     return resolve(profile);
@@ -629,7 +696,7 @@ test('kubectl comes only from machine or private settings, is pinned in the gran
 
   const inside = join(f.tree, 'kubectl');
   await writeFile(inside, await readFile(f.kubectl), { mode: 0o755 });
-  const bad = [
+  const bad: [string, string][] = [
     ['context: kind-test\n    kubectl: kubectl\n', 'INVALID_SETTINGS'], ['context: kind-test\n', 'PROVIDER_EXECUTABLE'],
     [`kubectl: ${f.kubectl}\n`, 'INVALID_SETTINGS'], [`context: kind-test\n    kubectl: ${f.kubectl}\n    kubeconfig: config\n`, 'INVALID_SETTINGS'],
     // No option names a server, and none allows a remote cluster.
@@ -648,4 +715,44 @@ test('kubectl comes only from machine or private settings, is pinned in the gran
   // With no instance on the machine, the type is unbound. Its built-in form has no location and opens nothing.
   await machine('bindings:\n  runtime: {type: kubernetes}\n');
   await assert.rejects(resolve(), coded('PROVIDER_UNBOUND'));
+});
+
+void test('pod state distinguishes readiness, terminal states and a disappeared workload', async t => {
+  const f = await cluster(t);
+  const api = f.open();
+  const network = await make(api, named('network'));
+  const pod = workload(network.id, { health: { argv: ['true'], interval: 2e9, timeout: 1e9, retries: 2 } });
+  const { id } = await make(api, pod);
+  const own = expected(pod, id);
+  const { namespace, name } = parseId('container', id);
+  const path = `/api/v1/namespaces/${namespace}/pods/${name}`;
+  await api.start(id, own);
+  assert.deepEqual(await api.find('container', pod.marks), [{ id, labels: pod.marks }]);
+  await assert.rejects(api.find('container', {}), coded('ENGINE_RESPONSE'));
+  await assert.rejects(api.find('container', { invalid: 'not a label' }), coded('ENGINE_RESPONSE'));
+  const setStatus = (phase: string, status: object) => f.update(state => {
+    Object.assign(lookup(state.objects, path), {
+      status: { phase, containerStatuses: [{ name: 'workload', ready: false, state: status }] },
+    });
+  });
+  await setStatus('Running', { running: {} });
+  assert.deepEqual(await f.open().state(id, own), { running: true, health: 'starting', exitCode: 0 });
+  const abort = new AbortController();
+  abort.abort();
+  await assert.rejects(api.exec(id, own, ['true'], { signal: abort.signal }), { name: 'AbortError' });
+  assert.equal((await f.calls('exec')).length, 0);
+  await setStatus('Failed', { terminated: { exitCode: 7 } });
+  assert.deepEqual(await f.open().state(id, own), { running: false, health: 'unhealthy', exitCode: 7 });
+  assert.deepEqual(await f.open().start(id, own), []);
+  await setStatus('Failed', { terminated: { exitCode: '7' } });
+  await assert.rejects(f.open().inspect('container', id), coded('ENGINE_RESPONSE'));
+  for (const [reason, code] of [['ErrImageNeverPull', 'IMAGE_NOT_LOCAL'], ['CreateContainerError', 'ENGINE_OPERATION']] as const) {
+    await setStatus('Pending', { waiting: { reason } });
+    await assert.rejects(f.open().start(id, own), coded(code));
+  }
+  await f.update(state => { delete state.objects[path]; });
+  const missing = f.open();
+  assert.equal(await missing.state(id, own), null);
+  assert.equal(await missing.logs(id, own), '');
+  await assert.rejects(missing.start(id, own), coded('OWNERSHIP_MISMATCH'));
 });

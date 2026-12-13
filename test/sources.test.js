@@ -29,7 +29,7 @@ test('a reader that returns another shape is refused', async (t) => {
 });
 
 test('the planner and the inventory name no source format', async () => {
-  for (const path of ['../src/plan/workloads.js', '../src/inventory.ts']) {
+  for (const path of ['../src/plan/workloads.ts', '../src/inventory.ts']) {
     assert.doesNotMatch(await source(path), /compose\/reader/, path);
   }
 });
