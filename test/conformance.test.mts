@@ -1,3 +1,6 @@
+import assert from 'node:assert/strict';
+import type { Engine, Native } from '../src/conformance/runtime-contracts.ts';
+import { shape } from '../src/conformance/runtime.ts';
 import { readFileSync } from 'node:fs';
 import { checkRunners } from '../src/checks/index.ts';
 import { imageSources } from '../src/images/index.ts';
@@ -16,16 +19,61 @@ import { runtimeConformance } from './conformance/runtime.ts';
 import { secretConformance } from './conformance/secrets.ts';
 import { postgresDialect, seederConformance } from './conformance/seeder.ts';
 import { sourceConformance } from './conformance/source.ts';
-import { storeConformance } from './conformance/store.ts';
+import { storeConformance, storeMethods } from './conformance/store.ts';
+
+// Registry entries are checked before the suites exercise each port.
+type Recipes = Parameters<typeof recipeConformance>[1]['provider'];
+type Secrets = Parameters<typeof secretConformance>[1]['source'];
+type Store = Parameters<typeof storeConformance>[1]['provider'];
+function recipeProvider(type: string): Recipes {
+  const provider = recipeProviders.get(type);
+  function valid(value: object): value is Recipes { return 'recipes' in value && typeof value.recipes === 'function'; }
+  assert.ok(valid(provider));
+  return provider;
+}
+function secretProvider(type: string): Secrets {
+  const provider = secretSources.get(type);
+  function valid(value: object): value is Secrets { return 'open' in value && typeof value.open === 'function'; }
+  assert.ok(valid(provider));
+  return provider;
+}
+function storeProvider(type: string): Store {
+  const provider = stores.get(type);
+  function valid(value: object): value is Store {
+    return storeMethods.every(method => typeof Reflect.get(value, method) === 'function');
+  }
+  assert.ok(valid(provider));
+  return provider;
+}
+
+function engine(runtime: unknown): Engine {
+  function valid(value: unknown): value is Engine {
+    if (!value || typeof value !== 'object' || !('type' in value) || typeof value.type !== 'string' ||
+        !('capabilities' in value) || typeof value.capabilities !== 'function') return false;
+    return ['identify', 'plan', 'create', 'inspect', 'remove'].every(method => typeof Reflect.get(value, method) === 'function');
+  }
+  assert.ok(valid(runtime));
+  shape(runtime, 'container');
+  return runtime;
+}
+function native(): Native {
+  const runtime = runtimeProviders.get('native').open();
+  function valid(value: object): value is Native {
+    return ['start', 'inspect', 'stop', 'forget', 'capabilities'].every(method => typeof Reflect.get(value, method) === 'function');
+  }
+  assert.ok(valid(runtime));
+  shape(runtime, 'native');
+  return runtime;
+}
 
 // Runtime port.
 const fake = new FakeEngine();
-runtimeConformance('fake engine', { open: () => fake });
+runtimeConformance('fake engine', { open: () => engine(fake) });
 
 // Needs a local Docker engine that holds busybox:1.37. SBX_TEST_DOCKER_SOCKET selects its socket.
 runtimeConformance('docker', {
-  skip: process.env.SBX_TEST_DOCKER !== '1' && 'set SBX_TEST_DOCKER=1 to use a local Docker engine',
-  open: () => runtimeProviders.get('docker').open({ socket: process.env.SBX_TEST_DOCKER_SOCKET }),
+  skip: process.env['SBX_TEST_DOCKER'] !== '1' && 'set SBX_TEST_DOCKER=1 to use a local Docker engine',
+  open: () => engine(runtimeProviders.get('docker').open({ socket: process.env['SBX_TEST_DOCKER_SOCKET'] })),
   image: 'busybox:1.37',
   listener: { command: ['httpd', '-f', '-p', '8093'], port: 8093 },
   engineOptions: { memory: '64m', pidsLimit: 64, tmpfs: { '/scratch-tmp': { size: '1m' } }, stopSignal: 'SIGTERM' },
@@ -38,8 +86,8 @@ runtimeConformance('docker', {
 
 // Needs a local Podman service, 6.2 or newer, that holds busybox:1.37. Run it on Linux, beside the service.
 runtimeConformance('podman', {
-  skip: process.env.SBX_TEST_PODMAN !== '1' && 'set SBX_TEST_PODMAN=1 and SBX_TEST_PODMAN_SOCKET to use a local Podman service',
-  open: () => runtimeProviders.get('podman').open({ socket: process.env.SBX_TEST_PODMAN_SOCKET }),
+  skip: process.env['SBX_TEST_PODMAN'] !== '1' && 'set SBX_TEST_PODMAN=1 and SBX_TEST_PODMAN_SOCKET to use a local Podman service',
+  open: () => engine(runtimeProviders.get('podman').open({ socket: process.env['SBX_TEST_PODMAN_SOCKET'] })),
   image: 'busybox:1.37',
   listener: { command: ['httpd', '-f', '-p', '8093'], port: 8093 },
   engineOptions: { memory: '64m', pidsLimit: 64, tmpfs: { '/scratch-tmp': { size: '1m' } }, stopSignal: 'SIGTERM' },
@@ -54,11 +102,11 @@ runtimeConformance('podman', {
 // Needs a local cluster that holds busybox:1.37 on its nodes, such as one made by kind. SBX_TEST_KUBECTL is the
 // absolute path of kubectl, SBX_TEST_KUBE_CONTEXT the context, and SBX_TEST_KUBECONFIG an optional kubeconfig.
 runtimeConformance('kubernetes', {
-  skip: process.env.SBX_TEST_KUBERNETES !== '1' && 'set SBX_TEST_KUBERNETES=1 to use a local Kubernetes cluster',
-  open: () => runtimeProviders.get('kubernetes').open({
-    kubectl: process.env.SBX_TEST_KUBECTL, context: process.env.SBX_TEST_KUBE_CONTEXT,
-    ...(process.env.SBX_TEST_KUBECONFIG && { kubeconfig: process.env.SBX_TEST_KUBECONFIG }),
-  }),
+  skip: process.env['SBX_TEST_KUBERNETES'] !== '1' && 'set SBX_TEST_KUBERNETES=1 to use a local Kubernetes cluster',
+  open: () => engine(runtimeProviders.get('kubernetes').open({
+    kubectl: process.env['SBX_TEST_KUBECTL'], context: process.env['SBX_TEST_KUBE_CONTEXT'],
+    ...(process.env['SBX_TEST_KUBECONFIG'] && { kubeconfig: process.env['SBX_TEST_KUBECONFIG'] }),
+  })),
   image: 'busybox:1.37',
   engineOptions: { resources: { cpu: '100m', memory: '64Mi', limits: { memory: '96Mi' } } },
   unsafeOptions: [
@@ -70,16 +118,25 @@ runtimeConformance('kubernetes', {
   timeout: 600_000,
 });
 
-runtimeConformance('native', { workloads: 'native', open: () => runtimeProviders.get('native').open() });
+runtimeConformance('native', { workloads: 'native', open: native });
 
 // Source reader port.
+type Reader = ReturnType<Parameters<typeof sourceConformance>[1]['load']>;
 const sources = new URL('../src/sources/index.ts', import.meta.url).href;
 const observatory = readFileSync(new URL('./fixtures/observatory/compose.yaml', import.meta.url), 'utf8');
 const lamp = 'services:\n  lamp:\n    image: example.invalid/lamp\n';
 
 sourceConformance('compose', {
   module: sources,
-  load: (module) => module.sourceReaders.get('compose'),
+  load: (module) => {
+    // Self-contained because the same function runs in the restricted reader process.
+    function registered(value: object): value is { sourceReaders: { get(type: string): Reader } } {
+      return 'sourceReaders' in value && !!value.sourceReaders && typeof value.sourceReaders === 'object' &&
+        'get' in value.sourceReaders && typeof value.sourceReaders.get === 'function';
+    }
+    if (!registered(module)) throw new Error('Missing source reader registry');
+    return module.sourceReaders.get('compose');
+  },
   valid: [
     { name: 'a detected file', files: { 'compose.yaml': observatory }, request: {},
       check: ({ workloads, storage }) => {
@@ -118,21 +175,29 @@ sourceConformance('compose', {
 
 sourceConformance('overlay', {
   module: sources,
-  load: (module) => module.sourceReaders.get('overlay'),
+  load: (module) => {
+    // Self-contained because the same function runs in the restricted reader process.
+    function registered(value: object): value is { sourceReaders: { get(type: string): Reader } } {
+      return 'sourceReaders' in value && !!value.sourceReaders && typeof value.sourceReaders === 'object' &&
+        'get' in value.sourceReaders && typeof value.sourceReaders.get === 'function';
+    }
+    if (!registered(module)) throw new Error('Missing source reader registry');
+    return module.sourceReaders.get('overlay');
+  },
   valid: [{ name: 'a self-contained overlay', request: { kind: 'overlay', configFile: 'sandbox.yaml' },
     files: { 'sandbox.yaml': 'apiVersion: sandbox/v1alpha1\nsource: {kind: overlay}\n' } }],
 });
 
 // Recipe port.
-const recipe = (body) => 'apiVersion: recipe/v1alpha1\n' + body;
+const recipe = (body: string) => 'apiVersion: recipe/v1alpha1\n' + body;
 const plain = recipe('image: postgres\ngenerated: []\n');
-const many = (count) => Object.fromEntries(Array.from({ length: count }, (_, i) =>
+const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) =>
   [`.sbx/recipes/r${String(i).padStart(2, '0')}.yaml`, recipe(`image: image${i}\ngenerated: []\n`)]));
 
-recipeConformance('builtin', { provider: recipeProviders.get('builtin') });
+recipeConformance('builtin', { provider: recipeProvider('builtin') });
 
 recipeConformance('repo', {
-  provider: recipeProviders.get('repo'),
+  provider: recipeProvider('repo'),
   trees: [
     { name: 'no recipe directory', files: {}, count: 0 },
     { name: 'the most files a repo may hold', files: many(64), count: 64 },
@@ -171,11 +236,11 @@ for (const type of evidenceSources.types()) evidenceConformance(type, { source: 
 for (const type of imageSources.types()) imageConformance(type, { source: imageSources.get(type) });
 
 // Secret port.
-for (const type of secretSources.types()) secretConformance(type, { source: secretSources.get(type) });
+for (const type of secretSources.types()) secretConformance(type, { source: secretProvider(type) });
 
 // Check port. Each runner brings the cases for its own kind of check.
 checkConformance('http', { runner: checkRunners.get('http'), cases: httpCases });
 checkConformance('command', { runner: checkRunners.get('command'), cases: commandCases });
 
 // Store port.
-for (const type of stores.types()) storeConformance(type, { provider: stores.get(type) });
+for (const type of stores.types()) storeConformance(type, { provider: storeProvider(type) });
