@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.ts';
 import { openControl } from './control.js';
 import { RunError } from './errors.ts';
-import { createEvents } from './events.js';
+import { createEvents } from './events.ts';
 import { listenerVerifier, ownershipCode } from './ownership.js';
 import { prepareRuntime } from './preflight.js';
 import { runtimeProviders } from './providers.js';

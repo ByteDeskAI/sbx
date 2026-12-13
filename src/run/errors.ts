@@ -1,6 +1,8 @@
 import type { SourceLocation } from '../errors.ts';
 
 export interface RunFailureDetails {
+  readonly from?: import('./journal.ts').RunStatus;
+  readonly to?: import('./journal.ts').RunStatus;
   readonly location?: SourceLocation;
   readonly step?: string;
   readonly runId?: string;

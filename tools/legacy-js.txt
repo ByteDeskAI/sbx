@@ -12,7 +12,6 @@ src/run/cli.js
 src/run/containers.js
 src/run/control.js
 src/run/doctor.js
-src/run/events.js
 src/run/exports.js
 src/run/logins.js
 src/run/logs.js
@@ -29,7 +28,6 @@ src/run/stages/lifecycle.js
 src/run/stages/listeners.js
 src/run/stages/readiness.js
 src/run/stages/start.js
-src/run/state.js
 src/run/status.js
 src/run/supervisor.js
 src/run/values.js
