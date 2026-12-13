@@ -21,6 +21,9 @@ export interface Runtime {
   close(): void;
 }
 export interface RuntimeFactory {
+  plugin?: import('./store.ts').Pin;
+  untested?: boolean;
+  executables?: readonly string[];
   type: string;
   version?: string;
   workloads: 'container' | 'native';

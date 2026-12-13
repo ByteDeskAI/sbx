@@ -20,7 +20,7 @@ import { containerLauncher } from '../src/run/containers.js';
 import { RunError } from '../src/run/errors.ts';
 import { runWorkloads } from '../src/run/runtime.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { instanceOptions, loadWiring } from '../src/wiring/index.js';
+import { instanceOptions, loadWiring } from '../src/wiring/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.js');

@@ -9,7 +9,7 @@ import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
 import { containerLauncher, validateContainer } from '../src/run/containers.js';
 import { runtimeProviders, supports } from '../src/run/providers.js';
-import { checkCapabilities } from '../src/wiring/index.js';
+import { checkCapabilities } from '../src/wiring/index.ts';
 
 const volume = { source: 'state', target: '/data' };
 const persistent = { ...volume, lifecycle: 'persistent' };

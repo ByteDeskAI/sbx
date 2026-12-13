@@ -4,7 +4,7 @@ import { commandName } from '../branding.ts';
 import { compilePlan } from '../plan/compiler.js';
 import { detectedVersion, readOverlay } from '../plan/config.js';
 import { readTree } from '../tree.js';
-import { builtinProviders } from '../wiring/index.js';
+import { builtinProviders } from '../wiring/index.ts';
 import {
   approvedImageSources, approvedMounts, approvedPlugins, requireCapabilities, resolveCapabilities, summarizeCapabilities,
 } from './capabilities.js';

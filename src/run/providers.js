@@ -1,3 +1,5 @@
+import { requiredCapabilities, meets } from './capabilities.ts';
+export { requiredCapabilities, meets };
 import Ajv from 'ajv';
 import manifest from '../../package.json' with { type: 'json' };
 import { DiscoveryError } from '../errors.ts';
@@ -208,6 +210,7 @@ export function engineOptionErrors(provider, options) {
 
 // An instance is located when it says where its engine is. A type that needs no location, such
 // as native, is always located.
+/** @returns {boolean} */
 export function isLocated(provider, options) {
   const keys = provider.locations ?? [];
   return !keys.length || keys.some((key) => options[key] !== undefined);
@@ -227,7 +230,10 @@ export function requireLocal(provider, options, at) {
     `Its "${key}" names a remote address.`, at?.(key));
 }
 
-/** Opens the provider a run recorded, from the journal alone. An instance with no location opens nothing. */
+/** Opens the provider a run recorded, from the journal alone. An instance with no location opens nothing.
+ * @param {{ type: string, options?: import('../plugins/methods.ts').Settings, executables?: import('../wiring/bindings.ts').Pins | undefined }} record
+ * @param {import('../providers/registry.ts').Catalog<import('../plugins/runtime-port.ts').RuntimeFactory>} [registry]
+ */
 export function reopenProvider({ type, options = {}, executables }, registry = runtimeProviders) {
   const provider = registry.get(type);
   requireLocal(provider, options);
@@ -246,34 +252,6 @@ export function supports(engine, capability) {
   const method = methodFor[capability];
   return method ? typeof engine[method] === 'function' : capability !== 'scoped-volumes';
 }
-
-/** What a compiled plan asks of its container engine, with the first workload that needs each item. */
-export function requiredCapabilities(plan) {
-  const needs = new Map();
-  const need = (capability, workload) => { if (!needs.has(capability)) needs.set(capability, workload); };
-  const containers = plan.capabilities?.containers ?? [];
-  // A forwarder carries TCP only. Any other endpoint needs an engine that publishes.
-  const direct = containers.find(({ ports }) => ports?.some(({ protocol }) => (protocol ?? 'tcp') !== 'tcp'));
-  for (const { id, ports, storage, mount } of containers) {
-    need('containers', id);
-    need('networks', id);
-    need('images', id);
-    if (ports?.length) need('publish', direct?.id ?? id);
-    if (storage?.length) need('volumes', id);
-    if (storage?.some(({ lifetime }) => lifetime === 'persistent')) need('persistent-volumes', id);
-    if (mount) need('mount', id);
-  }
-  for (const { id, probe } of plan.capabilities?.probes ?? []) {
-    if (containers.some((container) => container.id === id) && !probe?.disabled) need('state', id);
-  }
-  for (const job of plan.capabilities?.jobs ?? []) if (job.seed) need('exec', job.id);
-  return [...needs].map(([capability, workload]) => ({
-    capability, workload, ...(capability === 'publish' && !direct && { alternatives: ['forward'] }),
-  }));
-}
-
-/** Whether `has` covers one need, by the capability itself or by one that stands in for it. */
-export const meets = ({ capability, alternatives = [] }, has) => [capability, ...alternatives].some(has);
 
 export function missingCapabilities(plan, engine) {
   return requiredCapabilities(plan).filter((need) => !meets(need, (capability) => supports(engine, capability)));
