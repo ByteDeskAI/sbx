@@ -21,6 +21,7 @@ export const capabilityMethods = Object.freeze({
   containers: ['plan', 'create', 'inspect', 'start', 'remove'],
   networks: ['plan', 'create', 'inspect', 'remove'],
   volumes: ['plan', 'create', 'inspect', 'remove'],
+  'persistent-volumes': ['identify', 'plan', 'create', 'inspect', 'remove'],
   'scoped-volumes': ['plan', 'create', 'inspect', 'remove'],
   images: ['image'],
   publish: ['start'],
