@@ -149,6 +149,10 @@ async function fixture(t, data = {}, files = {}, prepare) {
 }
 
 function tlsFiles(base, tree, san = 'IP:127.0.0.1') {
+  // Generate fresh P-256 keys without the variable prime search that can time out under load.
+  // Node TLS rejects the explicit curve parameters and SHA-1 signatures some LibreSSL versions emit.
+  const newKey = ['-sha256', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+    '-pkeyopt', 'ec_param_enc:named_curve', '-nodes'];
   const env = { HOME: base, TMPDIR: base, OPENSSL_CONF: join(base, 'openssl.cnf') };
   const run = (...args) => execFileSync('/usr/bin/openssl', args, {
     cwd: tree, env, stdio: 'pipe', timeout: 5_000, maxBuffer: 1024 * 1024,
@@ -156,10 +160,10 @@ function tlsFiles(base, tree, san = 'IP:127.0.0.1') {
   return (async () => {
     await writeFile(env.OPENSSL_CONF, '[req]\ndistinguished_name=req_dn\n[req_dn]\n');
     await writeFile(join(tree, 'extensions'), 'subjectAltName=' + san + '\nextendedKeyUsage=serverAuth\n');
-    run('req', '-new', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=Invented dial CA',
+    run('req', '-new', '-x509', ...newKey, '-days', '1', '-subj', '/CN=Invented dial CA',
       '-addext', 'basicConstraints=critical,CA:true', '-keyout', join(base, 'ca.key'), '-out', 'ca.pem');
-    run('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=Invented dial', '-keyout', 'key.pem', '-out', 'request.pem');
-    run('x509', '-req', '-in', 'request.pem', '-CA', 'ca.pem', '-CAkey', join(base, 'ca.key'), '-set_serial', '7',
+    run('req', '-new', ...newKey, '-subj', '/CN=Invented dial', '-keyout', 'key.pem', '-out', 'request.pem');
+    run('x509', '-sha256', '-req', '-in', 'request.pem', '-CA', 'ca.pem', '-CAkey', join(base, 'ca.key'), '-set_serial', '7',
       '-days', '1', '-extfile', 'extensions', '-out', 'cert.pem');
     return readFile(join(tree, 'ca.pem'));
   })();
