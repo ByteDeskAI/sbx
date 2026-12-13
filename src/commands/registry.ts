@@ -10,8 +10,9 @@ export interface Command<Input, Output> extends Provider {
   readonly usage: readonly string[];
   readonly options: Readonly<Record<string, CommandOption>>;
   readonly actions?: readonly string[];
-  readonly positionals?: { readonly min: number; readonly max: number };
+  readonly positionals?: { readonly min: number; readonly max?: number };
   readonly failure?: { readonly code: string; readonly message: string };
+  validate?(values: Input extends { values: infer Values } ? Values : never, positionals: readonly string[]): boolean;
   execute(input: Input): Output | Promise<Output>;
   exitCode?(result: Output): number;
 }

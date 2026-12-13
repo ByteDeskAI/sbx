@@ -8,7 +8,7 @@ import { spiCommands } from './spi.js';
 import { trustCommands } from './trust.js';
 import { wiringCommands } from './wiring.js';
 
-export { dispatch, usageText } from './dispatch.js';
+export { dispatch, usageText } from './dispatch.ts';
 export { failures, flag, list, text } from './options.ts';
 export { createCommandRegistry } from './registry.ts';
 

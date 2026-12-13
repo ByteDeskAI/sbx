@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch, usageText } from '../src/commands/index.js';
-import { resolveCommandOutputSchema } from '../src/commands/schemas.js';
+import { resolveCommandOutputSchema } from '../src/commands/schemas.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.js');

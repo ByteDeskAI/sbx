@@ -1,4 +1,4 @@
-import Ajv from 'ajv';
+import { Ajv, type ValidateFunction, type SchemaObject } from 'ajv';
 import factsSchema from '../../schema/facts-v1alpha1.json' with { type: 'json' };
 import planSchema from '../../schema/plan-v1.json' with { type: 'json' };
 
@@ -265,24 +265,29 @@ const outputSchemas = Object.freeze({
   },
 });
 
-const compiledValidators = new Map();
+type OutputKey = keyof typeof outputSchemas;
+export interface Validation { readonly valid: boolean; readonly errors: string | null }
+export interface OutputDescriptor {
+  readonly key: OutputKey;
+  readonly isText: boolean;
+  readonly schema: SchemaObject;
+  readonly promptSchema: SchemaObject;
+  validate(candidate: unknown): Validation;
+}
+interface FormatOptions { readonly json?: boolean; readonly detect?: boolean }
+const compiledValidators = new Map<OutputKey, ValidateFunction<unknown>>();
 
-function validatorFor(key) {
-  if (!compiledValidators.has(key)) {
-    compiledValidators.set(key, ajv.compile(outputSchemas[key]));
-  }
-  return compiledValidators.get(key);
+function validatorFor(key: OutputKey): ValidateFunction<unknown> {
+  const existing = compiledValidators.get(key);
+  if (existing) return existing;
+  const compiled = ajv.compile<unknown>(outputSchemas[key]);
+  compiledValidators.set(key, compiled);
+  return compiled;
 }
 
-/**
- * Resolves the schema descriptor `{ key, schema, promptSchema, validate }` for a command invocation.
- *
- * @param {string} commandName
- * @param {readonly string[]} positionals
- * @param {Record<string, unknown>} values
- */
-export function resolveCommandOutputSchema(commandName, positionals = [], values = {}) {
-  let key = 'genericJson';
+export function resolveCommandOutputSchema(commandName: string, positionals: readonly string[] = [],
+  values: FormatOptions = {}): OutputDescriptor {
+  let key: OutputKey = 'genericJson';
   if (commandName === 'help') key = values.json ? 'helpJson' : 'helpText';
   else if (commandName === 'plan' || commandName === 'validate') key = 'planReport';
   else if (commandName === 'detect') key = 'detect';
@@ -325,7 +330,7 @@ export function resolveCommandOutputSchema(commandName, positionals = [], values
   const validate = validatorFor(key);
   return {
     key,
-    isText: schema.type === 'string',
+    isText: 'type' in schema && schema.type === 'string',
     schema,
     promptSchema,
     validate: (candidate) => ({

@@ -90,7 +90,7 @@ export function buildEnhancePrompt({ request, originalResponse, schemaDescriptor
  * @param {readonly string[]} params.positionals
  * @param {Record<string, unknown>} params.options
  * @param {unknown} params.result
- * @param {ReturnType<import('../commands/schemas.js').resolveCommandOutputSchema>} params.schemaDescriptor
+ * @param {ReturnType<import('../commands/schemas.ts').resolveCommandOutputSchema>} params.schemaDescriptor
  * @param {string} params.prompt
  * @param {string} [params.root]
  * @param {object} [params.machine]
