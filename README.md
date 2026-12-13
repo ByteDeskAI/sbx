@@ -167,7 +167,7 @@ Docker volumes and the zero-port Docker startup fix.
 
 To repeat the offline comparison of alpha.0 and alpha.1, place their tarballs
 and matching `.sha256` files in one directory. Run
-`SBX_TEST_RELEASE_DIR="$release_dir" node --test test/settings-upgrade.test.js`.
+`SBX_TEST_RELEASE_DIR="$release_dir" node --test test/settings-upgrade.test.mts`.
 The test pins the release digests and upgrades only a temporary home.
 
 ## Quick start

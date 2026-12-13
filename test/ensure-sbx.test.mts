@@ -1,3 +1,8 @@
+import { json, textField } from './json.mts';
+
+interface ReleaseServer { baseUrl: string; requests: string[]; close(): Promise<void> }
+interface ChildOptions {env?: NodeJS.ProcessEnv; timeoutMs?: number}
+interface Exit {status: number | null; stdout: string; stderr: string}
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
@@ -28,13 +33,8 @@ const launchScript = join(repoRoot, 'scripts', 'sbx-launch.mts');
 
 /**
  * Create a tar.gz archive in `scratchDir` containing the files inside `sourceDir`.
- * @param {string} scratchDir
- * @param {string} archiveName
- * @param {string} sourceDir
- * @param {readonly string[]} entries
- * @returns {Promise<Buffer>}
  */
-async function buildTarGz(scratchDir, archiveName, sourceDir, entries) {
+async function buildTarGz(scratchDir: string, archiveName: string, sourceDir: string, entries: readonly string[]): Promise<Buffer> {
   const archivePath = join(scratchDir, archiveName);
   const tar = spawnSync('tar', ['-czf', archivePath, '-C', sourceDir, ...entries], {
     encoding: 'utf8',
@@ -47,12 +47,9 @@ async function buildTarGz(scratchDir, archiveName, sourceDir, entries) {
 
 /**
  * Start an ephemeral loopback HTTP server serving an in-memory map of release assets.
- * @param {Map<string, Buffer | string>} assets
- * @returns {Promise<{ baseUrl: string, requests: string[], close: () => Promise<void> }>}
  */
-async function startReleaseServer(assets) {
-  /** @type {string[]} */
-  const requests = [];
+async function startReleaseServer(assets: ReadonlyMap<string, string | Buffer>): Promise<ReleaseServer> {
+  const requests: string[] = [];
   const server = createServer((req, res) => {
     const reqPath = (req.url ?? '/').replace(/^\/+/, '');
     requests.push(reqPath);
@@ -66,7 +63,7 @@ async function startReleaseServer(assets) {
     res.end(body);
   });
 
-  await new Promise((resolveListen) => {
+  await new Promise<void>((resolveListen) => {
     server.listen(0, '127.0.0.1', () => resolveListen(undefined));
   });
   const addr = server.address();
@@ -76,7 +73,7 @@ async function startReleaseServer(assets) {
   return {
     baseUrl,
     requests,
-    close: () => new Promise((resolveClose, rejectClose) => {
+    close: () => new Promise<void>((resolveClose, rejectClose) => {
       server.close((err) => (err ? rejectClose(err) : resolveClose()));
     }),
   };
@@ -84,10 +81,8 @@ async function startReleaseServer(assets) {
 
 /**
  * Build a minimal POSIX executable script emulating an `sbx` binary at `version`.
- * @param {string} version
- * @returns {string}
  */
-function syntheticSbxBinary(version) {
+function syntheticSbxBinary(version: string): string {
   return [
     '#!/bin/sh',
     'if [ "$1" = "--version" ] || [ "$1" = "-v" ]; then',
@@ -103,7 +98,7 @@ function syntheticSbxBinary(version) {
   ].join('\n');
 }
 
-test('missing-binary install path downloads OS/arch archive, verifies SHA-256 + Ed25519 signature, installs 0755 to ~/.local/bin/sbx, surfaces PATH, and fast-paths on repeat runs', async (t) => {
+void test('missing-binary install path downloads OS/arch archive, verifies SHA-256 + Ed25519 signature, installs 0755 to ~/.local/bin/sbx, surfaces PATH, and fast-paths on repeat runs', async (t) => {
   const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sbx-ensure-test-')));
   t.after(() => rm(scratch, { recursive: true, force: true }));
 
@@ -132,7 +127,7 @@ test('missing-binary install path downloads OS/arch archive, verifies SHA-256 + 
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
   const signatureBase64 = cryptoSign(null, Buffer.from(checksumsBody, 'utf8'), privateKey).toString('base64');
 
-  const assets = new Map([
+  const assets = new Map<string, string | Buffer>([
     [assetName, archiveBytes],
     ['checksums.txt', checksumsBody],
     ['checksums.txt.sig', `${signatureBase64}\n`],
@@ -157,7 +152,6 @@ test('missing-binary install path downloads OS/arch archive, verifies SHA-256 + 
   });
 
   assert.equal(first.ok, true);
-  if (!first.ok) throw new Error(first.message);
   assert.equal(first.status, 'installed');
   assert.equal(first.version, expectedVersion);
   assert.equal(first.installedFormat, 'binary-archive');
@@ -194,7 +188,6 @@ test('missing-binary install path downloads OS/arch archive, verifies SHA-256 + 
   });
 
   assert.equal(second.ok, true);
-  if (!second.ok) throw new Error(second.message);
   assert.equal(second.status, 'already-installed');
   assert.equal(second.binaryPath, installedBin);
   assert.equal(second.version, expectedVersion);
@@ -215,13 +208,12 @@ test('missing-binary install path downloads OS/arch archive, verifies SHA-256 + 
     fetchImpl: tripwireFetch,
   });
   assert.equal(third.ok, true);
-  if (!third.ok) throw new Error(third.message);
   assert.equal(third.status, 'already-installed');
   assert.equal(third.pathSurface.alreadyOnPath, true);
   assert.deepEqual(third.notices, []);
 });
 
-test('already-installed fast path detects sbx already on PATH outside ~/.local/bin without writing to ~/.local/bin', async (t) => {
+void test('already-installed fast path detects sbx already on PATH outside ~/.local/bin without writing to ~/.local/bin', async (t) => {
   const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sbx-path-fast-')));
   t.after(() => rm(scratch, { recursive: true, force: true }));
 
@@ -247,14 +239,13 @@ test('already-installed fast path detects sbx already on PATH outside ~/.local/b
   });
 
   assert.equal(outcome.ok, true);
-  if (!outcome.ok) throw new Error(outcome.message);
   assert.equal(outcome.status, 'already-installed');
   assert.equal(outcome.binaryPath, preinstalled);
   assert.equal(outcome.pathSurface.alreadyOnPath, true);
   await assert.rejects(stat(join(homeDir, '.local', 'bin', 'sbx')), { code: 'ENOENT' });
 });
 
-test('outdated binary is upgraded and bundled @ryanhelms/sbx release tarball fallback installs cleanly', async (t) => {
+void test('outdated binary is upgraded and bundled @ryanhelms/sbx release tarball fallback installs cleanly', async (t) => {
   const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sbx-upgrade-bundle-')));
   t.after(() => rm(scratch, { recursive: true, force: true }));
 
@@ -294,7 +285,7 @@ test('outdated binary is upgraded and bundled @ryanhelms/sbx release tarball fal
   const bundleBytes = await buildTarGz(scratch, bundleName, pkgBuild, ['package']);
   const bundleSha = createHash('sha256').update(bundleBytes).digest('hex');
 
-  const server = await startReleaseServer(new Map([
+  const server = await startReleaseServer(new Map<string, string | Buffer>([
     [bundleName, bundleBytes],
     [`${bundleName}.sha256`, `${bundleSha}  ${bundleName}\n`],
   ]));
@@ -315,7 +306,6 @@ test('outdated binary is upgraded and bundled @ryanhelms/sbx release tarball fal
   });
 
   assert.equal(upgraded.ok, true);
-  if (!upgraded.ok) throw new Error(upgraded.message);
   assert.equal(upgraded.status, 'updated');
   assert.equal(upgraded.installedFormat, 'package-bundle');
   assert.equal(upgraded.version, expectedVersion);
@@ -328,7 +318,7 @@ test('outdated binary is upgraded and bundled @ryanhelms/sbx release tarball fal
   assert.equal(runInstalled.stdout.trim(), 'bundle-ok:doctor');
 });
 
-test('checksum mismatch and invalid signature fail closed without writing ~/.local/bin/sbx', async (t) => {
+void test('checksum mismatch and invalid signature fail closed without writing ~/.local/bin/sbx', async (t) => {
   const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sbx-security-')));
   t.after(() => rm(scratch, { recursive: true, force: true }));
 
@@ -343,7 +333,7 @@ test('checksum mismatch and invalid signature fail closed without writing ~/.loc
   const wrongSha = '0'.repeat(64);
 
   // 1. Checksum mismatch
-  const badChecksumServer = await startReleaseServer(new Map([
+  const badChecksumServer = await startReleaseServer(new Map<string, string | Buffer>([
     [rawBinaryName, binaryBytes],
     [`${rawBinaryName}.sha256`, `${wrongSha}  ${rawBinaryName}\n`],
   ]));
@@ -367,7 +357,7 @@ test('checksum mismatch and invalid signature fail closed without writing ~/.loc
   const checksumDoc = `${realSha}  ${rawBinaryName}\n`;
   const forgedSig = cryptoSign(null, Buffer.from(checksumDoc, 'utf8'), attackerPrivate).toString('base64');
 
-  const badSigServer = await startReleaseServer(new Map([
+  const badSigServer = await startReleaseServer(new Map<string, string | Buffer>([
     [rawBinaryName, binaryBytes],
     [`${rawBinaryName}.sha256`, checksumDoc],
     [`${rawBinaryName}.sha256.sig`, forgedSig],
@@ -390,12 +380,8 @@ test('checksum mismatch and invalid signature fail closed without writing ~/.loc
 
 /**
  * Spawn a child process asynchronously so the parent event loop can serve loopback HTTP requests.
- * @param {string} command
- * @param {readonly string[]} args
- * @param {{ env?: NodeJS.ProcessEnv, timeoutMs?: number }} [options]
- * @returns {Promise<{ status: number | null, stdout: string, stderr: string }>}
  */
-async function spawnAsync(command, args, options = {}) {
+async function spawnAsync(command: string, args: readonly string[], options: ChildOptions = {}): Promise<Exit> {
   return await new Promise((resolvePromise, rejectPromise) => {
     const child = spawn(command, [...args], {
       env: options.env ?? process.env,
@@ -417,7 +403,7 @@ async function spawnAsync(command, args, options = {}) {
   });
 }
 
-test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic provisioning end-to-end', async (t) => {
+void test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic provisioning end-to-end', async (t) => {
   const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sbx-hook-launcher-')));
   t.after(() => rm(scratch, { recursive: true, force: true }));
 
@@ -427,10 +413,10 @@ test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic pr
     readFile(join(repoRoot, 'hooks', 'hooks.json'), 'utf8'),
     readFile(join(repoRoot, 'skills', 'sbx', 'SKILL.md'), 'utf8'),
   ]);
-  const antigravityHooks = JSON.parse(antigravityHooksRaw);
-  const claudeHooks = JSON.parse(claudeHooksRaw);
-  assert.match(antigravityHooks['sbx-bootstrap'].SessionStart[0].command, /ensure-sbx\.mts --hook/);
-  assert.match(claudeHooks.hooks.SessionStart[0].hooks[0].command, /ensure-sbx\.mts" --hook/);
+  const antigravityHooks = json(antigravityHooksRaw);
+  const claudeHooks = json(claudeHooksRaw);
+  assert.match(textField(antigravityHooks, 'sbx-bootstrap', 'SessionStart', 0, 'command'), /ensure-sbx\.mts --hook/);
+  assert.match(textField(claudeHooks, 'hooks', 'SessionStart', 0, 'hooks', 0, 'command'), /ensure-sbx\.mts" --hook/);
   assert.match(skillMarkdown, /## Preflight: Automatic `sbx` Binary Provisioning/);
   assert.match(skillMarkdown, /scripts\/ensure-sbx\.mts/);
 
@@ -443,7 +429,7 @@ test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic pr
   const binaryBytes = Buffer.from(syntheticSbxBinary(expectedVersion), 'utf8');
   const sha = createHash('sha256').update(binaryBytes).digest('hex');
 
-  const server = await startReleaseServer(new Map([
+  const server = await startReleaseServer(new Map<string, string | Buffer>([
     [rawBinaryName, binaryBytes],
     [`${rawBinaryName}.sha256`, `${sha}  ${rawBinaryName}\n`],
   ]));
@@ -464,9 +450,9 @@ test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic pr
     { env: hookEnv },
   );
   assert.equal(claudeHookRun.status, 0, claudeHookRun.stderr);
-  const claudeEnvelope = JSON.parse(claudeHookRun.stdout.trim());
-  assert.equal(claudeEnvelope.hookSpecificOutput.hookEventName, 'SessionStart');
-  assert.match(claudeEnvelope.hookSpecificOutput.additionalContext, /Provisioned sbx/);
+  const claudeEnvelope = json(claudeHookRun.stdout.trim());
+  assert.equal(textField(claudeEnvelope, 'hookSpecificOutput', 'hookEventName'), 'SessionStart');
+  assert.match(textField(claudeEnvelope, 'hookSpecificOutput', 'additionalContext'), /Provisioned sbx/);
 
   // 2. Run SessionStart hook in Antigravity mode when already installed & on PATH -> quiet `{}` fast-path
   const fastHookEnv = {
@@ -491,4 +477,48 @@ test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic pr
   );
   assert.equal(launcherRun.status, 0, launcherRun.stderr);
   assert.equal(launcherRun.stdout.trim(), `sbx ${expectedVersion}`);
+});
+
+void test('missing, unavailable and malformed assets leave an existing executable untouched', async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'sbx-offline-')));
+  t.after(() => rm(home, {recursive: true, force: true}));
+  const bin = join(home, 'bin');
+  const path = join(bin, 'sbx');
+  await mkdir(bin);
+  const original = syntheticSbxBinary('1.0.0');
+  await writeFile(path, original, {mode: 0o755});
+  const options = {
+    env: {HOME: home, SBX_INSTALL_DIR: bin, PATH: bin, SBX_NO_SHELL_RC: '1', XDG_DATA_HOME: join(home, 'data')},
+    expectedVersion: '2.0.0', releaseBaseUrl: 'https://fixture.invalid', platform: 'linux', arch: 'amd64',
+  };
+  const invalid = '#!/bin/sh\nexit 1\n';
+  const digest = createHash('sha256').update(invalid).digest('hex');
+  for (const code of ['ASSET_NOT_FOUND', 'DOWNLOAD_FAILED', 'CHECKSUM_MISSING', 'SIGNATURE_MISSING',
+    'ARCHIVE_EXTRACT_FAILED', 'BINARY_SMOKE_FAILED', 'PROVISION_FAILED']) {
+    const name = 'sbx-2.0.0-linux-amd64' + (code === 'ARCHIVE_EXTRACT_FAILED' ? '.tar.gz' : '');
+    const outcome = await ensureSbx({...options, publicKeyPem: code === 'SIGNATURE_MISSING' ? 'fixture' : undefined,
+      async fetchImpl(url) {
+        if (code === 'DOWNLOAD_FAILED') return new Response(null, {status: 503});
+        if (code === 'PROVISION_FAILED') throw new Error('offline');
+        if (code !== 'ASSET_NOT_FOUND' && url.endsWith('/' + name)) return new Response(invalid);
+        if (url.endsWith('/' + name + '.sha256')) return new Response(code === 'CHECKSUM_MISSING' ? 'bad' : digest);
+        return new Response(null, {status: 404});
+      }});
+    if (outcome.ok) assert.fail(code);
+    assert.equal(outcome.code, code);
+    assert.equal(await readFile(path, 'utf8'), original);
+  }
+  const binary = syntheticSbxBinary('2.0.0');
+  const result = await ensureSbx({...options, async fetchImpl(url) {
+    if (url.endsWith('/sbx-linux-amd64')) return new Response(binary);
+    if (url.endsWith('/sbx-linux-amd64.sha256')) return new Response(createHash('sha256').update(binary).digest('hex'));
+    return new Response(null, {status: 404});
+  }});
+  if (!result.ok) assert.fail(result.message);
+  assert.equal(result.installedFormat, 'standalone-binary');
+  assert.equal(result.status, 'updated');
+  assert.equal(await readFile(path, 'utf8'), binary);
+  const newer = await ensureSbx({...options, expectedVersion: '1.9.9', allowNewer: true, fetchImpl: async () => assert.fail('unexpected fetch')});
+  if (!newer.ok) assert.fail(newer.message);
+  assert.equal(newer.status, 'already-installed');
 });
