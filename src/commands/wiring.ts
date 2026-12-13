@@ -6,9 +6,9 @@ const scope = '[--tree <directory>] [--profile <name>] [--docker-socket <path>]'
 const options = { tree: text, profile: text, 'docker-socket': text, 'plugin-store': text };
 
 async function wiring(values: Values) {
-  const { engineFlags } = await import('../wiring/index.js');
+  const { engineFlags } = await import('../wiring/index.ts');
   const layers = { tree: values.tree, profile: values.profile, flags: engineFlags(values), pluginStore: values['plugin-store'] };
-  return { report: await import('../wiring/report.js'), layers };
+  return { report: await import('../wiring/report.ts'), layers };
 }
 
 export const wiringCommands: Action[] = [

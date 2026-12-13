@@ -100,7 +100,7 @@ async function tools(root, table, directories, run) {
 // Opens the bound engine and asks who it is, as `providers test` does. Nothing is created, pulled,
 // started or removed. `repositories` limits the image list to the names the repo's needs mention.
 async function engines({ tree, profile, flags, repositories, wiring }) {
-  const { resolveProviders } = await import('../wiring/index.js');
+  const { resolveProviders } = await import('../wiring/index.ts');
   let providers;
   try {
     providers = await resolveProviders({ tree, profile, flags, ...wiring });
