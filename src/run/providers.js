@@ -5,7 +5,7 @@ import { createRegistry } from '../providers/registry.ts';
 import { dockerEngineOptions } from './docker-intents.js';
 import { dockerBackend } from './docker.js';
 import { podmanBackend, podmanEngineOptions } from './podman.js';
-import { kubernetesBackend, kubernetesCapabilities, kubernetesEngineOptions, kubernetesSettings } from './kubernetes/index.js';
+import { kubernetesBackend, kubernetesCapabilities, kubernetesEngineOptions, kubernetesSettings } from './kubernetes/index.ts';
 import { processAdapter } from './processes.js';
 
 /**
