@@ -11,7 +11,7 @@ test('local Docker publishes on loopback and leaves a foreign sentinel running',
   skip: process.env.SBX_TEST_DOCKER !== '1',
   timeout: 60_000,
 }, async (t) => {
-  const { dockerBackend } = await import('../src/run/docker.js');
+  const { dockerBackend } = await import('../src/run/docker.ts');
   const { checkRun } = await import('../src/run/checks.js');
   const { runWorkloads } = await import('../src/run/runtime.js');
   const { openRunStore } = await import('../src/run/store.js');

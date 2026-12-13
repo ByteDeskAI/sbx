@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { containerLauncher } from '../src/run/containers.js';
-import { dockerBackend } from '../src/run/docker.js';
+import { dockerBackend } from '../src/run/docker.ts';
 import { workloadHealth } from '../src/run/probes.js';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { runtimeValues } from '../src/run/values.js';
@@ -118,7 +118,7 @@ async function recordingDaemon(t, base, declared = {}) {
       const [id] = JSON.parse(url.searchParams.get('filters')).id;
       const item = objects.get(id);
       return reply(200, item?.group === 'containers'
-        ? [{ Id: id, Labels: item.labels, State: item.state, Ports: item.ports?.length ? item.ports : null }] : []);
+        ? [{ Id: id, Labels: item.labels, State: item.state, Ports: item.reportedPorts ?? (item.ports?.length ? item.ports : null) }] : []);
     }
     const item = objects.get(name);
     if (item?.group !== group) return reply(404, { message: 'absent' });
@@ -249,4 +249,20 @@ test('Docker engine options add only the fields they name to the same requests',
 
 test('Docker reports null Ports for a started workload with no exposed or published ports', async (t) => {
   await record(t, { compose: 'services:\n  worker: {image: "example.invalid/worker:1"}\n', volumes: {} });
+});
+
+test('Docker rejects malformed port entries without treating them as zero publications', async (t) => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-ports-')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const daemon = await recordingDaemon(t, base);
+  const engine = dockerBackend(daemon.socket);
+  t.after(() => engine.close());
+  const id = hex('worker');
+  const labels = { 'io.sandbox.run': 'fixture' };
+  const item = { group: 'containers', labels, body: { HostConfig: { PortBindings: {} } } };
+  daemon.objects.set(id, item);
+  for (const entry of [null, { PublicPort: '8080', PrivatePort: 80, Type: 'tcp', IP: '127.0.0.1' }]) {
+    item.reportedPorts = [entry];
+    await assert.rejects(engine.start(id, { id, labels }), { code: 'ENGINE_RESPONSE' });
+  }
 });

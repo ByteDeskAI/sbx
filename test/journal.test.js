@@ -293,7 +293,7 @@ test('a refused create leaves nothing pending, so the run can be fully cleaned u
 });
 
 test('the Docker backend marks a client refusal, and no other failure, as creating nothing', async (t) => {
-  const { dockerBackend } = await import('../src/run/docker.js');
+  const { dockerBackend } = await import('../src/run/docker.ts');
   const base = await mkdtemp(join(tmpdir(), 'wb-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const socket = join(base, 's');
@@ -680,7 +680,7 @@ test('a record journaled before engines planned intents still cleans up, by exac
 });
 
 test('the Docker backend finds by label and checks every mark of each result itself', async (t) => {
-  const { dockerBackend } = await import('../src/run/docker.js');
+  const { dockerBackend } = await import('../src/run/docker.ts');
   const base = await mkdtemp(join(tmpdir(), 'wb-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const socket = join(base, 's');
