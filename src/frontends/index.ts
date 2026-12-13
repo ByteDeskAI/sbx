@@ -10,7 +10,7 @@ import { extname, join, relative } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin, readText } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
-import { executableIdentity } from '../trust/identity.js';
+import { executableIdentity } from '../trust/identity.ts';
 import { readSettings } from '../wiring/settings.ts';
 import { cue } from './cue.ts';
 import { runTool } from './host.ts';
@@ -44,10 +44,9 @@ export async function frontendTool(type: string, root: string, location: SourceL
       `${settings.paths.global}.`, location);
   }
   const at = layer.at('tools', type, 'path');
-  const identity: Tool | undefined = await executableIdentity(selected.path, 'FRONTEND_UNAVAILABLE', (real: string) => {
+  const identity = await executableIdentity(selected.path, 'FRONTEND_UNAVAILABLE', (real: string) => {
     if (isWithin(root, real)) fail('FRONTEND_UNAVAILABLE', 'A frontend evaluator must live outside the tree.', at);
   }, at);
-  if (!identity) fail('FRONTEND_UNAVAILABLE', 'Could not verify the evaluator.', at);
   return { path: identity.path, sha256: identity.sha256 };
 }
 

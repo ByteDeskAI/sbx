@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin, readText } from '../files.ts';
-import { ownedDirectory, sameIdentity } from '../trust/identity.js';
+import { ownedDirectory, sameIdentity } from '../trust/identity.ts';
 import { RunError } from './errors.ts';
 import { runId, uuidPattern } from '../domain/identity.ts';
 import { volumeFiles } from './volume-journal.ts';

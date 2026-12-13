@@ -256,7 +256,7 @@ test('a grant records the provider type and version of each port the plan uses, 
   const { tree, sandbox, authority } = fixture;
   await configure(tree);
   const { reviewTrust, checkTrust, withApprovedPlan } = await import('../src/trust/index.js');
-  const { digest } = await import('../src/trust/identity.js');
+  const { digest } = await import('../src/trust/identity.ts');
   const { builtinVersion } = await import('../src/run/providers.js');
   assert.match(builtinVersion, /^\d+\.\d+\.\d+/);
   const docker = { type: 'docker', version: builtinVersion };

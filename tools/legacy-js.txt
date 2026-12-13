@@ -39,9 +39,7 @@ src/store/index.js
 src/stores.js
 src/trust/capabilities.js
 src/trust/cli.js
-src/trust/identity.js
 src/trust/index.js
-src/trust/package.js
 src/trust/store.js
 test/acp-enhance.test.js
 test/agent.test.js
