@@ -4,7 +4,7 @@ import { DiscoveryError } from '../errors.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { dockerEngineOptions } from './docker-intents.ts';
 import { dockerBackend } from './docker.ts';
-import { podmanBackend, podmanEngineOptions } from './podman.js';
+import { podmanBackend, podmanEngineOptions } from './podman.ts';
 import { kubernetesBackend, kubernetesCapabilities, kubernetesEngineOptions, kubernetesSettings } from './kubernetes/index.ts';
 import { processAdapter } from './processes.js';
 

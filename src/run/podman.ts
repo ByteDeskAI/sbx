@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { dockerDialect, dockerEngineOptions, intentPlanner, objectName } from './docker-intents.ts';
-import { apiBackend } from './docker.ts';
+import type { DockerApi, Publication, ReadEngine } from './docker-contracts.ts';
+import { apiBackend, field } from './docker.ts';
 import { RunError } from './errors.ts';
 
 // Podman serves the Docker API on its own socket, so this provider is the Docker adapter with a
@@ -8,11 +9,11 @@ import { RunError } from './errors.ts';
 // runtime conformance suite against rootless Podman 6.2.
 
 /** The oldest Podman the conformance suite has passed on. */
-export const podmanFloor = Object.freeze([6, 2]);
+export const podmanFloor = Object.freeze<[number, number]>([6, 2]);
 
 const loopback = '127.0.0.1';
-const refuse = (message) => { throw new RunError('ENGINE_REQUEST', message); };
-const unsupported = (message) => new RunError('ENGINE_UNSUPPORTED', message);
+const refuse = (message: string): never => { throw new RunError('ENGINE_REQUEST', message); };
+const unsupported = (message: string): RunError => new RunError('ENGINE_UNSUPPORTED', message);
 
 /**
  * `engineOptions.podman` for one workload. Docker's allow-list without `platform`: Podman's Docker API
@@ -44,32 +45,41 @@ const intents = intentPlanner({
   treeBind: undefined, mountTarget: undefined,
 });
 
-const version = (text) => (/^(\d+)\.(\d+)\./.exec(text ?? '') ?? []).slice(1).map(Number);
-const text = (value) => typeof value === 'string' && value.length > 0;
+const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 
 /**
  * Recognises a Podman service and names it. Podman has no daemon ID: its Docker API returns a new
  * random `ID` for every `/info`. The service is the storage it works on, so the identity is a digest
  * of the host name, the rootless mode and the storage paths.
  */
-async function identify(get, platform) {
+async function identify(get: ReadEngine, platform: string): Promise<string> {
   // A published port lands in the network namespace of the service. Only on Linux is that this machine's loopback.
   if (platform !== 'linux') throw unsupported('The Podman provider runs on Linux, beside the Podman service it uses.');
   const [major, minor] = podmanFloor;
   const floor = unsupported(`Use Podman ${major}.${minor} or newer on Linux, through its own API socket.`);
   const served = await get('/version');
-  const engine = Array.isArray(served?.Components) ? served.Components[0] : undefined;
-  const [high, low] = version(served?.Version);
-  if (engine?.Name !== 'Podman Engine' || engine.Version !== served.Version || served.Os !== 'linux' ||
-      !(high > major || (high === major && low >= minor))) throw floor;
+  const components = field(served, 'Components');
+  const engine: unknown = Array.isArray(components) ? components[0] : undefined;
+  const version = field(served, 'Version');
+  if (!text(version) || field(engine, 'Name') !== 'Podman Engine' || field(engine, 'Version') !== version ||
+      field(served, 'Os') !== 'linux') throw floor;
+  const parts = /^(\d+)\.(\d+)\./.exec(version);
+  const high = Number(parts?.[1]);
+  const low = Number(parts?.[2]);
+  if (!(high > major || (high === major && low >= minor))) throw floor;
   // Only Podman answers here. An engine that merely claims the name above fails.
-  const info = await get('/v5.0.0/libpod/info').catch((error) => { throw error.code === 'ENGINE_OPERATION' ? floor : error; });
-  const { host, store } = info ?? {};
-  const rootless = host?.security?.rootless;
-  const paths = [store?.graphRoot, store?.runRoot, store?.volumePath];
-  if (info?.version?.Version !== served.Version || host?.os !== 'linux' || host.serviceIsRemote !== false ||
-      typeof rootless !== 'boolean' || !text(host.hostname) || !paths.every(text)) throw floor;
-  const digest = createHash('sha256').update(JSON.stringify([host.hostname, rootless, ...paths])).digest('hex');
+  const info = await get('/v5.0.0/libpod/info').catch((error: unknown) => {
+    throw field(error, 'code') === 'ENGINE_OPERATION' ? floor : error;
+  });
+  const host = field(info, 'host');
+  const store = field(info, 'store');
+  const hostname = field(host, 'hostname');
+  const rootless = field(field(host, 'security'), 'rootless');
+  const paths = ['graphRoot', 'runRoot', 'volumePath'].map((key) => field(store, key));
+  if (field(field(info, 'version'), 'Version') !== version || field(host, 'os') !== 'linux' ||
+      field(host, 'serviceIsRemote') !== false || typeof rootless !== 'boolean' || !text(hostname) ||
+      !paths.every(text)) throw floor;
+  const digest = createHash('sha256').update(JSON.stringify([hostname, rootless, ...paths])).digest('hex');
   return `${rootless ? 'rootless' : 'rootful'}:${digest}`;
 }
 
@@ -77,18 +87,29 @@ async function identify(get, platform) {
  * Proves that a started workload is published on loopback only. It reads the bindings from the
  * container list and from the container's own network settings, and refuses any other address.
  */
-function published(listed, container) {
-  const bound = Object.values(container.NetworkSettings?.Ports ?? {}).flatMap((list) => list ?? []);
-  const requested = Object.values(container.HostConfig?.PortBindings ?? {}).flatMap((list) => list ?? []);
-  const hosts = [...listed.map(({ host }) => host), ...[...bound, ...requested].map((binding) => binding?.HostIp)];
-  if (hosts.some((host) => host !== loopback) || bound.length !== listed.length) {
+function published(listed: Publication[], container: unknown): void {
+  function hosts(bindings: unknown): unknown[] {
+    if (bindings == null) return [];
+    if (typeof bindings !== 'object' || Array.isArray(bindings)) return [undefined];
+    return Object.keys(bindings).flatMap((key) => {
+      const list = field(bindings, key);
+      if (list == null) return [];
+      return Array.isArray(list) ? list.map((item: unknown) => field(item, 'HostIp')) : [undefined];
+    });
+  }
+  const bound = hosts(field(field(container, 'NetworkSettings'), 'Ports'));
+  const requested = hosts(field(field(container, 'HostConfig'), 'PortBindings'));
+  const addresses = [...listed.map(({ host }) => host), ...bound, ...requested];
+  if (addresses.some((host) => host !== loopback) || bound.length !== listed.length) {
     throw new RunError('ENGINE_PUBLICATION', 'Podman bound a published port to an address other than 127.0.0.1. ' +
       'The workload was stopped.');
   }
 }
 
+interface PodmanOptions { platform?: string }
+
 /** Opens a Podman service on a local Unix socket. `platform` is this machine's, and tests replace it. */
-export function podmanBackend(socketPath, { platform = process.platform } = {}) {
+export function podmanBackend(socketPath: string, { platform = process.platform }: PodmanOptions = {}): DockerApi {
   return apiBackend(socketPath, {
     type: 'podman', label: 'Podman', api: '/v1.44', ...intents, published,
     identify: (get) => identify(get, platform),

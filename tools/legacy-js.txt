@@ -106,7 +106,6 @@ src/run/gateway.js
 src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
-src/run/podman.js
 src/run/preflight.js
 src/run/probes.js
 src/run/processes.js
@@ -135,7 +134,6 @@ src/seed/postgres.js
 src/seed/sqlite.js
 src/seed/steps.js
 src/sources/index.js
-src/spi/contracts.js
 src/store/index.js
 src/stores.js
 src/tree.js
