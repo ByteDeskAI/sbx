@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { DiscoveryError } from '../errors.ts';
 import { inventoryVersion } from '../inventory.js';
-import { selectPlugin } from '../plugins/provider.js';
+import { selectPlugin } from '../plugins/provider.ts';
 import { loadRecipes } from '../recipes/index.js';
 import { readTree } from '../tree.js';
 import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.js';

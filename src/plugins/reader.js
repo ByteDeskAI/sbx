@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath, readText } from '../files.js';
 import { fail } from './errors.ts';
-import { selectPlugin } from './provider.js';
+import { selectPlugin } from './provider.ts';
 
 const maxFileBytes = 512 * 1024;
 
