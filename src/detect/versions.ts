@@ -1,12 +1,15 @@
+interface Bounds { low?: number[]; high?: number[] }
+interface Interval { low: number[]; high: number[] | undefined; exact: boolean; size: number }
+type Version = string | undefined;
 // Runtime versions as intervals. `20` means every 20.x, so it is the interval from 20 up to 21.
 // A range such as `>=20` or `^3.12` is an interval too. Two values agree when their intervals overlap.
 
 const exact = /^v?(\d+(?:\.\d+){0,3})(?:\.[x*])*$/i;
 const comparator = /^(>=|<=|>|<|=|\^|~)?\s*v?(\d+(?:\.\d+){0,3})(?:\.[x*])*$/i;
 
-const segments = (text) => text.split('.').map(Number);
+const segments = (text: string) => text.split('.').map(Number);
 
-function compare(a, b) {
+function compare(a: number[], b: number[]) {
   for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
     if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0) ? -1 : 1;
   }
@@ -14,9 +17,9 @@ function compare(a, b) {
 }
 
 // The first version after every version that starts with these segments.
-const after = (parts, index = parts.length - 1) => [...parts.slice(0, index), parts[index] + 1];
+const after = (parts: number[], index = parts.length - 1) => [...parts.slice(0, index), (parts[index] ?? 0) + 1];
 
-function one(text) {
+function one(text: string): Bounds | undefined {
   const [, operator = '', version] = comparator.exec(text) ?? [];
   if (!version) return undefined;
   const parts = segments(version);
@@ -34,7 +37,7 @@ function one(text) {
 }
 
 /** The interval a version or a range names, or undefined for text that is neither, such as `lts/iron`. */
-export function versionInterval(value) {
+export function versionInterval(value: Version): Interval | undefined {
   const text = String(value ?? '').trim();
   if (!text || text.includes('||')) return undefined;
   let low = [0];
@@ -45,27 +48,32 @@ export function versionInterval(value) {
     if (interval.low && compare(interval.low, low) > 0) low = interval.low;
     if (interval.high && (!high || compare(interval.high, high) < 0)) high = interval.high;
   }
-  return { low, high, exact: exact.test(text), size: exact.test(text) ? segments(exact.exec(text)[1]).length : 0 };
+  const match = exact.exec(text)?.[1];
+  return { low, high, exact: match !== undefined, size: match ? segments(match).length : 0 };
 }
 
-const overlap = (a, b) => (!a.high || compare(b.low, a.high) < 0) && (!b.high || compare(a.low, b.high) < 0);
+const overlap = (a: Interval, b: Interval) => (!a.high || compare(b.low, a.high) < 0) && (!b.high || compare(a.low, b.high) < 0);
 
 /** Whether two versions or ranges can both hold: `20` and `20.11.1`, or `>=20` and `20.11`. */
-export function versionsAgree(a, b) {
+export function versionsAgree(a: Version, b: Version): boolean {
   if (a === b) return true;
   const [first, second] = [versionInterval(a), versionInterval(b)];
-  return Boolean(first && second) && overlap(first, second);
+  return !!first && !!second && overlap(first, second);
 }
 
 /**
  * The most specific of several agreeing versions, or undefined when two of them disagree. Ranges
  * count only beside an exact version: two different ranges alone are left for a person.
  */
-export function reconcileVersions(values) {
+export function reconcileVersions(values: readonly string[]): Version {
   const distinct = [...new Set(values)];
   if (distinct.length === 1) return distinct[0];
-  const intervals = distinct.map((value) => ({ value, interval: versionInterval(value) }));
-  if (intervals.some(({ interval }) => !interval)) return undefined;
+  const intervals: { value: string; interval: Interval }[] = [];
+  for (const value of distinct) {
+    const interval = versionInterval(value);
+    if (!interval) return undefined;
+    intervals.push({ value, interval });
+  }
   if (!intervals.every((a) => intervals.every((b) => overlap(a.interval, b.interval)))) return undefined;
   const [best, next] = intervals.filter(({ interval }) => interval.exact).sort((a, b) => b.interval.size - a.interval.size);
   // `20.0` and `20.00` are one version written twice. Neither is more specific.
@@ -74,4 +82,4 @@ export function reconcileVersions(values) {
 }
 
 /** Whether an installed version, such as `20.11.1`, is one the repo asks for, such as `20` or `>=18`. */
-export const satisfies = (installed, wanted) => wanted === undefined || versionsAgree(installed, wanted);
+export const satisfies = (installed: Version, wanted: Version): boolean => wanted === undefined || versionsAgree(installed, wanted);

@@ -1,5 +1,5 @@
 import { parseCompose } from '../../compose/reader.ts';
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { eachFile } from '../text.js';
 
 // The Compose reader that `inventory` and `plan` use, as a detector. It reads the base files at the
