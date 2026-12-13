@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.js';
-import { evidenceRegistry, runtimeRegistry } from '../plugins/runtime.js';
+import { evidenceRegistry, runtimeRegistry } from '../plugins/runtime.ts';
 import { isLocated, meets, reopenProvider, requireLocal, requiredCapabilities, runtimeProviders } from '../run/providers.js';
 import { executableIdentity } from '../trust/identity.js';
 import { readTree } from '../tree.js';

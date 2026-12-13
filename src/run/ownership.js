@@ -210,6 +210,7 @@ async function darwinOwnership({ guard, monitor }, port, signal) {
  * true only when every listener on the port is held by the run's group. A source never signals a
  * process, and what it observes never chooses what to stop.
  */
+/** @type {import('../providers/registry.ts').Registry<{type:string,listenerOwned:typeof linuxOwnership}>} */
 export const evidenceSources = createRegistry('evidence', ['listenerOwned']);
 evidenceSources.register({ type: 'linux', listenerOwned: linuxOwnership });
 evidenceSources.register({ type: 'darwin', listenerOwned: darwinOwnership });
