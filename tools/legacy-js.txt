@@ -7,13 +7,6 @@ src/agent/acp.js
 src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
-src/frontends/cue.js
-src/frontends/host.js
-src/frontends/index.js
-src/frontends/jsonnet.js
-src/frontends/pkl.js
-src/frontends/report.js
-src/frontends/scan.js
 src/plan/compiler.js
 src/plan/config.js
 src/plan/engines.js
@@ -92,9 +85,6 @@ test/journal.test.js
 test/mount.test.js
 test/ownership.test.js
 test/package.test.js
-test/persistent-runtime.test.js
-test/persistent-storage.test.js
-test/persistent-trust.test.js
 test/plan-schema.test.js
 test/plan.test.js
 test/plugin-kinds.test.js
@@ -114,6 +104,4 @@ test/spi.test.js
 test/stages.test.js
 test/state.test.js
 test/trust.test.js
-test/volume-cli.test.js
-test/volume-registry.test.js
 test/wiring.test.js
