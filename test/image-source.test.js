@@ -12,7 +12,7 @@ import { snapshotContext } from '../src/images/context.ts';
 import { imageSources } from '../src/images/index.ts';
 import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
-import { testPlugin } from '../src/plugins/check.js';
+import { testPlugin } from '../src/plugins/check.ts';
 import { pluginImageSource } from '../src/plugins/image.ts';
 import { ports } from '../src/plugins/protocol.ts';
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';

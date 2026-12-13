@@ -21,11 +21,6 @@ src/compose/attachments.js
 src/compose/environment.js
 src/compose/fields.js
 src/compose/reader.js
-src/conformance/evidence.js
-src/conformance/recipes.js
-src/conformance/seeder.js
-src/conformance/source.js
-src/conformance/tripwires.js
 src/detect/detectors/ci-services.js
 src/detect/detectors/compose.js
 src/detect/detectors/dev-containers.js
@@ -74,7 +69,6 @@ src/plan/runtime.js
 src/plan/values.js
 src/plan/walk.js
 src/plan/workloads.js
-src/plugins/check.js
 src/plugins/runtime.js
 src/recipes/index.js
 src/recipes/report.js
@@ -122,14 +116,6 @@ test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js
 test/conformance.test.js
-test/conformance/checks.js
-test/conformance/evidence.js
-test/conformance/images.js
-test/conformance/recipes.js
-test/conformance/secrets.js
-test/conformance/seeder.js
-test/conformance/source.js
-test/conformance/store.js
 test/control.test.js
 test/detect.test.js
 test/detectors.test.js

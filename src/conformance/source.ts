@@ -1,3 +1,21 @@
+import type { Context } from './harness.ts';
+type Files = Readonly<Record<string, string>>;
+interface Tree { name: string; files?: Files; outside?: Files; links?: Files }
+interface Row { id: string; location?: object }
+interface Rows { workloads: readonly Row[]; storage: readonly Row[] }
+interface Inventory extends Rows { source: { kind: string; path: string } }
+interface Reader { type: string; read(root: string, request: unknown): Promise<Inventory> }
+interface Case extends Tree { request?: unknown; code?: string }
+interface Valid extends Case { files: Files; tripwires?: string[]; check?(inventory: Inventory): void }
+interface Options {
+  module: string;
+  load(module: object): Reader;
+  valid: Valid[];
+  malformed?: Case[];
+  escapes?: Case[];
+  skip?: boolean | string;
+}
+import type { Harness, Suite } from './harness.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -11,11 +29,11 @@ const project = fileURLToPath(new URL('../../', import.meta.url));
 const marker = 'INVENTED_TOKEN=untouched\n';
 
 // Builds one case: its tree, files beside the tree, and links from the tree to those files.
-async function plant(t, { files = {}, outside = {}, links = {} }) {
+async function plant(t: Context, { files = {}, outside = {}, links = {} }: Tree) {
   const sandbox = await realpath(await mkdtemp(join(tmpdir(), 'sbx-source-conformance-')));
   t.after(() => rm(sandbox, { recursive: true, force: true }));
   const root = join(sandbox, 'tree');
-  const write = async (base, entries) => {
+  const write = async (base: string, entries: Files) => {
     for (const [name, text] of Object.entries(entries)) {
       await mkdir(dirname(join(base, name)), { recursive: true });
       await writeFile(join(base, name), text);
@@ -28,11 +46,11 @@ async function plant(t, { files = {}, outside = {}, links = {} }) {
   return { sandbox, root };
 }
 
-function inside(file) {
+function inside(file: unknown): file is string {
   return typeof file === 'string' && file.length > 0 && !isAbsolute(file) && !normalize(file).split(/[\\/]/).includes('..');
 }
 
-function locations(value, found = []) {
+function locations(value: unknown, found: unknown[] = []): unknown[] {
   if (!value || typeof value !== 'object') return found;
   for (const [key, entry] of Object.entries(value)) {
     if (key === 'location') found.push(entry);
@@ -42,7 +60,7 @@ function locations(value, found = []) {
 }
 
 /** Row IDs are text and distinct, and the rows are plain data. */
-export function checkRows(result) {
+export function checkRows(result: Rows): void {
   for (const rows of [result.workloads, result.storage]) {
     const ids = rows.map(({ id }) => id);
     assert.ok(ids.every((id) => typeof id === 'string' && id.length > 0));
@@ -53,11 +71,15 @@ export function checkRows(result) {
 }
 
 /** Every row names a file the reader was given, and a line and a column inside it. */
-export function checkLocations(result, files) {
+export function checkLocations(result: Rows, files: Files): void {
   for (const row of [...result.workloads, ...result.storage]) assert.ok(row.location, `${row.id} has a location`);
   for (const location of locations(result)) {
+    assert.ok(location && typeof location === 'object' && 'file' in location &&
+      'line' in location && typeof location.line === 'number' && 'column' in location && typeof location.column === 'number');
     assert.ok(inside(location.file) && Object.hasOwn(files, location.file), JSON.stringify(location));
-    const lines = files[location.file].split('\n').length;
+    const text = files[location.file];
+    assert.ok(text !== undefined);
+    const lines = text.split('\n').length;
     assert.ok(Number.isInteger(location.line) && location.line >= 1 && location.line <= lines, JSON.stringify(location));
     assert.ok(Number.isInteger(location.column) && location.column >= 1, JSON.stringify(location));
   }
@@ -76,13 +98,18 @@ export function checkLocations(result, files) {
  * @param {object[]} [options.malformed] Input it refuses: `{ name, files, request, code }`.
  * @param {object[]} [options.escapes] Paths that leave the tree: `{ name, files, outside, links, request, code }`.
  */
-export const sourceChecks = (name, options) => declare((api) => sourceSuite(api, name, options));
+export const sourceChecks = (name: string, options: Options): Suite => declare((api) => sourceSuite(api, name, options));
 
-function sourceSuite({ describe, it }, name, { module, load, valid, malformed = [], escapes = [], skip = false }) {
+function sourceSuite({ describe, it }: Harness, name: string, { module, load, valid, malformed = [], escapes = [], skip = false }: Options) {
   describe(`source reader conformance: ${name}`, { skip }, () => {
-    const reader = async () => load(await import(module));
-    const refused = (wanted, located) => (error) => {
-      assert.ok(error instanceof DiscoveryError, `expected a DiscoveryError, got ${error?.stack ?? error}`);
+    const reader = async () => {
+      const namespace: unknown = await import(module);
+      assert.ok(namespace && typeof namespace === 'object');
+      return load(namespace);
+    };
+    const refused = (wanted: string | undefined, located = false) => (error: unknown) => {
+      assert.ok(error instanceof DiscoveryError, `expected a DiscoveryError, got ${error instanceof Error ? error.stack : String(error)}`);
+      assert.ok(typeof error.code === 'string');
       assert.match(error.code, /^[A-Z][A-Z0-9_]+$/);
       if (wanted) assert.equal(error.code, wanted);
       if (located && error.location) assert.ok(inside(error.location.file), 'the error names a file inside the tree');
@@ -134,7 +161,8 @@ function sourceSuite({ describe, it }, name, { module, load, valid, malformed = 
         for (const wire of wires) await symlink(join(planted.sandbox, 'tripwire.txt'), join(planted.root, wire));
         cases.push({ ...planted, request: item.request, wires });
       }
-      const [{ sandbox }] = cases;
+      assert.ok(cases[0]);
+      const { sandbox } = cases[0];
       const forbidden = cases.flatMap(({ sandbox, root, wires }) =>
         [join(sandbox, 'tripwire.txt'), ...wires.map((wire) => join(root, wire))]);
       const guard = join(sandbox, 'guard.mjs');
@@ -181,7 +209,9 @@ process.stdout.write(JSON.stringify({ results, touched: globalThis.sbxTripwires 
       ], { cwd: sandbox, encoding: 'utf8', env: { INVENTED_TOKEN: 'ambient-tripwire' }, timeout: 30_000 });
       assert.ifError(child.error);
       assert.equal(child.status, 0, child.stderr);
-      const { results, touched } = JSON.parse(child.stdout);
+      const report: unknown = JSON.parse(child.stdout);
+      assert.ok(report && typeof report === 'object' && 'results' in report && Array.isArray(report.results) && 'touched' in report);
+      const { results, touched } = report;
       assert.deepEqual(touched, []);
       for (const [index, { root, request }] of cases.entries()) {
         assert.deepEqual(results[index], JSON.parse(JSON.stringify(await read(root, request))));
