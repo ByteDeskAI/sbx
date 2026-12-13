@@ -124,7 +124,7 @@ async function prepareReview(options, authority) {
       rows.push(item);
     }
   };
-  collectRows([...await resolveCapabilities(plan, executableDirs, roots), ...boundPlugins(plan, authority)]);
+  collectRows([...await resolveCapabilities(plan, executableDirs, roots, usedProviders(plan, authority).runtime), ...boundPlugins(plan, authority)]);
   const providers = { ...usedProviders(plan, authority) };
 
   if (options.profile === undefined) {
@@ -133,7 +133,7 @@ async function prepareReview(options, authority) {
     for (const profileName of profileNames) {
       if (profileName === plan.profile.name) continue;
       const otherPlan = await compilePlan({ ...options, profile: profileName, plugins: { store: authority.pluginStore, roots } });
-      collectRows([...await resolveCapabilities(otherPlan, executableDirs, roots), ...boundPlugins(otherPlan, authority)]);
+      collectRows([...await resolveCapabilities(otherPlan, executableDirs, roots, usedProviders(otherPlan, authority).runtime), ...boundPlugins(otherPlan, authority)]);
       Object.assign(providers, usedProviders(otherPlan, authority));
     }
   }
@@ -194,7 +194,7 @@ async function preflight(options, authority) {
   if (plan.inventory.tree.root !== tree.root || plan.inventory.tree.git?.gitDir !== tree.git?.gitDir) {
     deny('TRUST_CHECKOUT', 'The checkout changed during compilation.');
   }
-  const rows = [...await resolveCapabilities(plan, policy.executableDirs, roots), ...boundPlugins(plan, authority)];
+  const rows = [...await resolveCapabilities(plan, policy.executableDirs, roots, usedProviders(plan, authority).runtime), ...boundPlugins(plan, authority)];
   requireCapabilities(rows, policy.capabilities);
   requireProviders(usedProviders(plan, authority), policy.providers);
   await verifyCheckout(options.tree, initial, policy.linkedRoots);

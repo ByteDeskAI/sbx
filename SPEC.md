@@ -283,8 +283,11 @@ mounts of a source must agree on lifetime. A persistent source permits at most o
 writable mount, including across services.
 
 Persistent mounts require the explicit `persistent-volumes` runtime capability.
-Until separate storage grants, project and profile ownership, and exclusive
-leases are implemented, no provider advertises it. Refuse startup with
+Approval requires a distinct `persistentVolume` row for each workload, real
+checkout root, profile, runtime instance, source, target and access mode. Pin the
+runtime options by digest without exposing their values. An ordinary mount grant
+cannot authorize retention. Until ownership and exclusive leases are implemented,
+no provider advertises this capability. Refuse startup with
 `PROVIDER_CAPABILITY` before allocating run resources. Never downgrade retained
 storage to a run-owned volume.
 
