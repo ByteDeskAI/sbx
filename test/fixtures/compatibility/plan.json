@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "valid": true,
+  "defaults": "explicit",
+  "overlay": "sandbox.yaml",
+  "profile": {
+    "name": null,
+    "sourceProfiles": [],
+    "include": [],
+    "omit": []
+  },
+  "routes": [],
+  "jobs": [],
+  "workloads": [
+    {
+      "id": "db",
+      "role": "long-running",
+      "run": "container",
+      "location": {
+        "file": "sandbox.yaml",
+        "line": 6,
+        "column": 5
+      },
+      "rule": {
+        "priority": "exact",
+        "location": {
+          "file": "sandbox.yaml",
+          "line": 5,
+          "column": 5
+        }
+      },
+      "dependencies": [],
+      "ports": [],
+      "storage": [
+        {
+          "kind": "volume",
+          "source": "data",
+          "target": "/data",
+          "location": {
+            "file": "sandbox.yaml",
+            "line": 8,
+            "column": 9
+          },
+          "lifetime": "persistent",
+          "noCopy": true
+        },
+        {
+          "kind": "volume",
+          "source": "cache",
+          "target": "/cache",
+          "location": {
+            "file": "sandbox.yaml",
+            "line": 9,
+            "column": 9
+          },
+          "lifetime": "run"
+        }
+      ],
+      "replaced": [],
+      "argvForm": "argv",
+      "image": "example.invalid/db:1",
+      "active": true,
+      "references": [],
+      "outputs": {},
+      "environment": []
+    }
+  ],
+  "inputs": {},
+  "instance": {
+    "listeners": []
+  },
+  "checks": [],
+  "capabilities": {
+    "network": {
+      "kind": "private",
+      "lifetime": "run"
+    },
+    "containers": [
+      {
+        "id": "db",
+        "image": "example.invalid/db:1",
+        "ports": [],
+        "storage": [
+          {
+            "kind": "volume",
+            "source": "data",
+            "target": "/data",
+            "location": {
+              "file": "sandbox.yaml",
+              "line": 8,
+              "column": 9
+            },
+            "lifetime": "persistent",
+            "noCopy": true
+          },
+          {
+            "kind": "volume",
+            "source": "cache",
+            "target": "/cache",
+            "location": {
+              "file": "sandbox.yaml",
+              "line": 9,
+              "column": 9
+            },
+            "lifetime": "run"
+          }
+        ]
+      }
+    ],
+    "native": [],
+    "listeners": [],
+    "routes": [],
+    "jobs": [],
+    "probes": [],
+    "checks": []
+  }
+}

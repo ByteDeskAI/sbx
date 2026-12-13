@@ -10,6 +10,7 @@ import {
   realpath,
   rm,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -299,9 +300,11 @@ test('outdated binary is upgraded and bundled @ryanhelms/sbx release tarball fal
   ]));
   t.after(() => server.close());
 
+  // A real sbx on the developer's PATH could satisfy this historical version.
+  await symlink(process.execPath, join(localBin, 'node'));
   const env = {
     HOME: homeDir,
-    PATH: `${localBin}${delimiter}${process.env.PATH ?? '/usr/bin:/bin'}`,
+    PATH: [localBin, '/usr/bin', '/bin'].join(delimiter),
   };
 
   const upgraded = await ensureSbx({

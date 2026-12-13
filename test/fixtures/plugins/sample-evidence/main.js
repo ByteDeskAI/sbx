@@ -13,7 +13,8 @@ function lsof(args) {
   try {
     return execFileSync('/usr/sbin/lsof', ['-w', '-nP', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   } catch (error) {
-    return error.stdout ?? ''; // lsof exits 1 when it finds nothing.
+    if (error.status === 1 && !error.stdout) return '';
+    throw error;
   }
 }
 
@@ -28,8 +29,38 @@ function processes(text) {
   return found;
 }
 
+// An unfiltered lsof scan can block on unrelated filesystems. Find every
+// socket owner first, then confirm the listener descriptors on those PIDs.
+/** @param {number} port @returns {number[]} */
+function listenerPids(port) {
+  const table = execFileSync('/usr/bin/nettop', ['-n', '-m', 'tcp', '-L', '1', '-J', 'state'],
+    { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' });
+  const rows = table.trimEnd().split('\n');
+  if (rows.shift() !== ',state,') throw new Error('Missing socket table');
+  /** @type {Set<number>} */
+  const owners = new Set();
+  let pid = 0;
+  for (const row of rows) {
+    if (!row.startsWith('tcp')) {
+      if (row.endsWith(',Listen,')) throw new Error('Unknown listener');
+      pid = Number(/\.([0-9]+),,$/.exec(row)?.[1]);
+      continue;
+    }
+    if (!row.endsWith(',Listen,')) continue;
+    const match = /[.:]([0-9]+)<->/.exec(row);
+    if (!match) throw new Error('Unknown listener port');
+    if (Number(match[1]) !== port) continue;
+    if (!(pid > 0)) throw new Error('Unknown socket owner');
+    owners.add(pid);
+  }
+  return [...owners];
+}
+
 function darwin(port, guard) {
-  const listeners = processes(lsof(['-iTCP:' + port, '-sTCP:LISTEN', '-Fpg'])).map(({ pid, group }) => ({ pid, group }));
+  const owners = listenerPids(port);
+  const listeners = owners.length ? processes(lsof(['-a', '-p', owners.join(','), '-iTCP:' + port,
+    '-sTCP:LISTEN', '-Fpg'])).map(({ pid, group }) => ({ pid, group })) : [];
+  if (owners.some((owner) => !listeners.some(({ pid }) => pid === owner))) throw new Error('Missing owner');
   const leader = processes(lsof(['-p', String(guard), '-FpgR'])).find(({ pid }) => pid === guard);
   return { complete: listeners.every(({ group }) => group > 0), listeners, ...(leader?.parent && { leader }) };
 }
