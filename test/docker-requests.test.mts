@@ -333,3 +333,147 @@ void test('Docker rejects malformed port entries without treating them as zero p
     await assert.rejects(engine.start(id, { id, labels }), { code: 'ENGINE_RESPONSE' });
   }
 });
+
+interface EngineReply { status: number; value: object | string }
+async function responseFixture(t: TestContext) {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-replies-')));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const socket = join(base, 's');
+  const routes = new Map<string, EngineReply>();
+  const calls: string[] = [];
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://fixture.invalid');
+    const path = url.pathname.slice('/v1.48'.length);
+    calls.push(path);
+    const reply = routes.get(path);
+    request.resume();
+    if (!reply) { response.writeHead(404).end(); return; }
+    response.writeHead(reply.status);
+    const { value } = reply;
+    response.end(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value));
+  });
+  const id = hex('owned');
+  const execId = hex('command');
+  const expected = { id, labels: { owner: 'test' } };
+  const stream = { bytes: Buffer.alloc(0), status: 101 };
+  server.on('upgrade', (request, peer) => {
+    if (request.url !== '/v1.48/exec/' + execId + '/start') { peer.destroy(); return; }
+    if (stream.status !== 101) {
+      peer.end('HTTP/1.1 ' + stream.status + ' Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    peer.end(Buffer.concat([Buffer.from('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n'), stream.bytes]));
+  });
+  await new Promise<void>(resolve => server.listen(socket, resolve));
+  const api = dockerBackend(socket);
+  t.after(() => {
+    api.close();
+    server.close();
+  });
+  const respond = (path: string, value: EngineReply['value'], status = 200) => { routes.set(path, { value, status }); };
+  respond('/containers/json', [{ Id: id, State: 'running', Labels: expected.labels, Ports: null }]);
+  return { api, calls, respond, id, expected, execId, stream };
+}
+
+function frame(channel: number, text: string): Buffer {
+  const data = Buffer.from(text);
+  const header = Buffer.alloc(8);
+  header[0] = channel;
+  header.writeUInt32BE(data.length, 4);
+  return Buffer.concat([header, data]);
+}
+
+void test('Docker reads framed logs and refuses inconsistent state or a replacement identity', async t => {
+  const { api, respond, id, expected } = await responseFixture(t);
+  const logPath = '/containers/' + id + '/logs';
+  for (const [body, output] of [
+    ['', ''], ['plain', 'plain'], ['unframed logs', 'unframed logs'],
+    [Buffer.concat([frame(1, 'hello '), frame(2, '世界')]), 'hello 世界'],
+  ] as const) {
+    respond(logPath, body);
+    assert.equal(await api.logs(id, expected), output);
+  }
+  const path = '/containers/' + id + '/json';
+  const details = { Id: id, Config: { Labels: expected.labels }, State: { Running: true, ExitCode: 0 } };
+  assert.equal(await api.state(id, expected), null);
+  respond(path, details);
+  assert.deepEqual(await api.state(id, expected), { running: true, exitCode: 0, health: undefined });
+  respond(path, { ...details, State: { ...details.State, Health: { Status: 'healthy' } } });
+  assert.equal((await api.state(id, expected))?.health, 'healthy');
+  for (const invalid of [{ Running: 'true' }, { ExitCode: '0' }, { Health: { Status: 1 } }]) {
+    respond(path, { ...details, State: { ...details.State, ...invalid } });
+    await assert.rejects(api.state(id, expected), { code: 'ENGINE_RESPONSE' });
+  }
+  for (const mismatch of [{ Id: hex('other') }, { State: null }, { Config: { Labels: {} } }]) {
+    respond(path, { ...details, ...mismatch });
+    await assert.rejects(api.state(id, expected), { code: 'OWNERSHIP_MISMATCH' });
+  }
+  respond('/containers/json', []);
+  assert.equal(await api.state(id, expected), null);
+  assert.equal(await api.logs(id, expected), '');
+  await assert.rejects(api.start(id, expected), { code: 'OWNERSHIP_MISMATCH' });
+  await assert.rejects(api.exec(id, expected, ['true']), { code: 'OWNERSHIP_MISMATCH' });
+});
+
+void test('Docker validates local image metadata, filters labels and classifies failed responses', async t => {
+  const { api, respond, id, expected } = await responseFixture(t);
+  const info = { ID: id, ServerVersion: '28.1', OSType: 'linux', OperatingSystem: 'Docker Desktop' };
+  for (const change of [{ ID: '' }, { OSType: 'other' }, { ServerVersion: '27.1' }, { ServerVersion: 'invalid' }]) {
+    respond('/info', { ...info, ...change });
+    await assert.rejects(api.identify(), { code: 'ENGINE_UNSUPPORTED' });
+  }
+  respond('/info', info);
+  assert.equal(await api.identify(), 'docker:' + id);
+  respond('/images/json', [{ RepoTags: ['ok:1', '<none>:<none>', null] }, { RepoTags: null }]);
+  assert.deepEqual(await api.images(), ['ok:1']);
+  await assert.rejects(api.image('absent'), { code: 'IMAGE_NOT_LOCAL' });
+  for (const invalid of [{ Id: id, Os: 'linux' }, { Id: 'sha256:' + id, Os: 'other' }]) {
+    respond('/images/bad/json', invalid);
+    await assert.rejects(api.image('bad'), { code: 'ENGINE_RESPONSE' });
+  }
+  for (const data of ['{', {}]) {
+    respond('/images/json', data);
+    await assert.rejects(api.images(), { code: 'ENGINE_RESPONSE' });
+  }
+  for (const status of [403, 500]) {
+    respond('/images/json', {}, status);
+    await assert.rejects(api.images(), { code: 'ENGINE_OPERATION', refused: status < 500 });
+  }
+  respond('/containers/json', [{ Id: id, Labels: { ...expected.labels, extra: 1 } }, { Id: hex('other'), Labels: {} }]);
+  assert.deepEqual(await api.find('container', expected.labels), [expected]);
+  await assert.rejects(api.find('network', {}), { code: 'ENGINE_RESPONSE' });
+  await assert.rejects(api.inspect('container', id.slice(0, 12)), { code: 'OWNERSHIP_MISMATCH' });
+  respond('/volumes', { Volumes: null });
+  assert.deepEqual(await api.find('volume', expected.labels), []);
+  respond('/volumes', { Volumes: {} });
+  await assert.rejects(api.find('volume', expected.labels), { code: 'ENGINE_RESPONSE' });
+});
+
+void test('Docker exec validates stream framing, completion identity and cancellation', async t => {
+  const { api, calls, respond, id, expected, execId, stream } = await responseFixture(t);
+  const execute = () => api.exec(id, expected, ['true']);
+  const start = '/containers/' + id + '/exec';
+  await assert.rejects(api.exec(id, expected, ['true'], { signal: AbortSignal.abort() }), { name: 'AbortError' });
+  assert.ok(!calls.includes(start));
+  respond(start, { Id: 'short' }, 201);
+  await assert.rejects(execute(), { code: 'ENGINE_RESPONSE' });
+  respond(start, { Id: execId }, 201);
+  const path = '/exec/' + execId + '/json';
+  const result = { ID: execId, ContainerID: id, Running: false, ExitCode: 7 };
+  respond(path, result);
+  stream.bytes = Buffer.concat([frame(1, 'out'), frame(2, 'err'), frame(3, '!')]);
+  assert.deepEqual(await execute(), { code: 7, stdout: 'out', stderr: 'err!' });
+  for (const bytes of [Buffer.alloc(7), frame(8, ''), frame(1, 'test').subarray(0, 9)]) {
+    stream.bytes = Buffer.from(bytes);
+    await assert.rejects(execute(), { code: 'ENGINE_RESPONSE' });
+  }
+  stream.bytes = Buffer.alloc(0);
+  for (const change of [{ ID: id }, { ContainerID: execId }, { Running: 0 }, { ExitCode: 1.1 }]) {
+    respond(path, { ...result, ...change });
+    await assert.rejects(execute(), { code: 'ENGINE_RESPONSE' });
+  }
+  stream.status = 500;
+  await assert.rejects(execute(), { code: 'ENGINE_EXEC_START' });
+  stream.status = 409;
+  await assert.rejects(execute(), { code: 'ENGINE_OPERATION' });
+});
