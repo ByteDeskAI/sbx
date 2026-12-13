@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { runtimeProviders } from '../src/run/providers.js';
 import { marks } from '../src/run/store.js';
 import { collectRuns, downRun, startDockerRun } from '../src/run/supervisor.js';
-import { manageVolumes } from '../src/run/volumes.js';
+import { manageVolumes } from '../src/run/volumes.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.js';
 
 const broker = process.env.SBX_TEST_NATS_IMAGE;

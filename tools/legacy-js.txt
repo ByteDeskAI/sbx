@@ -141,7 +141,6 @@ src/run/status.js
 src/run/store.js
 src/run/supervisor.js
 src/run/values.js
-src/run/volumes.js
 src/secrets/index.js
 src/seed/client.js
 src/seed/generate.js
