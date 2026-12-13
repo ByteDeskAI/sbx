@@ -1,28 +1,31 @@
+import { required, tables, rows as resultRows, outcome } from './model.ts';
+import type { Execute } from './client.ts';
+import type { Table, Row, Settings, Report, Seeder, Sql } from './contracts.ts';
 import { performance } from 'node:perf_hooks';
 import { RunError } from '../run/errors.ts';
-import { GenerationError, maxTableRows } from './generate.js';
-import { maxTables, seedWith } from './steps.js';
+import { GenerationError, maxTableRows } from './generate.ts';
+import { maxTables, seedWith } from './steps.ts';
 
 const maxStatement = 96 * 1024; // One argv element must also fit the Linux exec limit.
 const defaultJobMs = 120_000;
 const maxJobMs = 600_000;
 const loginName = /^[A-Za-z_][A-Za-z0-9_-]{0,62}$/;
 
-function sqlString(value) {
+function sqlString(value: unknown): string {
   if (typeof value !== 'string' || value.includes('\0')) throw new GenerationError('SEED_INVALID_VALUE');
   return value;
 }
 
-export const identifier = (value) => '"' + sqlString(value).replaceAll('"', '""') + '"';
-export function literal(value) {
+export const identifier = (value: string): string => '"' + sqlString(value).replaceAll('"', '""') + '"';
+export function literal(value: unknown): string {
   if (value === null) return 'NULL';
   if (typeof value === 'number' && !Number.isFinite(value)) throw new GenerationError('SEED_INVALID_VALUE');
   return "E'" + sqlString(String(value)).replaceAll('\\', '\\\\').replaceAll("'", "''") + "'";
 }
 
-const qualified = ({ schema, name }) => identifier(schema) + '.' + identifier(name);
-const fromRelation = (table) => (table.kind === 'p' ? '' : 'ONLY ') + qualified(table);
-const descendantSQL = (oid) => `
+const qualified = ({ schema, name }: Table) => identifier(schema) + '.' + identifier(name);
+const fromRelation = (table: Table) => (table.kind === 'p' ? '' : 'ONLY ') + qualified(table);
+const descendantSQL = (oid: string) => `
   WITH RECURSIVE descendants(id) AS (
     SELECT ${oid}
     UNION
@@ -30,7 +33,7 @@ const descendantSQL = (oid) => `
   )
   SELECT 1 FROM descendants d JOIN pg_class c ON c.oid = d.id WHERE c.relkind = 'f'`;
 
-function catalogSQL(schemas) {
+function catalogSQL(schemas: string[]) {
   return `
   WITH RECURSIVE selected AS (
     SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -117,29 +120,29 @@ function catalogSQL(schemas) {
   LEFT JOIN unique_model u ON u.indrelid = r.oid LEFT JOIN foreign_model f ON f.conrelid = r.oid`;
 }
 
-export function buildInsert(table, rows) {
+export function buildInsert(table: Table, rows: Row[]): string {
   const into = 'INSERT INTO ' + qualified(table);
   if (!rows.length) return '';
-  const columns = Object.keys(rows[0]);
+  const columns = Object.keys(required(rows[0]));
   if (!columns.length) return into + ' DEFAULT VALUES';
   const values = rows.map((row) => '(' + columns.map((name) => literal(row[name])).join(', ') + ')');
   return into + ' (' + columns.map(identifier).join(', ') + ') VALUES ' + values.join(', ');
 }
 
-function oidOf(table) {
-  if (!Number.isInteger(table.oid) || table.oid < 1 || table.oid >= 2 ** 32) {
+function oidOf(table: Table) {
+  if (table.oid === undefined || !Number.isInteger(table.oid) || table.oid < 1 || table.oid >= 2 ** 32) {
     throw new RunError('SEED_CATALOG', 'PostgreSQL returned an invalid table identity.');
   }
   return table.oid + '::oid';
 }
 
-const condition = (table) => `EXISTS (SELECT 1 FROM pg_class
+const condition = (table: Table) => `EXISTS (SELECT 1 FROM pg_class
   WHERE oid = ${oidOf(table)} AND oid = to_regclass(${literal(qualified(table))})
     AND (relkind = 'r' OR relkind = 'p' AND NOT EXISTS (${descendantSQL(oidOf(table))})))`;
-const lockSQL = (table, write) => 'LOCK TABLE ' + (table.kind === 'p' ? '' : 'ONLY ') + qualified(table) +
+const lockSQL = (table: Table, write: boolean) => 'LOCK TABLE ' + (table.kind === 'p' ? '' : 'ONLY ') + qualified(table) +
   ' IN ' + (write || table.kind === 'p' ? 'SHARE ROW EXCLUSIVE' : 'ACCESS SHARE') + ' MODE';
 
-function guardedRead(table, query, fallback) {
+function guardedRead(table: Table, query: string, fallback: string) {
   const body = `
   DECLARE result json := ${literal(fallback)};
   BEGIN
@@ -154,10 +157,10 @@ function guardedRead(table, query, fallback) {
   return `DO ${literal(body)}; SELECT current_setting('sbx.seed_result')`;
 }
 
-const existsSQL = (table) => guardedRead(table,
+const existsSQL = (table: Table) => guardedRead(table,
   `SELECT to_json(EXISTS (SELECT 1 FROM ${fromRelation(table)}))`, 'false');
 
-function tableSQL(table, rows) {
+function tableSQL(table: Table, rows: Row[]) {
   const insert = buildInsert(table, rows);
   const repeatedDefaults = insert.endsWith(' DEFAULT VALUES');
   const statement = rows.length === 0 ? 'NULL;' :
@@ -204,7 +207,7 @@ function tableSQL(table, rows) {
   return `DO ${literal(body)}; SELECT current_setting('sbx.seed_result')`;
 }
 
-function keysSQL(table, columns) {
+function keysSQL(table: Table, columns: string[]) {
   const values = columns.map((name) => identifier(name) + '::text');
   // Sort the serialized text with the C collation. Text transport retains exact numerics and bytes.
   const query = `SELECT coalesce(json_agg(k::json ORDER BY k), '[]') FROM (
@@ -215,7 +218,7 @@ function keysSQL(table, columns) {
   return guardedRead(table, query, '[]');
 }
 
-function psql(settings, execute, signal, timeoutMs) {
+function psql(settings: Settings, execute: Execute, signal: AbortSignal, timeoutMs?: number): Sql {
   if (![settings.user, settings.name].every((name) => typeof name === 'string' && loginName.test(name))) {
     throw new RunError('SEED_CONNECTION', 'The PostgreSQL role and database must be literal names.');
   }
@@ -242,7 +245,7 @@ function psql(settings, execute, signal, timeoutMs) {
     } catch (error) {
       signal.throwIfAborted();
       if (attempt.aborted) throw new RunError('JOB_TIMEOUT', 'The seed job exceeded its deadline.');
-      if (error.code === 'ENGINE_EXEC_START') {
+      if (error instanceof Error && 'code' in error && error.code === 'ENGINE_EXEC_START') {
         throw new RunError('SEED_PSQL_UNAVAILABLE', 'Could not start psql in the owned image.');
       }
       throw error;
@@ -261,32 +264,37 @@ function psql(settings, execute, signal, timeoutMs) {
     if (result.code !== 0) {
       if (/\b57014\b/.test(result.stderr)) throw new RunError('JOB_TIMEOUT', 'The seed job exceeded its deadline.');
       const state = /^(?:ERROR|FATAL):\s+([0-9A-Z]{5})\s*$/m.exec(result.stderr)?.[1];
-      throw new RunError('SEED_QUERY', 'PostgreSQL refused a seed query.', { sqlstate: state });
+      throw new RunError('SEED_QUERY', 'PostgreSQL refused a seed query.', { ...(state && { sqlstate: state }) });
     }
-    try { return JSON.parse(result.stdout); }
+    try { const value: unknown = JSON.parse(result.stdout); return value; }
     catch { throw new RunError('SEED_RESPONSE', 'PostgreSQL did not return the expected seed response.'); }
   };
 }
 
-const foreign = (table) => table.kind === 'f' || table.foreignDescendant;
+const foreign = (table: Table) => table.kind === 'f' || table.foreignDescendant;
 
 // Extension point 4: the PostgreSQL dialect. It reaches the database only through the engine's exec,
 // running psql over the container's Unix socket. It never opens a host port.
-export const postgresSeeder = Object.freeze({
+export const postgresSeeder = Object.freeze<Seeder>({
   type: 'postgres',
   label: 'PostgreSQL',
   connect: psql,
-  catalog: (query, settings) => query(catalogSQL(settings.schemas)),
-  hasRows: (query, table) => query(existsSQL(table)),
-  keys: (query, table, columns) => query(keysSQL(table, columns)),
-  insert: (query, table, rows) => query(tableSQL(table, rows)),
+  catalog: async (query, settings) => tables(await query(catalogSQL(settings.schemas))),
+  async hasRows(query, table) {
+    const value = await query(existsSQL(table));
+    if (typeof value !== 'boolean') throw new RunError('SEED_RESPONSE', 'Expected a PostgreSQL existence result.');
+    return value;
+  },
+  keys: async (query, table, columns) => resultRows(await query(keysSQL(table, columns))),
+  insert: async (query, table, rows) => outcome(await query(tableSQL(table, rows))),
   readable: (table) => !foreign(table),
   excluded(table) {
     if (foreign(table)) return 'SEED_FOREIGN_TABLE';
     if (table.partition) return 'SEED_PARTITION_CHILD';
+    return undefined;
   },
 });
 
-export function seedDatabase(settings, report, execute, signal, timeoutMs) {
+export function seedDatabase(settings: Settings, report: Report, execute: Execute, signal: AbortSignal, timeoutMs?: number): Promise<void> {
   return seedWith(postgresSeeder, settings, report, execute, signal, timeoutMs);
 }

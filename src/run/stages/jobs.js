@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { seedDatabase } from '../../seed/index.js';
+import { seedDatabase } from '../../seed/index.ts';
 import { RunError } from '../errors.ts';
 import { problem } from '../probes.js';
 import { startProcess, waitCommand } from './commands.js';

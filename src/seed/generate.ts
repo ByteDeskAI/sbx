@@ -1,17 +1,21 @@
+import type { Data } from '../compose/yaml.ts';
+import type { Table, Column, Row } from './contracts.ts';
+import { required } from './model.ts';
+type Next = (size: number) => number;
 import { createHash } from 'node:crypto';
 
 export const maxTableRows = 1_000;
 export const maxTotalRows = 10_000;
-export const tableKey = (schema, name) => JSON.stringify([schema, name]);
-const keyOf = ({ schema, name }) => tableKey(schema, name);
-const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+export const tableKey = (schema: string, name: string): string => JSON.stringify([schema, name]);
+const keyOf = ({ schema, name }: Table) => tableKey(schema, name);
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 
-export function orderTables(tables) {
+export function orderTables<T extends Table>(tables: T[]): T[] {
   const remaining = new Map(tables.toSorted((a, b) => compare(a.schema, b.schema) || compare(a.name, b.name))
     .map((table) => [keyOf(table), table]));
-  const ordered = [];
+  const ordered: T[] = [];
   while (remaining.size) {
-    const available = (table, breakNullable) => (table.foreignKeys ?? []).every((fk) => {
+    const available = (table: T, breakNullable: boolean) => (table.foreignKeys ?? []).every((fk) => {
       const target = tableKey(fk.schema, fk.table);
       if (target === keyOf(table) || !remaining.has(target)) return true;
       if (!breakNullable) return false;
@@ -21,7 +25,7 @@ export function orderTables(tables) {
     const pending = [...remaining.values()];
     // Break nullable cycles first. PostgreSQL judges inserts that still have missing references.
     const table = pending.find((item) => available(item, false)) ??
-      pending.find((item) => available(item, true)) ?? pending[0];
+      pending.find((item) => available(item, true)) ?? required(pending[0]);
     ordered.push(table);
     remaining.delete(keyOf(table));
   }
@@ -29,13 +33,14 @@ export function orderTables(tables) {
 }
 
 export class GenerationError extends Error {
-  constructor(code) {
+  readonly code: string;
+  constructor(code: string) {
     super('The schema could not be filled within the generation limits.');
     this.code = code;
   }
 }
 
-function randomSource(seed, table) {
+function randomSource(seed: number, table: Table): Next {
   let state = createHash('sha256').update(JSON.stringify([seed, table.schema, table.name])).digest().readUInt32LE();
   // Mulberry32, with explicit 32-bit arithmetic.
   return (size) => {
@@ -47,15 +52,15 @@ function randomSource(seed, table) {
 }
 
 const letters = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const characters = (next, length, alphabet = letters) =>
+const characters = (next: Next, length: number, alphabet = letters) =>
   Array.from({ length }, () => alphabet[next(alphabet.length)]).join('');
-const hex = (next, length) => characters(next, length, '0123456789abcdef');
+const hex = (next: Next, length: number) => characters(next, length, '0123456789abcdef');
 const day = 86_400_000;
 const dateOrigin = Date.UTC(2001, 0, 1);
-const date = (next) => new Date(dateOrigin + next(16_000) * day).toISOString().slice(0, 10);
-const time = (next) => new Date(next(day)).toISOString().slice(11, 23);
+const date = (next: Next) => new Date(dateOrigin + next(16_000) * day).toISOString().slice(0, 10);
+const time = (next: Next) => new Date(next(day)).toISOString().slice(11, 23);
 
-function numeric(next, precision = 10, scale = 3) {
+function numeric(next: Next, precision = 10, scale = 3) {
   const length = Math.min(precision, 24);
   const digits = String(next(9) + 1) + characters(next, length - 1, '0123456789');
   if (scale <= 0) return digits + '0'.repeat(-scale);
@@ -72,7 +77,7 @@ export const columnTypes = Object.freeze([
 ]);
 
 // Numbers are positive so that ordinary range checks such as CHECK (price > 0) hold.
-function setting(column, next) {
+function setting(column: Column, next: Next): Data {
   const { length, type, labels, precision, scale } = column;
   switch (type) {
     case 'bool': return Boolean(next(2));
@@ -84,7 +89,7 @@ function setting(column, next) {
     case 'money': return numeric(next, 8, 2);
     case 'float4':
     case 'float8': return (next(2 ** 23) + 1) / 256;
-    case 'enum': return labels[next(labels.length)];
+    case 'enum': return labels?.length ? required(labels[next(labels.length)]) : null;
     case 'text':
     case 'varchar':
     case 'name':
@@ -110,16 +115,16 @@ function setting(column, next) {
   }
 }
 
-const omitted = (column) => column.identity || column.generated;
-const canonical = (value) => value == null ? null : String(value);
+const omitted = (column: Column) => column.identity || column.generated;
+const canonical = (value: Data | undefined) => value == null ? null : String(value);
 
-export function generateRows(table, count, seed, keys = []) {
+export function generateRows(table: Table, count: number, seed: number, keys: Data[][][] = []): Row[] {
   if (!Number.isInteger(count) || count < 0 || count > maxTableRows || !Number.isSafeInteger(seed)) {
     throw new GenerationError('SEED_LIMIT');
   }
   const next = randomSource(seed, table);
-  const rows = [];
-  const unique = (table.unique ?? []).map((index) => ({ ...index, seen: new Set() }));
+  const rows: Row[] = [];
+  const unique = (table.unique ?? []).map((index) => ({ ...index, seen: new Set<string>() }));
   const foreignKeys = table.foreignKeys ?? [];
   const names = new Map(table.columns.map((column) => [column.name, column]));
   const assignedByForeignKey = new Set(foreignKeys.flatMap(({ columns }) => columns));
@@ -132,36 +137,36 @@ export function generateRows(table, count, seed, keys = []) {
   function candidate() {
     cells += table.columns.length;
     if (cells > 100_000) throw new GenerationError('SEED_GENERATION_LIMIT');
-    const row = new Map();
+    const row = new Map<string, Data>();
     for (const column of table.columns) {
       if (omitted(column) || column.default && !assignedByForeignKey.has(column.name)) continue;
       row.set(column.name, setting(column, next));
     }
-    const assigned = new Map();
+    const assigned = new Map<string, Data>();
     for (const [index, fk] of foreignKeys.entries()) {
-      if (fk.columns.some((name) => omitted(names.get(name)))) continue;
+      if (fk.columns.some((name) => omitted(required(names.get(name))))) continue;
       let pool = keys[index] ?? [];
       if (table.schema === fk.schema && table.name === fk.table) {
-        pool = [...rows, Object.fromEntries(row)].map((item) => fk.references.map((name) => item[name]));
+        pool = [...rows, Object.fromEntries(row)].map((item) => fk.references.map((name) => item[name] ?? null));
       }
       const eligible = pool.filter((tuple) => tuple.every((value, i) => value != null &&
-        (!assigned.has(fk.columns[i]) || canonical(assigned.get(fk.columns[i])) === canonical(value))) &&
-        foreignUnique[index].every(({ positions, seen }) =>
+        (!assigned.has(required(fk.columns[i])) || canonical(assigned.get(required(fk.columns[i]))) === canonical(value))) &&
+        required(foreignUnique[index]).every(({ positions, seen }) =>
           !seen.has(JSON.stringify(positions.map((position) => canonical(tuple[position]))))));
       let tuple = eligible.length ? eligible[next(eligible.length)] : null;
-      if (!tuple && fk.columns.some((name) => !names.get(name).notNull) &&
-          (fk.match !== 'full' || fk.columns.every((name) => !names.get(name).notNull))) {
-        tuple = fk.columns.map((name) => names.get(name).notNull ? row.get(name) : null);
+      if (!tuple && fk.columns.some((name) => !required(names.get(name)).notNull) &&
+          (fk.match !== 'full' || fk.columns.every((name) => !required(names.get(name)).notNull))) {
+        tuple = fk.columns.map((name) => required(names.get(name)).notNull ? row.get(name) ?? null : null);
       }
       if (!tuple && pool.some((values) => values.every((value) => value != null))) return null;
       if (!tuple) continue; // The database reports an unsatisfied required reference.
       for (const [i, name] of fk.columns.entries()) {
         if (assigned.has(name) && canonical(assigned.get(name)) !== canonical(tuple[i])) return null;
-        row.set(name, tuple[i]);
-        assigned.set(name, tuple[i]);
+        row.set(name, tuple[i] ?? null);
+        assigned.set(name, tuple[i] ?? null);
       }
     }
-    if ([...row].some(([name, value]) => value == null && names.get(name).notNull)) {
+    if ([...row].some(([name, value]) => value == null && required(names.get(name)).notNull)) {
       throw new GenerationError('SEED_TYPE_UNSUPPORTED');
     }
     return row;
@@ -176,8 +181,8 @@ export function generateRows(table, count, seed, keys = []) {
         if (columns.some((name) => !row.has(name) || row.get(name) === null && !nullsNotDistinct)) return null;
         return JSON.stringify(columns.map((name) => canonical(row.get(name))));
       });
-      if (signatures.some((signature, i) => signature !== null && unique[i].seen.has(signature))) continue;
-      signatures.forEach((signature, i) => { if (signature !== null) unique[i].seen.add(signature); });
+      if (signatures.some((signature, i) => signature !== null && required(unique[i]).seen.has(signature))) continue;
+      signatures.forEach((signature, i) => { if (signature !== null) required(unique[i]).seen.add(signature); });
       rows.push(Object.fromEntries(row));
       accepted = true;
       break;

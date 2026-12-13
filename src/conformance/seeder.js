@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createRegistry } from '../providers/registry.ts';
-import { columnTypes } from '../seed/generate.js';
-import { seedWith } from '../seed/steps.js';
+import { columnTypes } from '../seed/generate.ts';
+import { seedWith } from '../seed/steps.ts';
 import { declare } from './harness.js';
 import { withTripwires } from './tripwires.js';
 
-/** Every method of the seeder contract in src/seed/index.js. */
+/** Every method of the seeder contract in src/seed/index.ts. */
 export const seederMethods = Object.freeze(['connect', 'catalog', 'hasRows', 'keys', 'insert', 'readable', 'excluded']);
 
 const rows = 3;
@@ -33,7 +33,7 @@ const shared = () => [
  *
  * @param {string} name Shown in test names.
  * @param {object} options
- * @param {object} options.seeder The seeder, as registered in src/seed/index.js.
+ * @param {object} options.seeder The seeder, as registered in src/seed/index.ts.
  * @param {object} options.dialect Canned answers for a scripted `execute`:
  * - `settings`: what `connect` needs, such as the login and database names.
  * - `statement(argv)`: `{ kind, text }` for one command. `kind` is 'catalog', 'hasRows', 'keys' or
