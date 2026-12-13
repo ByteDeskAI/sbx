@@ -109,8 +109,6 @@ src/trust/identity.js
 src/trust/index.js
 src/trust/package.js
 src/trust/store.js
-src/wiring/index.js
-src/wiring/report.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js

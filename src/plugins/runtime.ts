@@ -10,7 +10,7 @@ import type { pluginEvidence } from './evidence.ts';
 interface Planned { intent: Intent; kind: Resource; marks: Fields }
 type Evidence = ReturnType<typeof pluginEvidence>;
 interface BuiltinEvidence { type: string; listenerOwned: Evidence['listenerOwned'] }
-interface EvidenceFactory { type: string; version?: string; open(): BuiltinEvidence }
+export interface EvidenceFactory { plugin?: import('./store.ts').Pin; untested?: boolean; type: string; version?: string; open(): BuiltinEvidence }
 interface Runner {
   type: string;
   version?: string;

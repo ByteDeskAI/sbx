@@ -16,7 +16,7 @@ import { engineOptionErrors, requiredCapabilities, runtimeCapabilities, runtimeP
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { runtimeValues } from '../src/run/values.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { checkCapabilities } from '../src/wiring/index.js';
+import { checkCapabilities } from '../src/wiring/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));

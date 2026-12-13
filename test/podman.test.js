@@ -15,8 +15,8 @@ import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podm
 import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.js';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { engineFlags, resolveProviders } from '../src/wiring/index.js';
-import { testProviders } from '../src/wiring/report.js';
+import { engineFlags, resolveProviders } from '../src/wiring/index.ts';
+import { testProviders } from '../src/wiring/report.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const podman = runtimeProviders.get('podman');
