@@ -233,7 +233,7 @@ function volumes(source, declared) {
     if (mount.kind !== 'volume' || nonLiteral(mount.source) || nonLiteral(mount.target) || nonLiteral(mount.readOnly) ||
         nonLiteral(mount.noCopy) || !/^\/[^\x00-\x1f]*$/.test(mount.target) ||
         mount.target.split('/').some((part) => part === '.' || part === '..')) {
-      fail('UNSAFE_ATTACHMENT', 'Use a literal run-owned named volume and absolute mount target.', mount.location);
+      fail('UNSAFE_ATTACHMENT', 'Use a literal named volume and absolute mount target.', mount.location);
     }
     const target = mount.target.replace(/\/+$/g, '').replace(/\/+/g, '/');
     if (!target || targets.has(target) || /^\/var\/run\/(?:docker|podman)\.sock(?:\/|$)/.test(target)) {
@@ -241,7 +241,12 @@ function volumes(source, declared) {
     }
     if (declared && !declared.has(mount.source)) fail('INVALID_ATTACHMENT', 'The named volume is undeclared.', mount.location);
     targets.add(target);
-    return { ...mount, target, lifetime: 'run' };
+    const { lifecycle = 'run', ...fields } = mount;
+    if (lifecycle === 'persistent') {
+      if (mount.noCopy === false) fail('INVALID_ATTACHMENT', 'Persistent storage requires noCopy.', mount.location);
+      return { ...fields, target, lifetime: lifecycle, noCopy: true };
+    }
+    return { ...fields, target, lifetime: 'run' };
   });
 }
 

@@ -216,7 +216,7 @@
       }
     },
     "mount": {
-      "description": "A run-owned named volume.",
+      "description": "A named volume with an explicit lifetime.",
       "type": "object", "additionalProperties": false, "required": ["kind", "source", "target", "lifetime", "location"],
       "properties": {
         "kind": { "const": "volume" },
@@ -224,7 +224,7 @@
         "target": { "type": "string" },
         "readOnly": { "type": "boolean" },
         "noCopy": { "type": "boolean" },
-        "lifetime": { "const": "run" },
+        "lifetime": { "enum": ["run", "persistent"] },
         "location": { "$ref": "#/definitions/location" }
       }
     },

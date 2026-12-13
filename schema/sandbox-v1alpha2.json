@@ -109,6 +109,7 @@
           "source": { "$ref": "#/definitions/id" },
           "target": { "type": "string", "pattern": "^/[^\\u0000]+$" },
           "readOnly": { "type": "boolean" },
+          "lifecycle": { "enum": ["run", "persistent"] },
           "noCopy": { "type": "boolean" }
         }
       }
@@ -125,6 +126,7 @@
           "source": { "$ref": "#/definitions/templateId" },
           "target": { "type": "string", "pattern": "^/[^\\u0000]+$" },
           "readOnly": { "type": "boolean" },
+          "lifecycle": { "enum": ["run", "persistent"] },
           "noCopy": { "type": "boolean" }
         }
       }
