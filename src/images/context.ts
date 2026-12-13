@@ -7,17 +7,31 @@ import { DiscoveryError } from '../errors.ts';
 
 export const contextLimits = Object.freeze({ files: 4096, fileBytes: 16 * 1024 * 1024, bytes: 128 * 1024 * 1024 });
 
-const fail = (code, message, file) => { throw new DiscoveryError(code, message, file && { file, line: 1, column: 1 }); };
+interface Limits { files: number; fileBytes: number; bytes: number }
+interface Scan { hit: { message: string; file?: string }[]; files: string[] }
+export interface Snapshot { sha256: string; files: number; bytes: number }
+
+function fail(code: string, message: string, file?: string): never {
+  throw new DiscoveryError(code, message, file ? { file, line: 1, column: 1 } : undefined);
+}
+
+function isScan(value: unknown): value is Scan {
+  return value !== null && typeof value === 'object' &&
+    'files' in value && Array.isArray(value.files) && value.files.every((path: unknown) => typeof path === 'string') &&
+    'hit' in value && Array.isArray(value.hit) && value.hit.every((entry: unknown) =>
+      entry !== null && typeof entry === 'object' && 'message' in entry && typeof entry.message === 'string' &&
+      (!('file' in entry) || typeof entry.file === 'string'));
+}
 
 /**
  * The build context of a tree: the files detection may read, so no secret, nothing `.gitignore`
  * hides, no link and no dependency or output folder. Returns one SHA-256 over every path, its
  * executable bit and its bytes. With `target`, a new private directory, it also writes the copy
  * that an image source is handed. A tree past the limits is refused, never cut short.
- * @returns {Promise<{sha256: string, files: number, bytes: number}>}
  */
-export async function snapshotContext(root, target, limits = contextLimits) {
-  const scan = await scanTree(root, { ...defaultLimits, maxMilliseconds: 30_000 });
+export async function snapshotContext(root: string, target?: string, limits: Limits = contextLimits): Promise<Snapshot> {
+  const scan: unknown = await scanTree(root, { ...defaultLimits, maxMilliseconds: 30_000 });
+  if (!isScan(scan)) fail('IMAGE_CONTEXT_CHANGED', 'The build context could not be verified.');
   const [hit] = scan.hit;
   if (hit) fail('IMAGE_CONTEXT_LIMIT', `The build context could not be read whole. ${hit.message}`, hit.file);
   if (scan.files.length > limits.files) fail('IMAGE_CONTEXT_LIMIT', `A build context holds at most ${limits.files} files.`);
@@ -28,7 +42,8 @@ export async function snapshotContext(root, target, limits = contextLimits) {
     try {
       file = await open(join(root, path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     } catch (error) {
-      if (!['ENOENT', 'ELOOP', 'EACCES', 'EPERM', 'ENOTDIR', 'ENXIO'].includes(error.code)) throw error;
+      if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string' ||
+          !['ENOENT', 'ELOOP', 'EACCES', 'EPERM', 'ENOTDIR', 'ENXIO'].includes(error.code)) throw error;
       fail('IMAGE_CONTEXT_CHANGED', 'A file of the build context changed while it was read.', path);
     }
     try {

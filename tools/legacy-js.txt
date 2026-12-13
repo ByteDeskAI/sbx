@@ -64,8 +64,6 @@ src/frontends/jsonnet.js
 src/frontends/pkl.js
 src/frontends/report.js
 src/frontends/scan.js
-src/images/context.js
-src/images/index.js
 src/inventory.js
 src/plan/compiler.js
 src/plan/config.js
