@@ -127,7 +127,8 @@ export function readReply(text, files, limits = suggestLimits) {
  * Asks the bound agent for suggestions. This is the only place an agent is contacted, and only
  * `--suggest` leads here. A reply that is malformed, too large, too slow or hostile gives a
  * warning and no facts. It never fails the detection it is part of.
- * @returns {Promise<{facts: object[], warnings: object[], agent: object}>}
+ * @param {import('../detect/contracts.ts').SuggestRequest} request
+ * @returns {Promise<import('../detect/contracts.ts').Suggestions>}
  */
 export async function suggestFacts({
   root, scan, allow = [], machine, harness, harnessOrFirstAvailable, limits: overrides, signal,
