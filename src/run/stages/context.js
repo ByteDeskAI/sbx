@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { containerLauncher } from '../containers.js';
-import { forwarders } from '../forwards.js';
+import { forwarders } from '../forwards.ts';
 import { references, runtimeValues } from '../values.js';
 
 export const evidenceLifetime = 4_000;

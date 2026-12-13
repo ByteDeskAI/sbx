@@ -101,8 +101,6 @@ src/run/control.js
 src/run/doctor.js
 src/run/events.js
 src/run/exports.js
-src/run/forwards.js
-src/run/gateway.js
 src/run/kubernetes/images.js
 src/run/kubernetes/index.js
 src/run/kubernetes/kubectl.js

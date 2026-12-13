@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RunError } from '../src/run/errors.ts';
-import { forwarders } from '../src/run/forwards.js';
+import { forwarders } from '../src/run/forwards.ts';
 import { canonicalImage, distribution, imageOnNodes, loadCommand } from '../src/run/kubernetes/images.js';
 import { kubernetesBackend, kubernetesCapabilities } from '../src/run/kubernetes/index.js';
 import { localServer } from '../src/run/kubernetes/kubectl.js';
