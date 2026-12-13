@@ -195,21 +195,7 @@ const outputSchemas = Object.freeze({
     properties: {
       version: versionField,
       sources: { type: 'array', items: { type: 'string' } },
-      volume: {
-    title: 'sbx persistent volume report',
-    type: 'object', additionalProperties: false, required: ['version', 'volumes'],
-    properties: {
-      version: versionField, removed: { type: 'string' },
-      volumes: { type: 'array', items: {
-        type: 'object', additionalProperties: false, required: ['source', 'id', 'profile', 'lease', 'state'],
-        properties: {
-          source: { type: 'string' }, id: { type: 'string' }, profile: { type: ['string', 'null'] },
-          lease: { type: ['string', 'null'] }, state: { enum: ['pending', 'retained', 'attached'] },
-        },
-      } },
-    },
-  },
-  recipes: { type: 'array', items: { type: 'object', required: ['image'] } },
+      recipes: { type: 'array', items: { type: 'object', required: ['image'] } },
       matches: { type: 'array', items: { type: 'object' } },
       matched: { type: 'array', items: { type: 'object' } },
     },
