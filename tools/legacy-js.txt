@@ -79,14 +79,8 @@ src/plan/runtime.js
 src/plan/values.js
 src/plan/walk.js
 src/plan/workloads.js
-src/plugins/check-runner.js
 src/plugins/check.js
-src/plugins/evidence.js
-src/plugins/image.js
-src/plugins/reader.js
-src/plugins/recipe-pack.js
 src/plugins/runtime.js
-src/plugins/seeder.js
 src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js
@@ -124,7 +118,6 @@ src/run/store.js
 src/run/supervisor.js
 src/run/values.js
 src/secrets/index.js
-src/seed/client.js
 src/seed/generate.js
 src/seed/index.js
 src/seed/mysql.js

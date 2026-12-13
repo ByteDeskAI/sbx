@@ -1,9 +1,15 @@
+export interface ReaderRow {
+  id: string;
+  location: { file: string; line: number; column?: number };
+  argv?: string[];
+  image?: string;
+}
 import type { Data, DataObject } from '../compose/yaml.ts';
 import type { PluginSession } from './host.ts';
 import type { PluginKind, ports } from './protocol.ts';
 
 type Fields = Readonly<Record<string, string>>;
-type Settings = Readonly<Record<string, string | boolean | number>>;
+export type Settings = Readonly<Record<string, string | boolean | number>>;
 type Resource = 'network' | 'volume' | 'container';
 interface Engine { engine: Settings }
 interface ById extends Engine { id: string }
@@ -18,12 +24,12 @@ interface LiveObject {
   health?: string;
 }
 interface Listener { pid: number; group: number }
-interface Listeners { complete: boolean; listeners: Listener[]; leader?: Listener & { parent: number } }
-interface Output { code: number; stdout: string; stderr: string }
+export interface Listeners { complete: boolean; listeners: Listener[]; leader?: Listener & { parent: number } }
+export interface Output { code: number; stdout: string; stderr: string }
 interface Image { reference: string; settings: Settings }
 interface Context { directory: string; sha256: string; files: number; bytes: number }
 interface Publish { target: number; protocol: string; host: string; port: number }
-interface Seed {
+export interface Seed {
   op: 'catalog' | 'hasRows' | 'keys' | 'insert';
   phase: 'build' | 'parse';
   settings: DataObject;
@@ -32,12 +38,12 @@ interface Seed {
   rows?: Data[];
   output?: Output;
 }
-type SeedReply = { argv: string[] } | { tables: DataObject[] } | { hasRows: boolean } |
+export type SeedReply = { argv: string[] } | { tables: DataObject[] } | { hasRows: boolean } |
   { keys: Data[] } | { status: string; rows?: number; sqlstate?: string; constraint?: string } | { failed: string };
 type Empty = Record<string, never>;
 interface Exchange<Input, Result> { request: Input; reply: Result }
 interface Methods {
-  read: Exchange<{ files: Fields }, { workloads: DataObject[] }>;
+  read: Exchange<{ files: Fields }, { workloads: ReaderRow[] }>;
   recipes: Exchange<Empty, { recipes: DataObject[] }>;
   identify: Exchange<Engine, { identity: string }>;
   image: Exchange<Engine & { reference: string }, { id: string; volumes: string[] }>;

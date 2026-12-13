@@ -1,3 +1,29 @@
+import type { Options, PluginProvider } from './provider.ts';
+import type { Settings } from './methods.ts';
+import type { SourceLocation } from '../errors.ts';
+
+type Capability = 'build' | 'pull';
+interface ImageWorkload {
+  id: string;
+  location: SourceLocation;
+  imageSource: { source: string; capability?: Capability };
+}
+interface ImageOptions {
+  plugins?: Options;
+  grants?: readonly object[];
+  root: string;
+  instances?: Readonly<Record<string, { type: string; options: Settings }>>;
+  signal?: AbortSignal;
+  limits?: { resolveMs?: number; buildMs?: number; pullMs?: number };
+}
+interface LocalImage { id: string; volumes: readonly string[] }
+interface ImageEngine { image(reference: string): Promise<LocalImage> }
+interface Source {
+  type: string;
+  capabilities: Capability[];
+  plugin: PluginProvider<'image'>['plugin'];
+  resolve(reference: string, engine: ImageEngine): Promise<LocalImage>;
+}
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
@@ -27,11 +53,11 @@ export const imageLimits = Object.freeze({ resolveMs: 60_000, pullMs: 10 * 60_00
  * @param {{plugins: object, grants: object[], root: string, instances?: object, signal?: AbortSignal, limits?: object}} options
  *   `grants` holds the `imageSource` rows of the grant. `instances` holds the machine's provider instances by name.
  */
-export async function pluginImageSource(workload, { plugins, grants = [], root, instances = {}, signal, limits: overrides } = {}) {
+export async function pluginImageSource(workload: ImageWorkload, { plugins, grants = [], root, instances = {}, signal, limits: overrides }: ImageOptions): Promise<Source> {
   const { id, location, imageSource: planned } = workload;
   const { source: name, capability } = planned;
   const limits = { ...imageLimits, ...overrides };
-  const provider = await selectPlugin('image', name, { ...plugins, signal, location });
+  const provider = await selectPlugin('image', name, { ...plugins, ...(signal && { signal }), location });
   const settings = instances[name]?.type === name ? instances[name].options : {};
   return {
     type: name, capabilities: capability ? [capability] : [], plugin: provider.plugin,
@@ -50,14 +76,14 @@ export async function pluginImageSource(workload, { plugins, grants = [], root, 
           context = { directory, ...await snapshotContext(root, directory) };
         }
         if (capability) {
-          const row = digest(imageSourceRow(id, { ...planned, ...provider.plugin, source: name, context }));
+          const row = digest(imageSourceRow(id, { ...planned, ...provider.plugin, source: name, capability, context }));
           if (!grants.some((granted) => digest(granted) === row)) {
             deny('TRUST_IMAGE_SOURCE', `The ${capability} by the image source "${name}" is outside the approved grant. ` +
               'Review the plan again.', location);
           }
         }
         session = await provider.open();
-        const reply = capability === 'build'
+        const reply = context
           ? await session.build({ reference, context, settings }, { timeoutMs: limits.buildMs })
           : await session.resolve({ reference, settings }, { timeoutMs: capability ? limits.pullMs : limits.resolveMs });
         const found = await engine.image(reply.id).catch((error) => {
@@ -69,8 +95,8 @@ export async function pluginImageSource(workload, { plugins, grants = [], root, 
         }
         return { id: found.id, volumes: found.volumes };
       } catch (error) {
-        if (!(error instanceof DiscoveryError) || !error.code.startsWith('PLUGIN_')) throw error;
-        throw new RunError(error.code, error.message, { plugin: name });
+        if (!(error instanceof DiscoveryError) || !String(error.code).startsWith('PLUGIN_')) throw error;
+        throw new RunError(String(error.code), error.message, { plugin: name });
       } finally {
         await session?.close();
         if (scratch) await rm(scratch, { recursive: true, force: true });

@@ -11,7 +11,7 @@ import { startPlugin } from './host.ts';
 import { ports } from './protocol.ts';
 import { conformancePassed, listPlugins, openPluginStore } from './store.ts';
 
-interface Options extends HostOptions {
+export interface Options extends HostOptions {
   readonly pins?: readonly Pin[];
   readonly roots?: readonly string[];
   readonly location?: SourceLocation;

@@ -1,3 +1,7 @@
+import type { PluginProvider } from './provider.ts';
+
+interface Response { readonly status: number; readonly body: string }
+type Check = (response: Response) => Promise<string | undefined>;
 import { DiscoveryError } from '../errors.ts';
 
 export const runnerLimits = Object.freeze({ bodyBytes: 256 * 1024 });
@@ -9,14 +13,14 @@ export const runnerFailure = 'CHECK_RUNNER';
  * body, and nothing else: no header, no URL, no environment. Its answer becomes pass, or fail with a
  * code. A plug-in that fails in any way fails the check with CHECK_RUNNER.
  */
-export function checkRunner(provider, id, signal) {
+export function checkRunner(provider: PluginProvider<'check'>, id: string, signal?: AbortSignal): Check {
   return async ({ status, body }) => {
     let session;
     try {
       session = await provider.open();
       const cut = Buffer.from(body).subarray(0, runnerLimits.bodyBytes).toString('utf8');
-      const stopped = Promise.withResolvers();
-      const stop = () => stopped.reject(signal.reason);
+      const stopped = Promise.withResolvers<never>();
+      const stop = () => stopped.reject(signal?.reason);
       signal?.addEventListener('abort', stop, { once: true });
       if (signal?.aborted) stop();
       try {
