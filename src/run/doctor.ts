@@ -50,8 +50,9 @@ export async function doctor(options: DoctorRequest): Promise<Diagnostics> {
           : { ...entry, status: 'ready' });
       } catch (error) {
         if (!(error instanceof RunError)) throw error;
-        const failure: RunError = error;
-        prerequisites.push({ ...entry, status: 'missing', code: failure.code, message: failure.message });
+        const code: unknown = error.code;
+        if (typeof code !== "string") throw error;
+        prerequisites.push({ ...entry, status: 'missing', code, message: error.message });
       } finally {
         engine.close?.();
       }
