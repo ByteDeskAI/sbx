@@ -1,0 +1,122 @@
+import type { Expected, HealthRequest, ResourceRequest, WorkloadRequest } from './providers.js';
+
+export type { Expected, HealthRequest, ResourceRequest, WorkloadRequest };
+export type TreeBind = NonNullable<WorkloadRequest['mount']>;
+export type VolumeMount = NonNullable<WorkloadRequest['mounts']>[number];
+export type Marks = Record<string, string>;
+export type EngineName = 'docker' | 'podman';
+export type ResourceKind = 'container' | 'volume' | 'network';
+
+export interface Health {
+  Test: string[];
+  Interval?: number;
+  Timeout?: number;
+  StartPeriod?: number;
+  StartInterval?: number;
+  Retries?: number;
+}
+interface Bind { Type: 'bind'; Source: string; Target: string; ReadOnly: true }
+interface Mount { Type: 'volume'; Source: string; Target: string; ReadOnly: boolean; VolumeOptions: { NoCopy: boolean } }
+type Attachment = Mount | Bind | string;
+type Attachments = { Mounts: (Mount | Bind)[] } | { Binds: string[] };
+export interface IntentDialect {
+  engine: EngineName;
+  label: string;
+  engineOptions: object;
+  networkOptions: Marks;
+  health(check: Health): Health;
+  mountField: 'Binds' | 'Mounts';
+  mountable(mount: VolumeMount): boolean;
+  mounts(list: VolumeMount[]): Attachments;
+  safeMount(mount: Attachment): boolean;
+  treeBind?: ((mount: TreeBind) => Bind) | undefined;
+  mountTarget?: ((mount: Attachment) => string | undefined) | undefined;
+}
+export interface Tuning {
+  memory?: string;
+  shmSize?: string;
+  cpus?: number;
+  pidsLimit?: number;
+  ulimits?: Record<string, { soft: number; hard: number }>;
+  tmpfs?: Record<string, { size?: string }>;
+  platform?: string;
+  stopSignal?: string;
+  user?: string;
+}
+export interface Settings {
+  platform: string | undefined;
+  config: { User?: string; StopSignal?: string };
+  host: {
+    Memory?: number; NanoCpus?: number; PidsLimit?: number; ShmSize?: number;
+    Ulimits?: { Name: string; Soft: number; Hard: number }[];
+    Tmpfs?: Marks;
+  };
+}
+interface EndpointBinding { HostIp: string; HostPort: string }
+interface WorkloadBody extends SettingsConfig {
+  Image: string;
+  Labels: Marks;
+  Cmd?: string[];
+  Entrypoint?: string[];
+  Env: string[];
+  Healthcheck: Health;
+  ExposedPorts: Record<string, object>;
+  HostConfig: Attachments & Settings['host'] & {
+    NetworkMode: string; PortBindings: Record<string, EndpointBinding[]>;
+  };
+  WorkingDir?: string;
+  NetworkingConfig: { EndpointsConfig: Record<string, { NetworkID: string; Aliases: string[] }> };
+}
+type SettingsConfig = Settings['config'];
+interface BaseIntent { engine: EngineName; name: string }
+export interface WorkloadIntent extends BaseIntent {
+  kind: 'workload'; platform?: string; mount?: TreeBind; body: WorkloadBody; sealed: string[];
+}
+interface NetworkIntent extends BaseIntent {
+  kind: 'network'; body: { Name: string; Driver: 'bridge'; EnableIPv6: false; Labels: Marks; Options: Marks };
+}
+interface VolumeIntent extends BaseIntent {
+  kind: 'volume'; body: { Name: string; Driver: 'local'; Labels: Marks };
+}
+export type DockerIntent = WorkloadIntent | NetworkIntent | VolumeIntent;
+export interface IntentPlanner {
+  planIntent(request: ResourceRequest): DockerIntent;
+  checkIntent(intent: DockerIntent): DockerIntent;
+}
+export interface Publication { target: number; protocol: string; host: string; port: number }
+export type ReadEngine = (path: string) => Promise<unknown>;
+export interface ApiDialect extends IntentPlanner {
+  type: EngineName;
+  label: string;
+  api: string;
+  identify(get: ReadEngine): Promise<string>;
+  published?(listed: Publication[], container: unknown): void;
+}
+export interface Created { id: string; stamp?: string }
+export interface Image { id: string; volumes: string[] }
+export interface Observation extends Created {
+  labels: Marks;
+  running?: boolean;
+  active?: boolean;
+  ports?: unknown;
+}
+export interface Execution { stdout: string; stderr: string }
+export interface Exit extends Execution { code: number }
+export interface Attempt { timeoutMs?: number; signal?: AbortSignal }
+export interface State { running: boolean; exitCode: number; health: string | undefined }
+export interface DockerApi {
+  type: EngineName;
+  close(): void;
+  identify(): Promise<string>;
+  image(reference: string): Promise<Image>;
+  images(): Promise<string[]>;
+  plan(requests: ResourceRequest[]): Promise<DockerIntent[]>;
+  create(intent: DockerIntent): Promise<Created>;
+  inspect(kind: ResourceKind, id: string): Promise<Observation | null>;
+  find(kind: ResourceKind, labels: Marks): Promise<Observation[]>;
+  exec(id: string, expected: Expected, argv: string[], options?: Attempt): Promise<Exit>;
+  logs(id: string, expected: Expected): Promise<string>;
+  state(id: string, expected: Expected): Promise<State | null>;
+  start(id: string, expected: Expected): Promise<Publication[]>;
+  remove(kind: ResourceKind, id: string, expected: Expected): Promise<void>;
+}

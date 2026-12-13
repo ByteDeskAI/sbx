@@ -485,7 +485,7 @@ test('a run uses the seeder the plan chose, from a repo recipe or the overlay', 
 // database container, found through the exact container ID in the run journal.
 const docker = { skip: process.env.SBX_TEST_DOCKER !== '1', timeout: 240_000 };
 const socket = process.env.SBX_TEST_DOCKER_SOCKET ?? '/var/run/docker.sock';
-const modules = ['docker', 'store'].map((id) => new URL('../src/run/' + id + '.js', import.meta.url).href);
+const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
 const migrationJob = (store, workload, argv) => `
   import { dockerBackend } from ${JSON.stringify(modules[0])};
   import { marks, openRunStore } from ${JSON.stringify(modules[1])};
@@ -505,7 +505,7 @@ const migrationJob = (store, workload, argv) => `
 
 // Runs the fixture twice on the real engine. Each run returns the seed report and the table contents.
 async function seededTwice(t, f, workload, dump) {
-  const { dockerBackend } = await import('../src/run/docker.js');
+  const { dockerBackend } = await import('../src/run/docker.ts');
   const { marks } = await import('../src/run/store.js');
   const runs = [];
   for (let iteration = 0; iteration < 2; iteration++) {
