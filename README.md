@@ -527,6 +527,10 @@ storage:
 from copying files from the image into an empty volume. Application startup code
 can still write files. Check any seed scripts before reusing storage.
 
+Check the `persistentVolume` row in `sbx trust review` for the intended checkout,
+profile, runtime instance, volume and access mode. Changing runtime options or
+switching a read-only mount to writable requires a new review.
+
 **Planning only.** No runtime currently implements `persistent-volumes`.
 Provider validation and startup refuse this request. Omitting `lifecycle` or
 setting it to `run` keeps the existing disposable behavior. A run-scoped volume
