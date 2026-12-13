@@ -34,7 +34,7 @@
       "cardinality": "singleton",
       "contractRange": "^0.1.0",
       "required": false,
-      "requiredFeatures": ["invoke-turn"]
+      "requiredFeatures": ["list-targets", "invoke-turn"]
     },
     {
       "contract": "dlp-sanitizer@0.1",
@@ -48,7 +48,7 @@
       "cardinality": "singleton",
       "contractRange": "^0.1.0",
       "required": false,
-      "requiredFeatures": ["resolve-env", "health"]
+      "requiredFeatures": ["resolve-env"]
     },
     {
       "contract": "policy-guard@1",

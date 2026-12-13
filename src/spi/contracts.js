@@ -1,3 +1,4 @@
+import { consumers, network } from './bindings.ts';
 import { redact as redactString } from '../detect/facts.js';
 import { DiscoveryError } from '../errors.ts';
 import { RunError } from '../run/errors.ts';
@@ -59,11 +60,7 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
     return { ok: false, provider: null, tier: 'disabled', detectedIds: [], harnesses: {}, catalogDefinitions: [] };
   }
   const roots = root ? [root] : [];
-  const singleton = await resolveSingletonProvider(spi.spiHome, 'harness-discovery@1', {
-    env: machine.env,
-    contractRange: '^1.0.0',
-    requiredFeatures: ['detect'],
-  });
+  const singleton = await resolveSingletonProvider(spi.spiHome, consumers.discovery.contract, { ...consumers.discovery, env: machine.env });
 
   let detectedIds = [];
   const harnesses = {};
@@ -87,10 +84,7 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
   }
 
   // Merge collection contributors from `harness-catalog@1` with per-provider error isolation.
-  const catalogProviders = await resolveOrderedProviders(spi.spiHome, 'harness-catalog@1', {
-    contractRange: '^1.0.0',
-    requiredFeatures: ['list-definitions'],
-  });
+  const catalogProviders = await resolveOrderedProviders(spi.spiHome, consumers.catalog.contract, consumers.catalog);
   const catalogDefinitions = [];
   for (const rec of catalogProviders) {
     try {
@@ -135,11 +129,7 @@ export async function discoverHarnesses({ root, machine = {} } = {}) {
 export async function listInvocationTargets({ root, machine = {}, signal } = {}) {
   const spi = await readSpiSettings(root, machine);
   if (!spi.invocation) return { ok: false, provider: null, targets: [], defaultTarget: null };
-  const resolved = await resolveSingletonProvider(spi.spiHome, 'agent-invocation@0.1', {
-    env: machine.env,
-    contractRange: '^0.1.0',
-    requiredFeatures: ['list-targets', 'invoke-turn'],
-  });
+  const resolved = await resolveSingletonProvider(spi.spiHome, consumers.invocation.contract, { ...consumers.invocation, env: machine.env });
   if (!resolved.provider) return { ok: false, provider: null, targets: [], defaultTarget: null };
   const outcome = await invokeProviderRecord(resolved.provider, 'list-targets', {}, {
     roots: root ? [root] : [],
@@ -162,11 +152,7 @@ export async function invokeSpiAgent({ target, prompt, root, machine = {}, timeo
   if (!spi.invocation) {
     throw new DiscoveryError('AGENT_UNAVAILABLE', 'SPI agent invocation is disabled in settings.');
   }
-  const resolved = await resolveSingletonProvider(spi.spiHome, 'agent-invocation@0.1', {
-    env: machine.env,
-    contractRange: '^0.1.0',
-    requiredFeatures: ['invoke-turn'],
-  });
+  const resolved = await resolveSingletonProvider(spi.spiHome, consumers.invocation.contract, { ...consumers.invocation, env: machine.env });
   if (!resolved.provider) {
     throw new DiscoveryError('AGENT_UNAVAILABLE', 'No agent-invocation@0.1 provider is registered.');
   }
@@ -228,10 +214,7 @@ export async function sanitizeForAi(payload, { root, machine = {}, channel = 'ac
   const spi = await readSpiSettings(root, machine);
   if (!spi.dlp) return current;
 
-  const stages = await resolveOrderedProviders(spi.spiHome, 'dlp-sanitizer@0.1', {
-    contractRange: '^0.1.0',
-    requiredFeatures: ['scan-payload', 'redact-payload'],
-  });
+  const stages = await resolveOrderedProviders(spi.spiHome, consumers.dlp.contract, consumers.dlp);
   if (!stages.length) {
     throw new DiscoveryError('DLP_UNAVAILABLE', 'spi.dlp is enabled, but no dlp-sanitizer@0.1 provider is registered.');
   }
@@ -281,11 +264,7 @@ export async function resolveRunSecrets(names, { namespace = null, root, machine
   if (!spi.secrets) {
     throw new RunError('SECRET_UNAVAILABLE', 'This plan references ${secrets.*}, which requires spi.secrets: true in machine settings.');
   }
-  const resolved = await resolveSingletonProvider(spi.spiHome, 'secret-provider@0.1', {
-    env: machine.env,
-    contractRange: '^0.1.0',
-    requiredFeatures: ['resolve-env'],
-  });
+  const resolved = await resolveSingletonProvider(spi.spiHome, consumers.secrets.contract, { ...consumers.secrets, env: machine.env });
   if (!resolved.provider) {
     throw new RunError('SECRET_UNAVAILABLE', 'No secret-provider@0.1 provider is registered.');
   }
@@ -315,10 +294,7 @@ export async function resolveRunSecrets(names, { namespace = null, root, machine
 export async function enforceCommandPolicy({ executable, args = [], cwd, root, machine = {}, step, signal } = {}) {
   const spi = await readSpiSettings(root, machine);
   if (!spi.policyGuard) return;
-  const stages = await resolveOrderedProviders(spi.spiHome, 'policy-guard@1', {
-    contractRange: '^1.0.0',
-    requiredFeatures: ['evaluate-command'],
-  });
+  const stages = await resolveOrderedProviders(spi.spiHome, consumers.command.contract, consumers.command);
   if (!stages.length) {
     throw new RunError('POLICY_UNAVAILABLE', 'spi.policyGuard is enabled, but no policy-guard@1 provider is registered.', { step });
   }
@@ -344,10 +320,7 @@ export async function enforceCommandPolicy({ executable, args = [], cwd, root, m
 export async function enforceNetworkPolicy({ url, method = 'GET', root, machine = {}, step, signal } = {}) {
   const spi = await readSpiSettings(root, machine);
   if (!spi.policyGuard) return;
-  const stages = await resolveOrderedProviders(spi.spiHome, 'policy-guard@1', {
-    contractRange: '^1.0.0',
-    requiredFeatures: ['evaluate-network'],
-  });
+  const stages = await resolveOrderedProviders(spi.spiHome, network.contract, network);
   // Only stages declaring `evaluate-network` participate in network policy evaluation.
   const roots = root ? [root] : [];
   for (const stage of stages) {
@@ -374,12 +347,7 @@ export async function resolveVoiceDirectives({ root, machine = {}, signal } = {}
   const spi = await readSpiSettings(root, machine);
   if (!spi.voiceProfile) return null;
   const preferredId = typeof spi.voiceProfile === 'string' ? spi.voiceProfile : undefined;
-  const resolved = await resolveSingletonProvider(spi.spiHome, 'voice-profile@0.1', {
-    env: machine.env,
-    contractRange: '^0.1.0',
-    requiredFeatures: ['render-directives'],
-    preferredId,
-  });
+  const resolved = await resolveSingletonProvider(spi.spiHome, consumers.voice.contract, { ...consumers.voice, env: machine.env, preferredId });
   if (!resolved.provider) return null;
   const outcome = await invokeProviderRecord(
     resolved.provider,
@@ -407,11 +375,7 @@ export async function publishRunNotification({ event, root, machine = {} } = {})
   }
   const spi = await readSpiSettings(root, machine);
   if (!spi.messaging.enabled || !spi.messaging.recipient) return { sent: false };
-  const resolved = await resolveSingletonProvider(spi.spiHome, 'agent-messaging@1', {
-    env: machine.env,
-    contractRange: '^1.0.0',
-    requiredFeatures: ['send'],
-  });
+  const resolved = await resolveSingletonProvider(spi.spiHome, consumers.messaging.contract, { ...consumers.messaging, env: machine.env });
   if (!resolved.provider) return { sent: false };
 
   const text = event.type === 'status'
@@ -437,57 +401,19 @@ export async function spiStatusReport({ tree, machine = {} } = {}) {
   const spi = await readSpiSettings(root, machine);
   const discovery = await discoverHarnesses({ root, machine });
 
-  const singletonSpecs = [
-    { contract: 'harness-discovery@1', range: '^1.0.0', features: ['detect'], enabled: spi.discovery, failMode: 'fail-open' },
-    { contract: 'agent-invocation@0.1', range: '^0.1.0', features: ['invoke-turn'], enabled: spi.invocation, failMode: 'fail-open' },
-    { contract: 'secret-provider@0.1', range: '^0.1.0', features: ['resolve-env'], enabled: spi.secrets, failMode: 'fail-closed' },
-    { contract: 'agent-messaging@1', range: '^1.0.0', features: ['send'], enabled: spi.messaging.enabled, failMode: 'fail-open' },
-    {
-      contract: 'voice-profile@0.1',
-      range: '^0.1.0',
-      features: ['render-directives'],
-      enabled: Boolean(spi.voiceProfile),
-      failMode: 'fail-open',
-      preferredId: typeof spi.voiceProfile === 'string' ? spi.voiceProfile : undefined,
-    },
-  ];
-  const multiSpecs = [
-    { contract: 'harness-catalog@1', cardinality: 'collection', range: '^1.0.0', features: ['list-definitions'], enabled: spi.discovery, failMode: 'fail-open' },
-    { contract: 'dlp-sanitizer@0.1', cardinality: 'pipeline', range: '^0.1.0', features: ['scan-payload', 'redact-payload'], enabled: spi.dlp, failMode: 'fail-closed' },
-    { contract: 'policy-guard@1', cardinality: 'pipeline', range: '^1.0.0', features: ['evaluate-command'], enabled: spi.policyGuard, failMode: 'fail-closed' },
-  ];
-
   const contracts = [];
-  for (const spec of singletonSpecs) {
-    const res = await resolveSingletonProvider(spi.spiHome, spec.contract, {
-      env: machine.env,
-      contractRange: spec.range,
-      requiredFeatures: spec.features,
-      preferredId: spec.preferredId,
-    });
-    contracts.push({
-      contract: spec.contract,
-      role: 'consumer',
-      cardinality: 'singleton',
-      failMode: spec.failMode,
-      enabled: spec.enabled,
-      provider: res.provider?.descriptor.id ?? null,
-      tier: res.tier,
-    });
-  }
-  for (const spec of multiSpecs) {
-    const list = await resolveOrderedProviders(spi.spiHome, spec.contract, {
-      contractRange: spec.range,
-      requiredFeatures: spec.features,
-    });
-    contracts.push({
-      contract: spec.contract,
-      role: 'consumer',
-      cardinality: spec.cardinality,
-      failMode: spec.failMode,
-      enabled: spec.enabled,
-      providers: list.map((r) => r.descriptor.id),
-    });
+  for (const spec of Object.values(consumers)) {
+    const { contract, cardinality, setting, failMode } = spec;
+    const enabled = setting === 'messaging' ? spi.messaging.enabled : Boolean(spi[setting]);
+    const common = { contract, role: 'consumer', cardinality, failMode, enabled };
+    if (cardinality === 'singleton') {
+      const preferredId = setting === 'voiceProfile' && typeof spi.voiceProfile === 'string' ? spi.voiceProfile : undefined;
+      const res = await resolveSingletonProvider(spi.spiHome, contract, { ...spec, env: machine.env, preferredId });
+      contracts.push({ ...common, provider: res.provider?.descriptor.id ?? null, tier: res.tier });
+    } else {
+      const list = await resolveOrderedProviders(spi.spiHome, contract, spec);
+      contracts.push({ ...common, providers: list.map((r) => r.descriptor.id) });
+    }
   }
   contracts.push({
     contract: 'context-provider@1',
