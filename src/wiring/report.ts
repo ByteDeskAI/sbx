@@ -5,7 +5,7 @@ import { slots, locationOf } from './index.ts';
 import { checkRunners } from '../checks/index.ts';
 import { DiscoveryError } from '../errors.ts';
 import { imageSources } from '../images/index.ts';
-import { recipeProviders } from '../recipes/index.js';
+import { recipeProviders } from '../recipes/index.ts';
 import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
 import { secretSources } from '../secrets/index.js';

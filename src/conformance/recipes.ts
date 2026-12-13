@@ -1,7 +1,7 @@
 import type { Context } from './harness.ts';
 type Files = Readonly<Record<string, string>>;
 interface Tree { name: string; files?: Files; outside?: Files; links?: Files }
-interface Recipe { image: string; tags?: [string, ...string[]]; file?: string; pack?: string }
+interface Recipe { image: string; tags?: string[]; file?: string; pack?: string }
 interface Merged extends Recipe { source: string }
 interface RecipeSet { sources: string[]; recipes: Merged[]; match(image: string): Merged | undefined }
 interface Options {
@@ -18,7 +18,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
-import { checkRecipe, loadRecipes } from '../recipes/index.js';
+import { checkRecipe, loadRecipes } from '../recipes/index.ts';
 import { declare } from './harness.ts';
 
 /** The most recipes one provider may return, and the most bytes one recipe may hold as JSON. */
@@ -114,10 +114,11 @@ function recipeSuite({ describe, it }: Harness, name: string, {
             const { source, ...kept } = data(merged);
             assert.deepEqual(kept, data(recipe));
           }
+          if (recipe.tags) assert.ok(recipe.tags[0]);
           const winner = set.match(recipe.tags ? `${recipe.image}:${recipe.tags[0]}` : recipe.image);
           assert.ok(winner && winner.image === recipe.image && rank(winner.source) <= rank(provider.type));
           // Inside one source, a recipe limited to the tag beats the one for every tag.
-          if (recipe.tags && winner.source === provider.type) assert.ok(winner.tags?.includes(recipe.tags[0]));
+          if (recipe.tags?.[0] && winner.source === provider.type) assert.ok(winner.tags?.includes(recipe.tags[0]));
         }
       }
     });

@@ -1,12 +1,4 @@
 bin/sbx.js
-examples/02-overlay-native/server.js
-examples/03-postgres-seeding/scripts/create-test-login.js
-examples/03-postgres-seeding/server.js
-examples/04-gateway-routes-checks/scripts/same-run.js
-examples/04-gateway-routes-checks/server.js
-examples/07-detected-nextjs-prisma/next.config.mjs
-examples/10-procfile-reader-plugin/server.js
-examples/10-procfile-reader-plugin/worker.js
 scripts/ensure-sbx.mjs
 scripts/local-npm.js
 scripts/package-alpha.js
@@ -15,11 +7,6 @@ src/agent/acp.js
 src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
-src/detect/draft.js
-src/detect/machine.js
-src/detect/match.js
-src/detect/propose.js
-src/detect/services.js
 src/frontends/cue.js
 src/frontends/host.js
 src/frontends/index.js
@@ -39,8 +26,6 @@ src/plan/runtime.js
 src/plan/values.js
 src/plan/walk.js
 src/plan/workloads.js
-src/recipes/index.js
-src/recipes/report.js
 src/run/builds.js
 src/run/cli.js
 src/run/containers.js
@@ -101,7 +86,6 @@ test/fixtures/plugins/sample-runtime/main.js
 test/fixtures/plugins/sample-seeder/main.js
 test/fixtures/procfile-app/server.js
 test/frontends.test.js
-test/gateway.test.js
 test/image-source.test.js
 test/init-detect.test.js
 test/journal.test.js
