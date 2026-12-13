@@ -9,7 +9,6 @@ test/journal.test.js
 test/mount.test.js
 test/ownership.test.js
 test/package.test.js
-test/plan.test.js
 test/ports.test.js
 test/providers.test.js
 test/recipes.test.js
