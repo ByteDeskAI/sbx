@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { darwin } from './fixtures/plugins/sample-evidence/darwin.js';
-import { ownedBy } from '../src/plugins/evidence.js';
+import { ownedBy } from '../src/plugins/evidence.ts';
 import { evidenceChecks } from '../src/conformance/evidence.js';
 import { runSuite } from '../src/conformance/harness.ts';
 

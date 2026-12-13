@@ -7,10 +7,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RunError } from '../src/run/errors.ts';
 import { forwarders } from '../src/run/forwards.js';
-import { canonicalImage, distribution, imageOnNodes, loadCommand } from '../src/run/kubernetes/images.js';
-import { kubernetesBackend, kubernetesCapabilities } from '../src/run/kubernetes/index.js';
-import { localServer } from '../src/run/kubernetes/kubectl.js';
-import { checkIntent, kubernetesEngineOptions, parseId, planIntent } from '../src/run/kubernetes/manifests.js';
+import { canonicalImage, distribution, imageOnNodes, loadCommand } from '../src/run/kubernetes/images.ts';
+import { kubernetesBackend, kubernetesCapabilities } from '../src/run/kubernetes/index.ts';
+import { localServer } from '../src/run/kubernetes/kubectl.ts';
+import { checkIntent, kubernetesEngineOptions, parseId, planIntent } from '../src/run/kubernetes/manifests.ts';
 import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
 } from '../src/run/providers.js';
@@ -358,6 +358,12 @@ test('a namespace is deleted only while it has the recorded UID, and the API ser
   const { namespace, uid } = parseId('network', id);
   const path = '/api/v1/namespaces/' + namespace;
   const own = expected(network, id);
+
+  // A malformed object with the right UID must not authorize deletion.
+  await f.update((state) => { state.objects[path].metadata.name = [namespace]; });
+  await assert.rejects(f.open().remove('network', id, own), coded('ENGINE_RESPONSE'));
+  assert.deepEqual(await f.calls('delete'), []);
+  await f.update((state) => { state.objects[path].metadata.name = namespace; });
 
   // A namespace recreated under the same name has another UID. The recorded ID no longer opens it.
   const replaced = randomUUID();

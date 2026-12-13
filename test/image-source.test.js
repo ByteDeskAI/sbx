@@ -13,7 +13,7 @@ import { imageSources } from '../src/images/index.js';
 import { compilePlan } from '../src/plan/compiler.js';
 import { planReport } from '../src/plan/report.js';
 import { testPlugin } from '../src/plugins/check.js';
-import { pluginImageSource } from '../src/plugins/image.js';
+import { pluginImageSource } from '../src/plugins/image.ts';
 import { ports } from '../src/plugins/protocol.ts';
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { containerLauncher } from '../src/run/containers.js';

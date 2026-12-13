@@ -1,5 +1,7 @@
+import type { HealthRequest, ResourceRequest, WorkloadRequest } from '../providers.js';
+import type { Intent, Kind, Marks, Policy, Probe, Reference, Resources, Tuning, Workload } from './intents.ts';
 import { isDeepStrictEqual } from 'node:util';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
 import { RunError } from '../errors.ts';
 
 // Kubernetes' words live in this folder. The core asks for neutral resources. This module turns one
@@ -29,7 +31,7 @@ export const marksAnnotation = 'io.sandbox/marks';
 export const nameAnnotation = 'io.sandbox/name';
 export const startGate = 'io.sandbox/start';
 export const containerName = 'workload';
-const aliasLabel = (name) => 'io.sandbox.alias/' + name;
+const aliasLabel = (name: string) => 'io.sandbox.alias/' + name;
 const managed = { 'app.kubernetes.io/managed-by': 'sbx' };
 export const defaultPrefix = 'sbx-';
 export const prefixPattern = '^[a-z](?:[a-z0-9-]{0,18})-$';
@@ -51,36 +53,38 @@ export const kubernetesEngineOptions = Object.freeze({
 });
 
 const validOptions = new Ajv({ allErrors: true, ownProperties: true, strict: true, strictTypes: false })
-  .compile(kubernetesEngineOptions);
+  .compile<Tuning>(kubernetesEngineOptions);
 
-const refuse = (message) => { throw new RunError('ENGINE_REQUEST', message); };
+function refuse(message: string): never { throw new RunError('ENGINE_REQUEST', message); }
 const mismatch = () => new RunError('OWNERSHIP_MISMATCH', 'Kubernetes requires an exact recorded object ID.');
-const isMap = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-const strings = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string' && !item.includes('\0'));
-const only = (value, keys) => isMap(value) && Object.keys(value).every((key) => keys.includes(key));
-const compact = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
-const portNumber = (value) => Number.isInteger(value) && value >= 1 && value <= 65535;
-const token = (name) => name.slice(-36);
+const isMap = (value: unknown): value is object => typeof value === 'object' && value !== null && !Array.isArray(value);
+const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string' && !item.includes('\0'));
+const only = (value: unknown, keys: string[]): value is object => isMap(value) && Object.keys(value).every((key) => keys.includes(key));
+
+const portNumber = (value: number) => Number.isInteger(value) && value >= 1 && value <= 65535;
+const token = (name: string) => name.slice(-36);
 
 /** Reads an exact ID: the object's kind, namespace, name and UID. Anything else opens nothing. */
-export function parseId(kind, id) {
+export function parseId(kind: Kind, id: string): Reference {
   const [, namespace, name, objectUid] = (Object.hasOwn(ids, kind) && typeof id === 'string' && ids[kind].exec(id)) || [];
-  if (namespace === undefined) throw mismatch();
-  return kind === 'network' ? { namespace, name: namespace, uid: name } : { namespace, name, uid: objectUid };
+  if (!namespace || !name) throw mismatch();
+  if (kind === 'network') return { namespace, name: namespace, uid: name };
+  if (!objectUid) throw mismatch();
+  return { namespace, name, uid: objectUid };
 }
 
-export const formatId = (kind, { namespace, name, uid: objectUid }) =>
+export const formatId = (kind: Kind, { namespace, name, uid: objectUid }: Reference): string =>
   [prefixes[kind], namespace, ...(kind === 'network' ? [] : [name]), objectUid].join('/');
 
 /** The API path of a kind's collection, in one namespace or in all of them. */
-export function collection(kind, namespace) {
+export function collection(kind: Kind, namespace?: string): string {
   if (kind === 'network') return '/api/v1/namespaces';
   const plural = { volume: 'persistentvolumeclaims', container: 'pods' }[kind];
   return namespace === undefined ? `/api/v1/${plural}` : `/api/v1/namespaces/${namespace}/${plural}`;
 }
 
 // Marks are labels, so a selector finds them. The annotation keeps the list of which labels are marks.
-function metadata(name, marks, extra = {}) {
+function metadata(name: string, marks: Marks, extra: Marks = {}) {
   if (!isMap(marks) || !Object.entries(marks).every(([key, value]) => markKey.test(key) && typeof value === 'string' &&
       markValue.test(value))) refuse('Kubernetes keeps ownership marks as labels. Each must fit a label name and value.');
   return {
@@ -91,7 +95,7 @@ function metadata(name, marks, extra = {}) {
 
 // Traffic stays inside the namespace. DNS is allowed out, so aliases resolve. A cluster enforces this
 // only when its network plug-in supports NetworkPolicy.
-const policy = (namespace) => ({
+const policy = (namespace: string): Policy => ({
   apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata: { name: 'sbx-private', namespace, labels: managed },
   spec: {
     podSelector: {}, policyTypes: ['Ingress', 'Egress'],
@@ -110,7 +114,7 @@ const policy = (namespace) => ({
 });
 
 // Headless, so the alias resolves to the pod itself and every port answers, as on a bridge network.
-const service = (namespace, name) => ({
+const service = (namespace: string, name: string): Workload['services'][number] => ({
   apiVersion: 'v1', kind: 'Service', metadata: { name, namespace, labels: managed },
   spec: { clusterIP: 'None', publishNotReadyAddresses: true, selector: { [aliasLabel(name)]: '1' } },
 });
@@ -128,9 +132,9 @@ const fixedSpec = {
   schedulingGates: [{ name: startGate }], securityContext: podSecurity,
 };
 
-const seconds = (nanoseconds) => Math.min(Math.max(Math.ceil(nanoseconds / 1e9), 1), 3600);
+const seconds = (nanoseconds: number) => Math.min(Math.max(Math.ceil(nanoseconds / 1e9), 1), 3600);
 
-function probe(health) {
+function probe(health?: HealthRequest): Probe | undefined {
   if (health === undefined) return undefined;
   const { argv, interval, timeout, startPeriod, startInterval, retries } = health;
   if (!only(health, ['argv', 'interval', 'timeout', 'startPeriod', 'startInterval', 'retries']) || !strings(argv) || !argv.length ||
@@ -139,23 +143,25 @@ function probe(health) {
     refuse('Kubernetes runs a health command given as an argv list, with times in nanoseconds.');
   }
   // A readiness probe only. A liveness probe would kill the workload, which no other engine does.
-  return compact({
-    exec: { command: argv }, periodSeconds: interval === undefined ? undefined : seconds(interval),
-    timeoutSeconds: timeout === undefined ? undefined : seconds(timeout),
-    failureThreshold: retries === undefined ? undefined : Math.min(Math.max(retries, 1), 100),
-  });
+  return {
+    exec: { command: argv }, ...(interval !== undefined && { periodSeconds: seconds(interval) }),
+    ...(timeout !== undefined && { timeoutSeconds: seconds(timeout) }),
+    ...(retries !== undefined && { failureThreshold: Math.min(Math.max(retries, 1), 100) }),
+  };
 }
 
-function resources(options = {}) {
+function resources(options: unknown = {}): Resources | undefined {
   if (!validOptions(options)) {
-    const [{ instancePath, keyword, params }] = validOptions.errors;
-    const field = [instancePath.slice(1), keyword === 'additionalProperties' ? params.additionalProperty : undefined]
+    const issue = validOptions.errors?.[0];
+    if (!issue) throw new RunError('ENGINE_OPTIONS', 'Invalid Kubernetes engine options.');
+    const { instancePath, keyword, params } = issue;
+    const field = [instancePath.slice(1), keyword === 'additionalProperties' ? params['additionalProperty'] : undefined]
       .filter(Boolean).join('/');
     throw new RunError('ENGINE_OPTIONS', `Kubernetes does not accept the engine option "${field}".`);
   }
   if (!options.resources) return undefined;
   const { cpu: cpuBoth, memory: memoryBoth, requests = {}, limits = {} } = options.resources;
-  const both = compact({ cpu: cpuBoth, memory: memoryBoth });
+  const both = { ...(cpuBoth !== undefined && { cpu: cpuBoth }), ...(memoryBoth !== undefined && { memory: memoryBoth }) };
   const set = Object.entries({ requests: { ...both, ...requests }, limits: { ...both, ...limits } })
     .filter(([, values]) => Object.keys(values).length);
   return set.length ? Object.fromEntries(set) : undefined;
@@ -164,11 +170,11 @@ function resources(options = {}) {
 const workloadFields = ['kind', 'name', 'marks', 'image', 'argv', 'entrypoint', 'env', 'network', 'mounts', 'endpoints',
   'health', 'engineOptions'];
 
-function workload(request) {
+function workload(request: WorkloadRequest): Workload {
   const { name, marks, image, argv, entrypoint, env = {}, network, mounts = [], endpoints = [], health } = request;
   // The launcher names `mount` in every request and leaves it undefined for an engine without that capability.
   if (request.mount !== undefined) refuse('Kubernetes never mounts a host path into a pod.');
-  if (!only(compact(request), workloadFields)) refuse('Kubernetes was asked for a workload field it does not know.');
+  if (!Object.entries(request).every(([key, value]) => value === undefined || workloadFields.includes(key))) refuse('Kubernetes was asked for a workload field it does not know.');
   if (!imageName.test(image ?? '')) refuse('Kubernetes runs a workload from the exact reference of an image on the nodes.');
   if (!only(network, ['id', 'aliases']) || !ids.network.test(network.id ?? '') || !strings(network.aliases ?? [])) {
     refuse('Kubernetes puts a workload in the namespace of the run network, named by exact ID, and in no other.');
@@ -196,7 +202,9 @@ function workload(request) {
     refuse('Kubernetes forwards each workload port once.');
   }
   const claims = [...new Set(mounts.map(({ volume }) => volume))];
-  return compact({
+  const readinessProbe = probe(health);
+  const allocation = resources(request.engineOptions);
+  return {
     engine: 'kubernetes', kind: 'workload', name, network: network.id, claims,
     pod: {
       apiVersion: 'v1', kind: 'Pod',
@@ -211,25 +219,26 @@ function workload(request) {
         })),
       },
     },
-    container: compact({
-      name: containerName, image, imagePullPolicy: 'Never', command: entrypoint, args: argv,
+    container: {
+      name: containerName, image, imagePullPolicy: 'Never',
+      ...(entrypoint !== undefined && { command: entrypoint }), ...(argv !== undefined && { args: argv }),
       env: Object.entries(env).map(([key, value]) => ({ name: key, value })),
       // Declared only. An endpoint is reached through a port-forward that sbx opens on 127.0.0.1.
       ports: endpoints.map(({ target }) => ({ containerPort: target, protocol: 'TCP' })),
       volumeMounts: mounts.map(({ volume, target, readOnly }) => ({
         name: 'v' + claims.indexOf(volume), mountPath: target, readOnly: readOnly ?? false,
       })),
-      readinessProbe: probe(health), resources: resources(request.engineOptions),
+      ...(readinessProbe && { readinessProbe }), ...(allocation && { resources: allocation }),
       securityContext: structuredClone(containerSecurity),
-    }),
+    },
     services: aliases.map((name) => service(namespace, name)),
     // Run values. The journal keeps a digest of each in place of the value.
     sealed: ['container.command', 'container.args', 'container.env', 'container.readinessProbe'],
-  });
+  };
 }
 
 /** Turns one neutral resource request into the Kubernetes intent for it. `prefix` starts the namespace name. */
-export function planIntent(request, prefix = defaultPrefix) {
+export function planIntent(request: ResourceRequest, prefix = defaultPrefix): Intent {
   if (!isMap(request) || !['network', 'volume', 'workload'].includes(request.kind)) {
     refuse('Kubernetes creates a network, a volume or a workload.');
   }
@@ -261,12 +270,19 @@ export function planIntent(request, prefix = defaultPrefix) {
   };
 }
 
-const sameKeys = (value, keys) => only(value, keys) && Object.keys(value).length === keys.length;
+const sameKeys = (value: unknown, keys: string[]) => only(value, keys) && Object.keys(value).length === keys.length;
 
-function marksOf(object) {
+function marksOf(object: { metadata: { annotations: Marks } }): Marks | undefined {
   try {
-    const marks = JSON.parse(object?.metadata?.annotations?.[marksAnnotation]);
-    return isMap(marks) ? marks : undefined;
+    const marks: unknown = JSON.parse(object?.metadata?.annotations?.[marksAnnotation] ?? 'null');
+    if (!isMap(marks)) return undefined;
+    const entries: [string, string][] = [];
+    for (const key of Object.keys(marks)) {
+      const value: unknown = Reflect.get(marks, key);
+      if (typeof value !== 'string') return undefined;
+      entries.push([key, value]);
+    }
+    return Object.fromEntries(entries);
   } catch {
     return undefined;
   }
@@ -274,7 +290,7 @@ function marksOf(object) {
 
 // A workload intent cannot be planned again from itself, so its safety rules are checked field by field.
 // Any field off these lists is refused: that is what keeps host access and privilege out of a pod.
-function safeWorkload({ name, network, claims, pod, container, services }) {
+function safeWorkload({ name, network, claims, pod, container, services }: Workload) {
   if (!ids.network.test(network ?? '') || !Array.isArray(claims) || !claims.every((id) => ids.volume.test(id ?? ''))) return false;
   const { namespace } = parseId('network', network);
   const { spec, metadata: meta } = pod ?? {};
@@ -314,22 +330,26 @@ function safeWorkload({ name, network, claims, pod, container, services }) {
  * volume intent must equal the plan of its own name and marks. A workload intent must keep every
  * safety rule: one namespace, run volumes only, the fixed security settings and no field off the list.
  */
-export function checkIntent(intent, prefix = defaultPrefix) {
-  const { engine, kind, name } = intent ?? {};
+export function checkIntent(intent: Intent, prefix = defaultPrefix): Intent {
+  if (!intent) throw Object.assign(new RunError('ENGINE_REQUEST', 'Kubernetes creates only what its own plan describes.'), { refused: true });
+  const { engine, kind, name } = intent;
   const known = engine === 'kubernetes' && ['network', 'volume', 'workload'].includes(kind) && objectName.test(name ?? '');
   let safe = false;
   try {
     if (known && kind === 'workload') {
       safe = only(intent, ['engine', 'kind', 'name', 'network', 'claims', 'pod', 'container', 'services', 'sealed']) &&
         safeWorkload(intent);
-    } else if (known) {
+    } else if (known && kind !== 'workload') {
       const marks = marksOf(kind === 'network' ? intent.namespace : intent.claim);
-      const request = { kind, name, marks, ...(kind === 'volume' && { network: { id: intent.network } }) };
-      safe = marks !== undefined && isDeepStrictEqual(intent, planIntent(request, prefix));
+      if (marks) {
+        const request: ResourceRequest = kind === 'volume'
+          ? { kind, name, marks, network: { id: intent.network } } : { kind, name, marks };
+        safe = isDeepStrictEqual(intent, planIntent(request, prefix));
+      }
     }
   } catch (error) {
     if (!(error instanceof RunError)) throw error;
   }
-  if (!safe) throw new RunError('ENGINE_REQUEST', 'Kubernetes creates only what its own plan describes.', { refused: true });
+  if (!safe) throw Object.assign(new RunError('ENGINE_REQUEST', 'Kubernetes creates only what its own plan describes.'), { refused: true });
   return intent;
 }
