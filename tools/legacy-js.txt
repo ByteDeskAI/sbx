@@ -1,5 +1,3 @@
-scripts/ensure-sbx.mjs
-scripts/sbx-launch.mjs
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js

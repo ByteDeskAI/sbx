@@ -156,7 +156,7 @@ the version flag. For a managed installation, run the following from this
 checkout to upgrade the shim and check the installed command.
 
 ```sh
-node scripts/ensure-sbx.mjs --expected-version 0.1.0-alpha.2 --no-shell-rc
+node scripts/ensure-sbx.mts --expected-version 0.1.0-alpha.2 --no-shell-rc
 sbx --version
 sbx providers ls
 ```
@@ -3102,7 +3102,7 @@ metadata with Node.js 24. To run it before each commit, use
 If you already use a hook, call `.githooks/pre-commit` before its other checks.
 
 Forge does not cover the SessionStart hooks in `hooks.json` and
-`hooks/hooks.json`, the `scripts/ensure-sbx.mjs` bootstrap, or the sbx
+`hooks/hooks.json`, the `scripts/ensure-sbx.mts` bootstrap, or the sbx
 extensions under `plugins/`. Keep using the [tarball process](#build-and-install-the-tarball)
 for owner-approved GitHub Releases. Forge does not publish sbx.
 
