@@ -1,13 +1,27 @@
-import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
-import { DiscoveryError } from '../errors.ts';
+import { type Document, type YAMLMap, isNode, isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from 'yaml';
+import { DiscoveryError, type SourceLocation } from '../errors.ts';
 
-export function decodeYaml(text, file, { redactErrors = false } = {}) {
+interface Located {
+  readonly location: SourceLocation;
+  readonly keyLocation?: SourceLocation;
+  readonly via: readonly SourceLocation[];
+}
+type Scalar = string | number | boolean | null;
+export type Data = Scalar | Data[] | DataObject;
+export interface DataObject { readonly [key: string]: Data }
+export type YamlNode = Located & (
+  | { readonly kind: 'mapping'; readonly entries: ReadonlyMap<string, YamlNode> }
+  | { readonly kind: 'sequence'; readonly items: readonly YamlNode[] }
+  | { readonly kind: 'scalar'; readonly value: Scalar }
+);
+interface DecodeOptions { readonly redactErrors?: boolean }
+export function decodeYaml(text: string, file: string, { redactErrors = false }: DecodeOptions = {}): YamlNode {
   const lines = new LineCounter();
-  const location = (offset) => {
+  const location = (offset?: number): SourceLocation => {
     const { line, col } = lines.linePos(offset ?? 0);
     return { file, line, column: col };
   };
-  let document;
+  let document: Document.Parsed;
   try {
     document = parseDocument(text, { lineCounter: lines, merge: false, uniqueKeys: true, prettyErrors: false });
   } catch (error) {
@@ -24,13 +38,13 @@ export function decodeYaml(text, file, { redactErrors = false } = {}) {
 
   let nodes = 0;
   let aliases = 0;
-  const active = new Set();
+  const active = new Set<unknown>();
 
-  function mapping(node, depth, via) {
-    const inherited = new Map();
-    const declared = new Map();
+  function mapping(node: YAMLMap<unknown, unknown>, depth: number, via: readonly SourceLocation[]): ReadonlyMap<string, YamlNode> {
+    const inherited = new Map<string, YamlNode>();
+    const declared = new Map<string, YamlNode>();
     for (const { key, value } of node.items) {
-      const at = location(key?.range?.[0]);
+      const at = location(isNode(key) ? key.range?.[0] : 0);
       if (!isScalar(key) || typeof key.value !== 'string' || key.tag) {
         throw new DiscoveryError('INVALID_YAML', 'Mapping keys must be plain string data.', at);
       }
@@ -52,7 +66,8 @@ export function decodeYaml(text, file, { redactErrors = false } = {}) {
     return new Map([...inherited, ...declared]);
   }
 
-  function decode(node, depth, via, fallback) {
+  function decode(node: unknown, depth: number, via: readonly SourceLocation[], fallback: SourceLocation): YamlNode {
+    if (node !== null && !isNode(node)) throw new DiscoveryError('INVALID_YAML', 'Unsupported YAML node.', fallback);
     const at = node?.range ? location(node.range[0]) : fallback;
     if (++nodes > 50_000 || depth > 48 || active.has(node)) {
       throw new DiscoveryError('YAML_LIMIT', 'YAML nesting, expansion, or alias recursion exceeds the limit.', at);
@@ -65,7 +80,10 @@ export function decodeYaml(text, file, { redactErrors = false } = {}) {
       return decode(source, depth + 1, [...via, at], at);
     }
     if (node === null || isScalar(node)) {
-      const value = node?.value ?? null;
+      const value: unknown = node?.value ?? null;
+      if (value !== null && typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+        throw new DiscoveryError('INVALID_YAML', 'Unsupported YAML scalar.', at);
+      }
       if (typeof value === 'number' && !Number.isFinite(value)) {
         throw new DiscoveryError('INVALID_YAML', 'Nonfinite numbers are unsupported.', at);
       }
@@ -89,7 +107,7 @@ export function decodeYaml(text, file, { redactErrors = false } = {}) {
 }
 
 /** Plain data for a decoded node tree. */
-export function toData(node) {
+export function toData(node: YamlNode): Data {
   if (node.kind === 'mapping') return Object.fromEntries(Array.from(node.entries, ([key, value]) => [key, toData(value)]));
   if (node.kind === 'sequence') return node.items.map(toData);
   return node.value;

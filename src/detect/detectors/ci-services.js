@@ -1,4 +1,4 @@
-import { decodeYaml } from '../../compose/yaml.js';
+import { decodeYaml } from '../../compose/yaml.ts';
 import { fact } from '../facts.js';
 import { plainVersion, runtimeOfImage } from '../hints.js';
 import { eachFile } from '../text.js';

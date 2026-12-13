@@ -6,7 +6,7 @@ import { redact as redactString } from '../detect/facts.js';
 import { DiscoveryError } from '../errors.ts';
 import { RunError } from '../run/errors.ts';
 import { runVersion, scopedTree } from '../run/store.js';
-import { readSettings } from '../wiring/settings.js';
+import { readSettings } from '../wiring/settings.ts';
 import {
   invokeProviderRecord, resolveOrderedProviders, resolveSingletonProvider, resolveSpiHome,
 } from './container.js';

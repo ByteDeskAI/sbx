@@ -1,6 +1,6 @@
 import { chmod, mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { decodeYaml, toData } from '../compose/yaml.js';
+import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath } from '../files.js';
 import { configFiles, frontendDirectory, overlayErrors } from '../plan/config.js';

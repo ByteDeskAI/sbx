@@ -12,7 +12,7 @@ import { isReport } from '../src/detect/facts.js';
 import { detect } from '../src/detect/index.js';
 import { decisionCodes } from '../src/detect/match.js';
 import { proposeOverlay } from '../src/detect/propose.js';
-import { readSettings } from '../src/wiring/settings.js';
+import { readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.js');

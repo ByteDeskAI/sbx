@@ -6,7 +6,7 @@ import { evidenceRegistry, runtimeRegistry } from '../plugins/runtime.js';
 import { isLocated, meets, reopenProvider, requireLocal, requiredCapabilities, runtimeProviders } from '../run/providers.js';
 import { executableIdentity } from '../trust/identity.js';
 import { readTree } from '../tree.js';
-import { machineSettings, optionErrors, own, readSettings, schemaLocation } from './settings.js';
+import { machineSettings, optionErrors, own, readSettings, schemaLocation } from './settings.ts';
 
 // The composition root. It turns settings into the provider each port uses and remembers where
 // every choice came from. Commands ask here for an engine and never name a tool themselves.

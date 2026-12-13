@@ -2,7 +2,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import Ajv from 'ajv';
 import schema from '../../schema/recipe-v1alpha1.json' with { type: 'json' };
-import { decodeYaml, toData } from '../compose/yaml.js';
+import { decodeYaml, toData } from '../compose/yaml.ts';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath, readText } from '../files.js';
 import { recipePacks } from '../plugins/recipe-pack.js';
