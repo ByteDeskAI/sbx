@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    {
+      "path": ".claude-plugin/plugin.json",
+      "owner": "shared",
+      "sha256": "cdcedcabd4a53e733a53a17df05ed7628bc5437a0cc0c7a0e01f5a2f25155652"
+    },
+    {
+      "path": ".codex-plugin/plugin.json",
+      "owner": "shared",
+      "sha256": "6d87466e0880b20ab36aa8c94750459e13fe1712b6d1aec02fb4424755928ee6"
+    },
+    {
+      "path": ".antigravity-plugin/plugin.json",
+      "owner": "shared",
+      "sha256": "a061031653e8da52e42446cdb786bfbeec18946778f7dd2c55179b7849483ab0"
+    },
+    {
+      "path": ".cursor-plugin/plugin.json",
+      "owner": "shared",
+      "sha256": "531655dfecd339801cc2d31f7ae0f3d157fd1eb95d992ca04a752964511173cb"
+    },
+    {
+      "path": "capabilities.json",
+      "owner": "shared",
+      "sha256": "93712c9847c72bf4f77aadc73bf7558028ba5232eec0f13578c0e19d83893852"
+    },
+    {
+      "path": "package.json",
+      "owner": "shared",
+      "sha256": "f0a3a85886826e9ebf8c9bdeb61e30a71f41aa894292d922b11974a45c96d1dd"
+    },
+    {
+      "path": "package-lock.json",
+      "owner": "shared",
+      "sha256": "367b2692335644ba1695ba30c7e287839df96035d08c4361ae3bdb926740e0b8"
+    },
+    {
+      "path": "scripts/check-lifecycle.mts",
+      "owner": "shared",
+      "sha256": "90b67132692798b1a18e885f36c78a27dfbd3dbfb07818d83312705477e7f098"
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "owner": "shared",
+      "sha256": "686c21781bbdba6b8bda00001b006f6254f7e0f2c73b822e77974f16e658b83d"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "owner": "shared",
+      "sha256": "d27cec4a30ad26dc52c04fa970785b1ee37f502fdd5ae8ef2eb9e4a304d5144f"
+    },
+    {
+      "path": ".github/workflows/forge-check.yml",
+      "owner": "shared",
+      "sha256": "71555d4afd1fd18d6968d75b81999d6ceb7d5761928d2aef98c578e5bef0714b"
+    },
+    {
+      "path": ".rules/config.json",
+      "owner": "rulebook",
+      "sha256": "0b3ec8c3c5e24643ff728e27833118cc0d0c54304fdda4edd0f4b354521a6f43"
+    },
+    {
+      "path": ".rules/sync.mjs",
+      "owner": "rulebook",
+      "sha256": "a697d4748621363b1147b4ed2165c5ee771ec3cbad813a7019b1c8e40fa2bc0a"
+    }
+  ]
+}

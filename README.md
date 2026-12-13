@@ -86,6 +86,7 @@ and the reference.
   - [Seed codes](#seed-codes)
   - [Plug-in codes](#plug-in-codes)
 - [Development](#development)
+  - [Plugin Forge checks](#plugin-forge-checks)
   - [Gated tests](#gated-tests)
   - [Conformance](#conformance)
   - [Packaging](#packaging)
@@ -3065,6 +3066,25 @@ typed modules and fixtures without emitting files.
 and no evaluator: engines, plug-ins, agents and evaluators are fakes. The
 gateway tests run `/usr/bin/openssl` to make a temporary CA and key, and pass
 the CA explicitly to test clients. CI also runs separate engine and frontend jobs.
+
+### Plugin Forge checks
+
+Plugin Forge 0.14.0 checks the root Claude, Codex, Antigravity and Cursor
+manifests against the release metadata in `capabilities.json`, `package.json`
+and `package-lock.json`. The four files in `.forge/` record adoption and
+the baseline for these files, CI, Git hook tooling and Rulebook configuration.
+Review drift with `plugin-forge check --repo "$PWD"`. The pinned GitHub
+Action runs on pull requests, weekly and on demand. Errors fail the job.
+
+Run `node scripts/check-lifecycle.mts` to check staged versions and adoption
+metadata with Node.js 24. To run it before each commit, use
+`git config --local core.hooksPath .githooks` if you have no custom hooks.
+If you already use a hook, call `.githooks/pre-commit` before its other checks.
+
+Forge does not cover the SessionStart hooks in `hooks.json` and
+`hooks/hooks.json`, the `scripts/ensure-sbx.mjs` bootstrap, or the sbx
+extensions under `plugins/`. Keep using the [tarball process](#build-and-install-the-tarball)
+for owner-approved GitHub Releases. Forge does not publish sbx.
 
 ### Gated tests
 

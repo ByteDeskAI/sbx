@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "plugin": "sbx",
+  "version": "0.1.0-alpha.2",
+  "forgeVersion": "0.14.0",
+  "templateRevision": null,
+  "capabilities": {
+    "harnesses": [
+      "claude",
+      "codex",
+      "antigravity",
+      "cursor"
+    ],
+    "site": false,
+    "docs": false,
+    "ci": true,
+    "deploy": false,
+    "vendor": false,
+    "rulebook": true,
+    "hooks": true,
+    "spi": true
+  }
+}
