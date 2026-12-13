@@ -33,7 +33,6 @@ src/compose/attachments.js
 src/compose/environment.js
 src/compose/fields.js
 src/compose/reader.js
-src/compose/yaml.js
 src/conformance/evidence.js
 src/conformance/harness.js
 src/conformance/recipes.js
@@ -166,7 +165,6 @@ src/trust/package.js
 src/trust/store.js
 src/wiring/index.js
 src/wiring/report.js
-src/wiring/settings.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js

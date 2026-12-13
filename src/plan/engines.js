@@ -14,7 +14,7 @@ export async function compileEngineOptions(plans, config) {
   if (!declared.length) return warnings;
   // Loaded only for a plan that names engine options, so every other plan compiles as before.
   const [{ engineOptionErrors, runtimeProviders }, { schemaLocation }] =
-    await Promise.all([import('../run/providers.js'), import('../wiring/settings.js')]);
+    await Promise.all([import('../run/providers.js'), import('../wiring/settings.ts')]);
   for (const [plan, options] of declared) {
     const at = (...keys) => config.at('services', plan.id, 'engineOptions', ...keys);
     for (const [type, settings] of entries(options)) {

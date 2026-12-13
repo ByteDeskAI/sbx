@@ -14,7 +14,7 @@ import { doctor } from '../src/run/doctor.js';
 import { runtimeProviders } from '../src/run/providers.js';
 import { checkCapabilities, engineFlags, layerOrder, loadWiring, resolvePort, resolveProviders } from '../src/wiring/index.js';
 import { explainSettings, listProviders, testProviders } from '../src/wiring/report.js';
-import { machineSettings, privateSettings, readSettings } from '../src/wiring/settings.js';
+import { machineSettings, privateSettings, readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const head = 'apiVersion: sbx.config/v1alpha1\n';

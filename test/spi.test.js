@@ -20,7 +20,7 @@ import {
   resolveVoiceDirectives, sanitizeForAi, spiStatusReport,
 } from '../src/spi/contracts.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
-import { readSettings } from '../src/wiring/settings.js';
+import { readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.js');
