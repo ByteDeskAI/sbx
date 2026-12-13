@@ -1,9 +1,10 @@
+import type { Detector, Contribution } from '../port.ts';
 import { fact } from '../facts.ts';
 import { dirname, eachFile, lines, workloadId } from '../text.ts';
 
 // A Procfile names process types and the command that starts each one. By convention the `web`
 // process listens on the port given in PORT.
-export const procfileDetector = {
+export const procfileDetector: Detector = {
   type: 'procfile',
   tiers: ['declared'],
   scope: 'app',
@@ -12,7 +13,7 @@ export const procfileDetector = {
     const folder = dirname(file.path);
     const prefix = workloadId(folder, app);
     if (!prefix) return [];
-    const facts = [];
+    const facts: Contribution[] = [];
     for (const { text, line } of lines(file.text).filter((entry) => !entry.text.startsWith('#'))) {
       const [, name, command] = /^([A-Za-z0-9_-]+):\s*(\S.*)$/.exec(text) ?? [];
       if (!name) {

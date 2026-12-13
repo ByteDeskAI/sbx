@@ -1,16 +1,20 @@
+import type { Detector, Contribution } from '../port.ts';
+import type { Content } from '../text.ts';
+import type { Draft } from '../facts.ts';
 import { fact } from '../facts.ts';
 import { frameworkFor, plainVersion, pythonName, serviceFor } from '../hints.ts';
 import { basename, dirname, eachFile, invalidFile, isObject, keyLine, lines, parseJson, parseToml, workloadId } from '../text.ts';
 
-const configured = (item) => ({ ...item, tier: 'configured' });
-const inferred = (item) => ({ ...item, tier: 'inferred' });
+const configured = (item: Draft): Contribution => ({ ...item, tier: 'configured' });
+const inferred = (item: Draft): Contribution => ({ ...item, tier: 'inferred' });
 
 // A dependency can name a framework, which is a setting, or a client library, which only suggests
 // a backing service. Each is reported once per file.
-function dependencyHints(ecosystem, file) {
-  const seen = new Set();
-  return (name, line, quote) => {
-    const facts = [];
+function dependencyHints(ecosystem: string, file: Content) {
+  const seen = new Set<string>();
+  return (name: string | undefined, line: number, quote?: string) => {
+    if (!name) return [];
+    const facts: Contribution[] = [];
     const framework = frameworkFor(ecosystem, name);
     const service = serviceFor(ecosystem, name);
     if (framework && !seen.has('f:' + framework)) facts.push(configured(fact('framework', { framework }, file, line, quote)));
@@ -20,31 +24,31 @@ function dependencyHints(ecosystem, file) {
   };
 }
 
-const runtime = (name, version, file, line = 1, quote) =>
+const runtime = (name: string, version: unknown, file: Content, line = 1, quote?: string) =>
   configured(fact('runtime-version', { runtime: name, version: plainVersion(version) }, file, line, quote));
 
-const scriptKinds = [['start-command', ['dev', 'start']], ['test-command', ['test']], ['build-command', ['build']]];
+const scriptKinds = [['start-command', ['dev', 'start']], ['test-command', ['test']], ['build-command', ['build']]] as const;
 
-function packageJson(file, app) {
+function packageJson(file: Content, app: string | undefined) {
   const data = parseJson(file);
   if (!isObject(data)) throw invalidFile(file, 1, 'Expected a JSON object.');
   const { text } = file;
   const folder = dirname(file.path);
   const workload = workloadId(folder, app);
-  const facts = [];
-  const declared = typeof data.packageManager === 'string' ? data.packageManager : '';
+  const facts: Contribution[] = [];
+  const declared = typeof data['packageManager'] === 'string' ? data['packageManager'] : '';
   const [, manager, managerVersion] = /^([a-z]+)@(\d[\w.-]*)/.exec(declared) ?? [];
   if (manager) {
     facts.push(configured(fact('package-manager', { ecosystem: 'node', manager, version: managerVersion }, file,
       keyLine(text, 'packageManager'), `"packageManager": "${manager}@${managerVersion}"`)));
   }
-  const node = isObject(data.engines) && typeof data.engines.node === 'string' ? data.engines.node : undefined;
+  const node = isObject(data['engines']) && typeof data['engines']['node'] === 'string' ? data['engines']['node'] : undefined;
   facts.push(runtime('node', node, file, node ? keyLine(text, 'node', 'engines') : 1, node && `"node": "${node}"`));
 
-  const scripts = isObject(data.scripts) ? data.scripts : {};
+  const scripts: import('../../compose/yaml.ts').DataObject = isObject(data['scripts']) ? data['scripts'] : {};
   for (const [kind, names] of workload ? scriptKinds : []) {
-    const name = names.find((candidate) => typeof scripts[candidate] === 'string' && scripts[candidate].trim());
-    if (!name || /no test specified/.test(scripts[name])) continue;
+    const name = names.find((candidate) => typeof scripts[candidate] === 'string' && String(scripts[candidate]).trim());
+    if (!name || /no test specified/.test(String(scripts[name]))) continue;
     const line = keyLine(text, name, 'scripts');
     if (kind === 'start-command') facts.push(configured(fact('workload', { workload, path: folder }, file, line)));
     const command = `${manager ?? 'npm'} run ${name}`;
@@ -62,7 +66,7 @@ function packageJson(file, app) {
 
 const pythonManagers = ['poetry', 'uv', 'pdm', 'hatch'];
 
-function pyproject(file) {
+function pyproject(file: Content) {
   const rows = parseToml(file);
   const hints = dependencyHints('python', file);
   const version = rows.find(({ table, key }) => (table === 'project' && key === 'requires-python') ||
@@ -84,15 +88,15 @@ function pyproject(file) {
   return facts;
 }
 
-function requirements(file) {
+function requirements(file: Content) {
   const hints = dependencyHints('python', file);
   return [runtime('python', undefined, file), ...lines(file.text).filter(({ text }) => /^[A-Za-z0-9]/.test(text))
     .flatMap(({ text, line }) => hints(pythonName(text), line, text.split(/\s+#/)[0]))];
 }
 
-function goMod(file) {
+function goMod(file: Content) {
   const hints = dependencyHints('go', file);
-  const facts = [];
+  const facts: Contribution[] = [];
   for (const { text, line } of lines(file.text)) {
     const [, version] = /^go\s+(\d+(?:\.\d+){1,2})\b/.exec(text) ?? [];
     const [, module] = /^(?:require\s+)?([\w.~-]+\.[\w.~-]+(?:\/[\w.~-]+)*)\s+v\d/.exec(text) ?? [];
@@ -102,9 +106,9 @@ function goMod(file) {
   return facts.some(({ kind }) => kind === 'runtime-version') ? facts : [runtime('go', undefined, file), ...facts];
 }
 
-function gemfile(file) {
+function gemfile(file: Content) {
   const hints = dependencyHints('ruby', file);
-  const facts = [];
+  const facts: Contribution[] = [];
   for (const { text, line } of lines(file.text)) {
     const [, version] = /^ruby\s+["']([^"']+)["']/.exec(text) ?? [];
     const [, gem] = /^gem\s+["']([^"']+)["']/.exec(text) ?? [];
@@ -116,7 +120,7 @@ function gemfile(file) {
 
 const cargoTables = /^(?:workspace\.)?(?:dev-|build-)?dependencies$/;
 
-function cargo(file) {
+function cargo(file: Content) {
   const rows = parseToml(file);
   const hints = dependencyHints('rust', file);
   const version = rows.find(({ table, key }) => table === 'package' && key === 'rust-version');
@@ -129,17 +133,17 @@ function cargo(file) {
   return facts;
 }
 
-const readers = {
+const readers: Record<string, typeof packageJson> = {
   'package.json': packageJson, 'pyproject.toml': pyproject, 'requirements.txt': requirements, 'go.mod': goMod, Gemfile: gemfile,
   'Cargo.toml': cargo,
 };
 
 // Manifests are settings: scripts, runtime versions and frameworks are `configured`. A client
 // library among the dependencies only suggests a service, so that fact is `inferred`.
-export const manifestDetector = {
+export const manifestDetector: Detector = {
   type: 'package-manifests',
   tiers: ['configured', 'inferred'],
   scope: 'app',
   files: Object.keys(readers),
-  detect: ({ files, app, warn }) => eachFile(files, warn, (file) => readers[basename(file.path)](file, app)),
+  detect: ({ files, app, warn }) => eachFile(files, warn, (file) => readers[basename(file.path)]?.(file, app) ?? []),
 };

@@ -9,7 +9,7 @@ import { agentBinding, agentGateways } from '../src/agent/index.js';
 import { agentKinds, buildPrompt, defaultAllow, readReply } from '../src/agent/suggest.js';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { isReport } from '../src/detect/facts.ts';
-import { detect } from '../src/detect/index.js';
+import { detect } from '../src/detect/index.ts';
 import { decisionCodes } from '../src/detect/match.js';
 import { proposeOverlay } from '../src/detect/propose.js';
 import { readSettings } from '../src/wiring/settings.ts';

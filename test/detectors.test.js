@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { isReport } from '../src/detect/facts.ts';
-import { detect } from '../src/detect/index.js';
+import { detect } from '../src/detect/index.ts';
 
 // Builds a tree from `{ path: text }`.
 async function treeOf(t, files) {

@@ -37,7 +37,7 @@ export interface Draft extends Fields { kind: Kind; source: Source }
 export interface Fact extends Draft { tier: Tier; detector: string }
 interface Input { path: string }
 type InputFields<K extends Kind> = {
-  [P in (typeof kinds)[K]['subject'][number] | (typeof kinds)[K]['values'][number]]?: Fields[P]
+  [P in (typeof kinds)[K]['subject'][number] | (typeof kinds)[K]['values'][number]]?: Fields[P] | undefined
 };
 
 const ajv = new Ajv({ allErrors: true, ownProperties: true, strict: true, strictRequired: false });

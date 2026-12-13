@@ -10,13 +10,13 @@ It is plain Node.js with no dependencies. Copy it to start your own image source
 
 > **Not run against a real builder.** No `pack`, `railpack` or container engine was available when
 > this was written. The tests drive it with a fake builder script that records its arguments. Check
-> the argv in `main.js` against your builder's version before you rely on it.
+> the argv in `main.mts` against your builder's version before you rely on it.
 
 ## Files
 
 - `sbx-plugin.yaml` is the manifest. `capabilities: [build]` says the plug-in builds. A build needs
   network access, so sbx asks for approval first.
-- `main.js` answers `initialize`, `resolve` and `build`.
+- `main.mts` answers `initialize`, `resolve` and `build`.
 
 ## Set it up
 

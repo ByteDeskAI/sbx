@@ -1,10 +1,11 @@
+import type { Detector } from '../port.ts';
 import { parseCompose } from '../../compose/reader.ts';
 import { fact } from '../facts.ts';
 import { eachFile } from '../text.ts';
 
 // The Compose reader that `inventory` and `plan` use, as a detector. It reads the base files at the
 // root. Override files are layered by Compose itself, so they are left alone.
-export const composeDetector = {
+export const composeDetector: Detector = {
   type: 'compose',
   tiers: ['declared'],
   files: ['/compose.yaml', '/compose.yml', '/docker-compose.yaml', '/docker-compose.yml'],
@@ -21,8 +22,8 @@ export const composeDetector = {
         ...(need?.recipe ? [fact('service-need', { service: need.service, version: need.version, image: need.image }, file, line)]
           : []),
         ...(command?.length ? [fact('start-command', { workload: id, command: [command].flat().join(' ') }, file, line)] : []),
-        ...workload.ports.filter(({ target }) => Number.isInteger(target))
-          .map(({ target, location }) => fact('port', { workload: id, port: target }, file, location.line)),
+        ...workload.ports.flatMap(port => 'target' in port && typeof port.target === 'number'
+          ? [fact('port', { workload: id, port: port.target }, file, port.location.line)] : []),
         // Key names only. The values stay in the file.
         ...workload.environment.map(({ key, location }) => fact('environment-key', { key, workload: id }, file, location.line)),
       ];

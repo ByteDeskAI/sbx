@@ -7,7 +7,7 @@ import { configFiles, frontendDirectory, overlayErrors } from '../plan/config.js
 import { loadRecipes, matchRecipe } from '../recipes/index.js';
 import { draftOverlay, draftVersion, proposalTable } from './draft.js';
 import { repository } from './hints.ts';
-import { detect } from './index.js';
+import { detect } from './index.ts';
 import { scanMachine } from './machine.js';
 import { matchNeeds } from './match.js';
 import { runtimeImages, serviceCatalog } from './services.js';
