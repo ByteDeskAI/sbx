@@ -26,3 +26,21 @@ export function textField(value: Data, ...keys: (number | string)[]): string {
   assert.ok(typeof item === 'string', 'Expected text at ' + keys.join('.'));
   return item;
 }
+
+export function listField(value: Data, ...keys: (number | string)[]): Data[] {
+  const items = field(value, ...keys);
+  assert.ok(Array.isArray(items));
+  return items;
+}
+
+interface JsonObject { [key: string]: Data }
+export function objectField(value: Data, ...keys: (number | string)[]): JsonObject {
+  const item = field(value, ...keys);
+  assert.ok(item && typeof item === 'object' && !Array.isArray(item));
+  return item;
+}
+
+export function present<T>(value: T | undefined | null): T {
+  assert.ok(value != null);
+  return value;
+}

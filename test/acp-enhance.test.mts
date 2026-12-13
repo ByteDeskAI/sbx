@@ -1,3 +1,6 @@
+import type { TestContext } from 'node:test';
+import type { Machine } from '../src/wiring/contracts.ts';
+import { field, json, listField, present, textField } from './json.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -12,7 +15,7 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.ts');
 const settingsHead = 'apiVersion: sbx.config/v1alpha1\n';
 
-async function makeAcpFixture(t) {
+async function makeAcpFixture(t: TestContext) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-acp-enhance-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const configHome = join(base, 'config');
@@ -104,10 +107,13 @@ rl.on('line', (line) => {
 `, { mode: 0o755 });
   await chmod(acpAgentPath, 0o755);
 
-  const writeSettings = (yaml) => writeFile(join(configHome, 'sbx', 'config.yaml'), settingsHead + yaml);
+  const writeSettings = (yaml: string) => writeFile(join(configHome, 'sbx', 'config.yaml'), settingsHead + yaml);
   const readCalls = async () => {
     const raw = await readFile(logFile, 'utf8').catch(() => '');
-    return raw.trim() ? raw.trim().split('\n').map((l) => JSON.parse(l)) : [];
+    return raw.trim() ? raw.trim().split('\n').map((l) => {
+      const call = json(l);
+      return { promptText: textField(call, 'promptText'), harnessId: textField(call, 'harnessId') };
+    }) : [];
   };
 
   return {
@@ -126,9 +132,9 @@ rl.on('line', (line) => {
   };
 }
 
-async function runInProcess(machine, ...argv) {
-  const stdout = [];
-  const stderr = [];
+async function runInProcess(machine: Machine, ...argv: string[]) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
   const exitCode = await dispatch(commands, argv, {
     launcher,
     machine,
@@ -138,11 +144,11 @@ async function runInProcess(machine, ...argv) {
   return {
     exitCode,
     stdout,
-    error: stderr.length ? JSON.parse(stderr[0]).error : undefined,
+    error: stderr.length ? field(json(present(stderr[0])), 'error') : undefined,
   };
 }
 
-test('resolveCommandOutputSchema validates real outputs across sbx commands', async (t) => {
+void test('resolveCommandOutputSchema validates real outputs across sbx commands', async (t) => {
   const f = await makeAcpFixture(t);
   const cases = [
     { cmd: 'help', pos: [], opts: {}, argv: ['--help'], text: true },
@@ -167,7 +173,7 @@ test('resolveCommandOutputSchema validates real outputs across sbx commands', as
   for (const entry of cases) {
     const res = await runInProcess(f.machine, ...entry.argv);
     assert.equal(res.error, undefined, entry.argv.join(' '));
-    const value = entry.text ? res.stdout[0] : JSON.parse(res.stdout[0]);
+    const value = entry.text ? res.stdout[0] : json(present(res.stdout[0]));
     const desc = resolveCommandOutputSchema(entry.cmd, entry.pos, entry.opts);
     const check = desc.validate(value);
     assert.equal(check.valid, true, `${entry.argv.join(' ')} failed schema check: ${check.errors}`);
@@ -175,7 +181,7 @@ test('resolveCommandOutputSchema validates real outputs across sbx commands', as
   assert.equal(usageText(commands).includes('--harness-or-first-available'), true);
 });
 
-test('--acp sends request, originalResponse, responseSchema, and prompt, scrubs inventory secrets, and validates output type', async (t) => {
+void test('--acp sends request, originalResponse, responseSchema, and prompt, scrubs inventory secrets, and validates output type', async (t) => {
   const f = await makeAcpFixture(t);
   await f.writeSettings([
     'ai:',
@@ -188,7 +194,7 @@ test('--acp sends request, originalResponse, responseSchema, and prompt, scrubs 
 
   // 1. Enhance `plan` output: keeps valid `plan-v1` report schema and filters workloads
   const basePlan = await runInProcess(f.machine, 'plan', '--tree', f.tree);
-  const originalWorkloads = JSON.parse(basePlan.stdout[0]).workloads;
+  const originalWorkloads = listField(json(present(basePlan.stdout[0])), 'workloads');
   assert.ok(originalWorkloads.length >= 2);
 
   const enhancedPlan = await runInProcess(
@@ -197,16 +203,16 @@ test('--acp sends request, originalResponse, responseSchema, and prompt, scrubs 
     '--acp', '--harness', 'claude', '--prompt', 'Keep only the first workload.',
   );
   assert.equal(enhancedPlan.exitCode, 0, JSON.stringify(enhancedPlan.error));
-  const enhancedData = JSON.parse(enhancedPlan.stdout[0]);
-  assert.equal(enhancedData.version, 1);
-  assert.equal(enhancedData.workloads.length, 1);
+  const enhancedData = json(present(enhancedPlan.stdout[0]));
+  assert.equal(field(enhancedData, 'version'), 1);
+  assert.equal(listField(enhancedData, 'workloads').length, 1);
 
   const calls = await f.readCalls();
   assert.equal(calls.length, 1);
-  assert.match(calls[0].promptText, /Request:\n/);
-  assert.match(calls[0].promptText, /Expected Response JSON S/);
-  assert.match(calls[0].promptText, /Operator Instruction:\nKeep only the first workload\./);
-  assert.match(calls[0].promptText, /Original Response:\n/);
+  assert.match(present(calls[0]).promptText, /Request:\n/);
+  assert.match(present(calls[0]).promptText, /Expected Response JSON S/);
+  assert.match(present(calls[0]).promptText, /Operator Instruction:\nKeep only the first workload\./);
+  assert.match(present(calls[0]).promptText, /Original Response:\n/);
 
   // 2. Inventory literal secrets are scrubbed BEFORE reaching the AI prompt
   const composeDir = join(f.base, 'compose-tree');
@@ -227,7 +233,7 @@ test('--acp sends request, originalResponse, responseSchema, and prompt, scrubs 
   );
   assert.equal(invEnhanced.exitCode, 0);
   const afterInvCalls = await f.readCalls();
-  assert.equal(afterInvCalls.at(-1).promptText.includes(plantedSecret), false);
+  assert.equal(present(afterInvCalls.at(-1)).promptText.includes(plantedSecret), false);
 
   // 3. `--help` returns plain text without `--json`, and `{version: 1, usage}` with `--json`
   const helpPlain = await runInProcess(
@@ -242,20 +248,21 @@ test('--acp sends request, originalResponse, responseSchema, and prompt, scrubs 
     '--help', '--json', '--acp', '--harness', 'helper-json', '--prompt', 'Summarize usage as JSON.',
   );
   assert.equal(helpJson.exitCode, 0);
-  assert.deepEqual(JSON.parse(helpJson.stdout[0]), { version: 1, usage: 'JSON usage by helper-json' });
+  assert.deepEqual(json(present(helpJson.stdout[0])), { version: 1, usage: 'JSON usage by helper-json' });
 
   // 4. Deterministic command exitCode is preserved (e.g. `doctor` on compose container with no engine socket exits 1)
-  const docPlain = await runInProcess(f.machine, 'doctor', '--tree', f.kilnTree);
+  const doctorArgs = ['doctor', '--tree', f.kilnTree, '--docker-socket', join(f.base, 'absent.sock')];
+  const docPlain = await runInProcess(f.machine, ...doctorArgs);
   assert.equal(docPlain.exitCode, 1);
   const docEnhanced = await runInProcess(
     f.machine,
-    'doctor', '--tree', f.kilnTree,
+    ...doctorArgs,
     '--acp', '--harness', 'claude', '--prompt', 'Clarify missing prerequisite.',
   );
   assert.equal(docEnhanced.exitCode, 1);
 });
 
-test('--harness-or-first-available tries harnesses in exact order until one succeeds or all fail', async (t) => {
+void test('--harness-or-first-available tries harnesses in exact order until one succeeds or all fail', async (t) => {
   const f = await makeAcpFixture(t);
   await writeFile(join(f.tree, 'README.md'), '# Sundial\n\nRun `node app.js` to start.\n');
 
@@ -277,7 +284,7 @@ test('--harness-or-first-available tries harnesses in exact order until one succ
     '--prompt', 'Keep first workload.',
   );
   assert.equal(ok.exitCode, 0, JSON.stringify(ok.error));
-  assert.equal(JSON.parse(ok.stdout[0]).workloads.length, 1);
+  assert.equal(listField(json(present(ok.stdout[0])), 'workloads').length, 1);
 
   const calls = await f.readCalls();
   assert.deepEqual(calls.map((c) => c.harnessId), ['broken-json', 'bad-schema', 'working']);
@@ -295,7 +302,7 @@ test('--harness-or-first-available tries harnesses in exact order until one succ
     {
       encoding: 'utf8',
       env: {
-        PATH: process.env.PATH,
+        PATH: process.env['PATH'],
         XDG_CONFIG_HOME: f.configHome,
         HARNESS_SPI_HOME: f.spiHome,
       },
@@ -303,11 +310,11 @@ test('--harness-or-first-available tries harnesses in exact order until one succ
   );
   assert.equal(allFailed.status, 2, allFailed.stderr);
   assert.equal(allFailed.stdout, '');
-  const errPayload = JSON.parse(allFailed.stderr.trim());
-  assert.equal(errPayload.version, 1);
-  assert.equal(errPayload.error.code, 'AGENT_RESPONSE');
+  const errPayload = json(allFailed.stderr.trim());
+  assert.equal(field(errPayload, 'version'), 1);
+  assert.equal(field(errPayload, 'error', 'code'), 'AGENT_RESPONSE');
   assert.deepEqual(
-    errPayload.error.attempts.map((a) => [a.harness, a.code]),
+    listField(errPayload, 'error', 'attempts').map((a) => [field(a, 'harness'), field(a, 'code')]),
     [
       ['missing', 'AGENT_UNAVAILABLE'],
       ['broken-json', 'AGENT_RESPONSE'],
@@ -321,7 +328,7 @@ test('--harness-or-first-available tries harnesses in exact order until one succ
     'detect', '--tree', f.tree, '--suggest',
     '--harness-or-first-available=missing,suggest-ok',
   );
-  const detectData = JSON.parse(detected.stdout[0]);
-  assert.equal(detectData.agent.type, 'acp');
-  assert.equal(detectData.agent.facts, 1);
+  const detectData = json(present(detected.stdout[0]));
+  assert.equal(field(detectData, 'agent', 'type'), 'acp');
+  assert.equal(field(detectData, 'agent', 'facts'), 1);
 });
