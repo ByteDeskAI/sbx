@@ -46,7 +46,8 @@ test('packed archive contains the CLI, docs, schema and all locked dependency li
   assert.equal(result.status, 0, result.stderr);
   const files = result.stdout.trim().split('\n').map((path) => path.replace(/^package\//, ''));
   for (const file of [manifest.bin[name].replace(/^\.\//, ''), 'package.json',
-    'README.md', 'capabilities.json', 'schema/sandbox-v1alpha1.json', 'src/trust/index.js']) assert.ok(files.includes(file), file);
+    'README.md', 'capabilities.json', 'schema/sandbox-v1alpha1.json', 'src/trust/index.js',
+    'src/run/processes.js', 'src/run/child-monitor.js', 'src/run/child-guard.js', 'src/run/child-protocol.js']) assert.ok(files.includes(file), file);
   for (const [path, { license }] of Object.entries(lock.packages).slice(1)) {
     assert.ok(files.includes(path + '/package.json'), 'missing bundled ' + path);
     assert.ok(files.some((file) => file.startsWith(path + '/') &&
