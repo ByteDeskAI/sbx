@@ -9,7 +9,7 @@ export function isWithin(directory: string, path: string): boolean {
   return rest !== '..' && !rest.startsWith(`..${sep}`) && !isAbsolute(rest);
 }
 
-export async function confinedPath(root: string, candidate: string, type: 'file' | 'directory' | 'file or directory', location?: SourceLocation): Promise<string> {
+export async function confinedPath(root: string, candidate: string, type: 'file' | 'directory' | 'path', location?: SourceLocation): Promise<string> {
   function assertWithin(path: string) {
     if (!isWithin(root, path)) {
       throw new DiscoveryError('PATH_OUTSIDE_TREE', 'The path must be inside the selected tree.', location);

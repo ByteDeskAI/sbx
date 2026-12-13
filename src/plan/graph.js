@@ -1,4 +1,4 @@
-import { fail } from './config.js';
+import { fail } from './config.ts';
 import { isSelected } from './workloads.js';
 
 export function runnable(plan) {
