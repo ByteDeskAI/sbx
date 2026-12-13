@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, unlink, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { connect } from 'node:http2';
 import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -13,13 +13,25 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { enrollTrust, reviewTrust } from '../src/trust/index.js';
 
+import type { ChildProcess } from 'node:child_process';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import type { OutgoingHttpHeaders } from 'node:http2';
+import type { RequestOptions } from 'node:https';
+import type { TestContext } from 'node:test';
+import { startGateway, openLoopback, requestOptions } from '../src/run/gateway.ts';
+import { ready, listing, stored, removed, logs, failure, checks, echo } from './gateway-contracts.ts';
+
+interface Exit { code: number | null; stderr: string; result: unknown }
+interface Reply { status: number | undefined; headers: IncomingHttpHeaders; body: string }
+type Prepare = (base: string, tree: string) => Promise<Buffer | void>;
+
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
-const ref = (name) => '${' + name + '}';
+const ref = (name: string) => '${' + name + '}';
 const web = {
   run: 'native', workload: {}, argv: [process.execPath, 'serve.cjs'], endpoint: { port: 'auto' },
   probe: { kind: 'http', url: ref('services.lamp.origin') + '/ready', timeoutMs: 2_000 },
 };
-const prefix = (path, extra = {}) => ({ listener: 'ui', match: { kind: 'prefix', path }, target: 'lamp', ...extra });
+const prefix = (path: string, extra: { websocket?: boolean; stripPrefix?: boolean } = {}) => ({ listener: 'ui', match: { kind: 'prefix', path }, target: 'lamp', ...extra });
 const plain = { instance: { listeners: { ui: {} } }, routes: { app: prefix('/') } };
 const app = `
   const { createHash } = require('node:crypto');
@@ -80,12 +92,12 @@ const app = `
   server.listen(Number(process.env.SBX_PORT), '127.0.0.1');
 `;
 
-async function fixture(t, data = {}, files = {}, prepare) {
+async function fixture(t: TestContext, data: object = {}, files: Record<string, string> = {}, prepare?: Prepare) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-gateway-')));
   const tree = join(base, 'tree');
   const store = join(base, 'runs');
   const grantStore = join(base, 'grants');
-  const sessions = [];
+  const sessions: { child: ChildProcess; closed: Promise<Exit> }[] = [];
   t.after(async () => {
     try {
       for (const { child, closed } of sessions) {
@@ -93,7 +105,7 @@ async function fixture(t, data = {}, files = {}, prepare) {
         await closed;
       }
       for (const name of (await readdir(store)).filter((file) => /^[a-f0-9-]{36}\.json$/.test(file))) {
-        const run = JSON.parse(await readFile(join(store, name), 'utf8'));
+        const run = stored(JSON.parse(await readFile(join(store, name), 'utf8')));
         assert.ok(run.processes.every(({ state }) => state === 'removed'), 'the supervisor drained its processes');
       }
     } finally {
@@ -108,28 +120,33 @@ async function fixture(t, data = {}, files = {}, prepare) {
   for (const [name, content] of Object.entries({ 'serve.cjs': app, ...files })) {
     await writeFile(join(tree, name), content);
   }
-  const extra = await prepare?.(base, tree);
+  const extra = (await prepare?.(base, tree)) || undefined;
   const authority = { launcher, grantStore, executableDirs: [dirname(process.execPath)] };
-  const { reviewId } = await reviewTrust({ tree }, authority);
+  const review: unknown = await reviewTrust({ tree }, authority);
+  assert.ok(review && typeof review === 'object' && 'reviewId' in review);
+  const { reviewId } = review;
+  assert.ok(typeof reviewId === 'string');
   await enrollTrust({ tree }, authority, reviewId);
-  function command(...args) {
+  function command(...args: string[]) {
     const child = spawn(process.execPath, [launcher, ...args, '--tree', tree, '--run-store', store], {
       env: { HOME: base, TMPDIR: base }, stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const first = Promise.withResolvers();
+    const first = Promise.withResolvers<unknown>();
     let stdout = '';
     let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (data) => {
+    child.stdout.setEncoding('utf8').on('data', (data: string) => {
       stdout += data;
       try { first.resolve(JSON.parse(stdout)); } catch {}
     });
-    child.stderr.setEncoding('utf8').on('data', (data) => { stderr += data; });
+    child.stderr.setEncoding('utf8').on('data', (data: string) => { stderr += data; });
     const watchdog = setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
     }, 30_000).unref();
-    const closed = once(child, 'close').then(([code]) => {
+    const closed = once(child, 'close').then(([code]: unknown[]): Exit => {
+      assert.ok(code === null || typeof code === 'number');
       clearTimeout(watchdog);
-      return { code, stderr, result: stdout && JSON.parse(stdout) };
+      const result: unknown = stdout && JSON.parse(stdout);
+      return { code, stderr, result };
     });
     sessions.push({ child, closed });
     return { ready: first.promise, closed };
@@ -138,9 +155,9 @@ async function fixture(t, data = {}, files = {}, prepare) {
     tree, store, extra, command, start: () => command('up', '--grant-store', grantStore),
     async up() {
       const session = this.start();
-      const result = await Promise.race([
+      const result = ready(await Promise.race([
         session.ready, session.closed.then(({ code, stderr }) => assert.fail(`up exited ${code}: ${stderr}`)),
-      ]);
+      ]));
       assert.equal(result.status, 'ready');
       assert.equal(result.listeners.length, 1);
       return { ...session, result, origin: result.listeners[0].origin };
@@ -148,13 +165,13 @@ async function fixture(t, data = {}, files = {}, prepare) {
   };
 }
 
-function tlsFiles(base, tree, san = 'IP:127.0.0.1') {
+function tlsFiles(base: string, tree: string, san = 'IP:127.0.0.1') {
   // Generate fresh P-256 keys without the variable prime search that can time out under load.
   // Node TLS rejects the explicit curve parameters and SHA-1 signatures some LibreSSL versions emit.
   const newKey = ['-sha256', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
     '-pkeyopt', 'ec_param_enc:named_curve', '-nodes'];
   const env = { HOME: base, TMPDIR: base, OPENSSL_CONF: join(base, 'openssl.cnf') };
-  const run = (...args) => execFileSync('/usr/bin/openssl', args, {
+  const run = (...args: string[]) => execFileSync('/usr/bin/openssl', args, {
     cwd: tree, env, stdio: 'pipe', timeout: 5_000, maxBuffer: 1024 * 1024,
   });
   return (async () => {
@@ -171,7 +188,7 @@ function tlsFiles(base, tree, san = 'IP:127.0.0.1') {
 
 const filesTLS = { cert: 'cert.pem', key: 'key.pem', ca: 'ca.pem' };
 
-function reply(url, options = {}, payload) {
+function reply(url: string, options: RequestOptions = {}, payload?: string): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const send = url.startsWith('https:') ? httpsRequest : request;
     const req = send(url, { agent: false, signal: AbortSignal.timeout(3_000), ...options }, async (res) => {
@@ -186,7 +203,7 @@ function reply(url, options = {}, payload) {
   });
 }
 
-test('TLS gateway speaks HTTP/2 to the client and HTTP/1.1 upstream, with strict authority and route precedence', async (t) => {
+void test('TLS gateway speaks HTTP/2 to the client and HTTP/1.1 upstream, with strict authority and route precedence', async (t) => {
   const f = await fixture(t, {
     instance: { listeners: { ui: { tls: filesTLS } } },
     routes: {
@@ -199,12 +216,14 @@ test('TLS gateway speaks HTTP/2 to the client and HTTP/1.1 upstream, with strict
   const client = connect(origin, { ca: f.extra });
   client.on('error', () => {});
   t.after(() => client.destroy());
-  async function h2(headers, body) {
+  async function h2(headers: OutgoingHttpHeaders, body?: string) {
     const stream = client.request(headers);
     stream.setEncoding('utf8');
-    const received = once(stream, 'response');
+    const received = new Promise<IncomingHttpHeaders>((resolve, reject) => {
+      stream.once('response', resolve).once('error', reject);
+    });
     stream.end(body);
-    const [head] = await received;
+    const head = await received;
     let text = '';
     for await (const chunk of stream) text += chunk;
     return { head, text };
@@ -215,40 +234,47 @@ test('TLS gateway speaks HTTP/2 to the client and HTTP/1.1 upstream, with strict
   assert.equal(response.head['x-sbx-run-id'], result.id);
   assert.equal(response.head['x-sbx-workload-token'], undefined);
   assert.equal(response.head['x-hop-response'], undefined);
-  const backend = JSON.parse(response.text);
+  const backend = echo(JSON.parse(response.text));
   assert.equal(backend.url, '/info?q=%2F&x=1&x=2');
   assert.equal(backend.version, '1.1');
   assert.equal(backend.method, 'POST');
   assert.equal(backend.body, 'a streamed note');
-  for (const name of ['x-forwarded-host', 'forwarded', 'x-sbx-run-id']) assert.equal(backend.headers[name], undefined);
+  for (const name of ['x-forwarded-host', 'forwarded', 'x-sbx-run-id']) assert.equal(Object.hasOwn(backend.headers, name), false);
   assert.equal((await h2({ ':authority': 'rival.invalid', ':path': '/api' })).head[':status'], 421);
   assert.equal((await reply(origin + '/api', { ca: f.extra, servername: '',
     checkServerIdentity: (_name, cert) => checkServerIdentity('127.0.0.1', cert),
     headers: { host: 'rival.invalid' } })).status, 421);
   assert.equal((await h2({ ':path': '/api/dials/hide?stay=1' })).head[':status'], 451);
   assert.equal((await h2({ ':path': '/apiculture' })).head[':status'], 404);
-  assert.equal(JSON.parse((await h2({ ':path': '/api/dials?empty=' })).text).url, '/?empty=');
-  assert.equal(JSON.parse((await h2({ ':path': '/api/other' })).text).url, '/other');
+  assert.equal(echo(JSON.parse((await h2({ ':path': '/api/dials?empty=' })).text)).url, '/?empty=');
+  assert.equal(echo(JSON.parse((await h2({ ':path': '/api/other' })).text)).url, '/other');
 });
 
-test('request bodies and response events arrive before either producer closes', async (t) => {
+function decoded(value: unknown): string {
+  assert.ok(value instanceof Uint8Array);
+  return new TextDecoder().decode(value);
+}
+
+void test('request bodies and response events arrive before either producer closes', async (t) => {
   const f = await fixture(t);
   const { origin } = await f.up();
   const events = await fetch(origin + '/events', { signal: AbortSignal.timeout(3_000) });
+  assert.ok(events.body);
   const reader = events.body.getReader();
   try {
-    assert.equal(new TextDecoder().decode((await reader.read()).value), 'data: first\n\n');
+    assert.equal(decoded((await reader.read()).value), 'data: first\n\n');
     await writeFile(join(f.tree, 'release'), 'go');
-    assert.equal(new TextDecoder().decode((await reader.read()).value), 'data: last\n\n');
+    assert.equal(decoded((await reader.read()).value), 'data: last\n\n');
     assert.equal((await reader.read()).done, true);
   } finally {
     await reader.cancel();
   }
   await unlink(join(f.tree, 'release'));
   const cancelled = await fetch(origin + '/events', { signal: AbortSignal.timeout(3_000) });
+  assert.ok(cancelled.body);
   const pending = cancelled.body.getReader();
   try {
-    assert.equal(new TextDecoder().decode((await pending.read()).value), 'data: first\n\n');
+    assert.equal(decoded((await pending.read()).value), 'data: first\n\n');
   } finally {
     await pending.cancel();
   }
@@ -256,21 +282,23 @@ test('request bodies and response events arrive before either producer closes', 
   while (!(await readdir(f.tree)).includes('disconnected') && Date.now() < deadline) await delay(20);
   assert.equal(await readFile(join(f.tree, 'disconnected'), 'utf8'), 'yes');
   const sent = request(origin + '/stream-body', { method: 'POST', agent: false, signal: AbortSignal.timeout(3_000) });
-  const response = once(sent, 'response');
+  const response = new Promise<IncomingMessage>((resolve, reject) => {
+    sent.once('response', resolve).once('error', reject);
+  });
   try {
     sent.write('first');
-    const [stream] = await response;
+    const stream = await response;
     const iterator = stream[Symbol.asyncIterator]();
-    assert.equal((await iterator.next()).value.toString(), 'first');
+    assert.equal(decoded((await iterator.next()).value), 'first');
     sent.end('last');
-    assert.equal((await iterator.next()).value.toString(), 'last');
+    assert.equal(decoded((await iterator.next()).value), 'last');
     assert.equal((await iterator.next()).done, true);
   } finally {
     sent.destroy();
   }
 });
 
-test('explicit CA verifies the WebSocket TLS stream and a cross-origin upgrade is refused', async (t) => {
+void test('explicit CA verifies the WebSocket TLS stream and a cross-origin upgrade is refused', async (t) => {
   const f = await fixture(t, {
     instance: { listeners: { ui: { hostLabel: 'violet', tls: { provider: {
       argv: [process.execPath, 'provider.cjs'], output: { cert: 'file', key: 'file', ca: 'file' },
@@ -286,7 +314,7 @@ test('explicit CA verifies the WebSocket TLS stream and a cross-origin upgrade i
   const { origin, result } = await f.up();
   const url = new URL(origin);
   assert.match(url.hostname, /^[a-f0-9-]+\.violet\.localhost$/);
-  async function upgrade(webOrigin) {
+  async function upgrade(webOrigin: string) {
     const socket = createConnection({ host: '127.0.0.1', port: Number(url.port), servername: url.hostname, ca: f.extra,
       ALPNProtocols: ['http/1.1'] });
     socket.setTimeout(3_000, () => socket.destroy(new Error('Upgrade timed out')));
@@ -316,10 +344,10 @@ test('explicit CA verifies the WebSocket TLS stream and a cross-origin upgrade i
   assert.match((await upgrade('https://rival.invalid')).toString(), /^HTTP\/1\.1 403 /);
   const check = await f.command('check', result.id).closed;
   assert.equal(check.code, 0, check.stderr);
-  assert.equal(check.result.checks[0].status, 'passed');
+  assert.equal(checks(check.result).checks[0].status, 'passed');
 });
 
-test('port ownership serves an unmodified HTTP and WebSocket app through the gateway', async (t) => {
+void test('port ownership serves an unmodified HTTP and WebSocket app through the gateway', async (t) => {
   const f = await fixture(t, {
     services: { lamp: { ...web, argv: [process.execPath, 'serve.cjs', ref('services.lamp.hostPort')] } },
     routes: { app: prefix('/', { websocket: true }) },
@@ -359,17 +387,17 @@ test('port ownership serves an unmodified HTTP and WebSocket app through the gat
   }
 });
 
-test('a certificate with the wrong name fails before the origin is advertised', async (t) => {
+void test('a certificate with the wrong name fails before the origin is advertised', async (t) => {
   const f = await fixture(t, { instance: { listeners: { ui: { tls: filesTLS } } } }, {},
     (base, tree) => tlsFiles(base, tree, 'DNS:rival.invalid'));
   const stopped = await f.start().closed;
   assert.equal(stopped.code, 1, stopped.stderr);
-  const { error } = JSON.parse(stopped.stderr);
+  const { error } = failure(JSON.parse(stopped.stderr));
   assert.equal(error.code, 'TLS_IDENTITY');
   assert.equal(error.step, 'ui');
 });
 
-test('preflight refuses a build output that contains listener TLS files', async (t) => {
+void test('preflight refuses a build output that contains listener TLS files', async (t) => {
   const f = await fixture(t, {
     instance: { listeners: { ui: { tls: { cert: 'tls/cert.pem', key: 'tls/key.pem', ca: 'tls/ca.pem' } } } },
     jobs: { compile: { argv: [process.execPath, 'compile.cjs'], stage: 'build', inputs: ['dial.txt'],
@@ -380,11 +408,11 @@ test('preflight refuses a build output that contains listener TLS files', async 
   });
   const stopped = await f.start().closed;
   assert.equal(stopped.code, 2, stopped.stderr);
-  assert.match(JSON.parse(stopped.stderr).error.message, /build output cannot contain/);
+  assert.match(failure(JSON.parse(stopped.stderr)).error.message, /build output cannot contain/);
   assert.deepEqual(await readdir(f.store), []);
 });
 
-test('bounded checks use owned identities and fixture exports without exposing synthetic credentials', async (t) => {
+void test('bounded checks use owned identities and fixture exports without exposing synthetic credentials', async (t) => {
   const f = await fixture(t, {
     services: {
       lamp: { ...web, addEnv: { DIAL_PASS: ref('services.login.outputs.pass') } },
@@ -421,28 +449,30 @@ test('bounded checks use owned identities and fixture exports without exposing s
   const started = await f.up();
   const other = await f.up();
   assert.notEqual(other.result.generation, started.result.generation);
-  await writeFile(join(f.tree, 'other-origin'), other.result.endpoints.find(({ workload }) => workload === 'lamp').origin);
+  const lamp = other.result.endpoints.find(({ workload }) => workload === 'lamp');
+  assert.ok(lamp);
+  await writeFile(join(f.tree, 'other-origin'), lamp.origin);
   const { id } = started.result;
   const check = await f.command('check', id).closed;
   assert.equal(check.code, 1, check.stderr);
-  assert.equal(check.result.id, id);
-  assert.deepEqual(check.result.checks.map(({ id, status, code }) => [id, status, code]), [
+  assert.equal(checks(check.result).id, id);
+  assert.deepEqual(checks(check.result).checks.map(({ id, status, code }) => [id, status, code]), [
     ['anonymous', 'passed', undefined], ['signedIn', 'passed', undefined],
     ['proxied', 'passed', undefined], ['proxiedViaGateway', 'passed', undefined], ['timed', 'failed', 'CHECK_TIMEOUT'],
   ]);
-  assert.equal(check.result.checks[0].actualStatus, 401);
-  assert.equal((await f.command('ls').closed).result.runs[0].status, 'ready');
+  assert.equal(checks(check.result).checks[0].actualStatus, 401);
+  assert.equal(listing((await f.command('ls').closed).result).runs[0].status, 'ready');
   assert.doesNotMatch(JSON.stringify(check), /invented-violet-pass/);
-  assert.doesNotMatch((await f.command('logs', id).closed).result.text, /invented-violet-pass/);
+  assert.doesNotMatch(logs((await f.command('logs', id).closed).result).text, /invented-violet-pass/);
   const down = await f.command('down', id).closed;
   assert.equal(down.code, 0, down.stderr);
-  assert.ok(down.result.record.processes.every(({ state }) => state === 'removed'));
+  assert.ok(removed(down.result).record.processes.every(({ state }) => state === 'removed'));
   assert.equal((await started.closed).code, 0);
   await assert.rejects(reply(started.origin + '/ready'), { code: 'ECONNREFUSED' });
   assert.equal((await reply(other.origin + '/ready')).status, 200);
 });
 
-test('invalid fixture exports stop consumers before launch', async (t) => {
+void test('invalid fixture exports stop consumers before launch', async (t) => {
   const f = await fixture(t, {
     services: {
       lamp: { ...web, addEnv: { DIAL: ref('services.issuer.outputs.number') } },
@@ -455,15 +485,16 @@ test('invalid fixture exports stop consumers before launch', async (t) => {
   ` });
   const stopped = await f.start().closed;
   assert.equal(stopped.code, 1, stopped.stderr);
-  const { error } = JSON.parse(stopped.stderr);
+  const { error } = failure(JSON.parse(stopped.stderr));
   assert.equal(error.code, 'FIXTURE_EXPORT');
   assert.equal(error.step, 'issuer');
-  const record = JSON.parse(await readFile(join(f.store, error.runId + '.json'), 'utf8'));
+  assert.ok(error.runId);
+  const record = stored(JSON.parse(await readFile(join(f.store, error.runId + '.json'), 'utf8')));
   assert.equal(record.processes.length, 1);
-  assert.equal(record.processes[0].state, 'removed');
+  assert.equal(record.processes[0]?.state, 'removed');
 });
 
-test('a reload changes the upstream generation while the listener stays open', async (t) => {
+void test('a reload changes the upstream generation while the listener stays open', async (t) => {
   const f = await fixture(t, { services: { lamp: { ...web, watch: ['dial.txt'] } } }, { 'dial.txt': 'violet' });
   const started = await f.up();
   assert.equal((await reply(started.origin + '/appearance')).body, 'violet');
@@ -472,10 +503,96 @@ test('a reload changes the upstream generation while the listener stays open', a
   let current;
   do {
     await delay(80);
-    current = (await f.command('ls').closed).result.runs[0];
+    current = listing((await f.command('ls').closed).result).runs[0];
   } while (current.workloads.lamp?.generation === started.result.workloads.lamp.generation && Date.now() < deadline);
   assert.notEqual(current.workloads.lamp.generation, started.result.workloads.lamp.generation);
   assert.notEqual(current.endpoints[0].port, started.result.endpoints[0].port);
   assert.equal(current.listeners[0].origin, started.origin);
   assert.equal((await reply(started.origin + '/appearance')).body, 'indigo');
+});
+
+const listener = { id: 'ui', location: { file: 'sandbox.yaml' } };
+const identity = { id: 'fixture', generation: 'one' };
+
+void test('gateway refuses invalid TLS material before binding', async () => {
+  await assert.rejects(startGateway(listener, [], identity, { cert: 'invalid', key: 'invalid', ca: 'invalid' },
+    () => undefined, AbortSignal.timeout(3000)), { code: 'TLS_CONFIG', step: 'ui' });
+});
+
+void test('gateway routes locally and limits identity headers on refusals', async t => {
+  const gateway = await startGateway(listener, [
+    { listener: 'other', target: 'unused', match: { kind: 'prefix', path: '/' } },
+    { listener: 'ui', target: 'missing', match: { kind: 'prefix', path: '/app' } },
+    { listener: 'ui', target: 'old', match: { kind: 'exact', path: '/app/old' } },
+    { listener: 'ui', target: 'failed', match: { kind: 'exact', path: '/app/failed' } },
+    { listener: 'ui', target: 'reject', match: { kind: 'exact', path: '/app/deny' }, reject: 451 },
+  ], identity, undefined, async target => {
+    if (target === 'old') return { current: () => false, failure: () => 'ENDPOINT_OWNERSHIP', port: 0 };
+    if (target === 'failed') throw new Error('private details');
+    return undefined;
+  }, AbortSignal.timeout(3000));
+  t.after(() => gateway.close());
+  for (const [path, status, id, error] of [
+    ['//invalid', 400, undefined, undefined],
+    ['/application', 404, identity.id, undefined],
+    ['/app/deny?q=1', 451, identity.id, undefined],
+    ['/app', 503, undefined, undefined],
+    ['/app/old', 503, identity.id, 'ENDPOINT_OWNERSHIP'],
+    ['/app/failed', 503, undefined, undefined],
+  ] as const) {
+    const response = await reply(gateway.origin + path);
+    assert.equal(response.status, status, path);
+    assert.equal(response.headers['x-sbx-run-id'], id, path);
+    assert.equal(response.headers['x-sbx-error-code'], error, path);
+    assert.equal(response.body, '');
+  }
+});
+
+void test('loopback forwarding strips hop headers, preserves query bytes and rechecks target ownership', async t => {
+  let current = true;
+  let failure: string | undefined;
+  const upstream = createServer((req, res) => {
+    if (req.url === '/lost') {
+      current = false;
+      failure = 'ENDPOINT_OWNERSHIP';
+    }
+    if (req.url === '/reset') {
+      req.socket.destroy();
+      return;
+    }
+    res.writeHead(202, { connection: 'x-private', 'x-private': 'internal', 'x-sbx-run-id': 'other' });
+    res.end([req.url, req.headers['x-private'], req.headers['x-forwarded-for']].join('|'));
+  });
+  const binding = await openLoopback(upstream);
+  t.after(() => binding.close());
+  const gateway = await startGateway(listener, [
+    { listener: 'ui', target: 'app', match: { kind: 'prefix', path: '/app' }, stripPrefix: true },
+  ], identity, undefined, () => ({
+    port: binding.port, origin: 'http://127.0.0.1:' + binding.port, current: () => current, failure: () => failure,
+  }), AbortSignal.timeout(3000));
+  t.after(() => gateway.close());
+  const base = gateway.origin + '/app';
+  const response = await reply(base + '?q=%2F&x=', {
+    headers: { connection: 'x-private', 'x-private': 'hidden', 'x-forwarded-for': 'not-forwarded' },
+  });
+  assert.equal(response.status, 202);
+  assert.equal(response.headers['x-private'], undefined);
+  assert.equal(response.headers['x-sbx-run-id'], identity.id);
+  assert.equal(response.body, '/?q=%2F&x=||');
+  assert.equal((await reply(base + '/reset')).status, 502);
+  const lost = await reply(base + '/lost');
+  assert.equal(lost.status, 503);
+  assert.equal(lost.headers['x-sbx-error-code'], 'ENDPOINT_OWNERSHIP');
+  assert.equal(lost.body, '');
+});
+
+void test('TLS options pin the loopback port and use the managed host for certificate identity', () => {
+  const ip = requestOptions(new URL('https://127.0.0.1:8443/check'), { port: 443 });
+  assert.equal(ip.servername, '');
+  const managed = requestOptions(new URL('https://one.ui.localhost:8443/check?q=1'), { port: 9040, ca: 'test' });
+  assert.deepEqual([managed.hostname, managed.port, managed.servername, managed.ca, managed.rejectUnauthorized, managed.path],
+    ['127.0.0.1', 9040, 'one.ui.localhost', 'test', true, '/check?q=1']);
+  const plain = requestOptions(new URL('http://one.ui.localhost/'), { port: 9040 });
+  assert.equal(plain.servername, undefined);
+  assert.equal(plain.ca, undefined);
 });
