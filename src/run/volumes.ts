@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { defaultRunStore } from '../stores.js';
 import { openRunStore } from '../store/index.js';
 import { engineFlags, resolveProviders } from '../wiring/index.ts';
-import { readOverlay } from '../plan/config.js';
+import { readOverlay } from '../plan/config.ts';
 import { RunError } from './errors.ts';
 import { scopedTree } from './store.js';
 import { volumeIntent, verifyVolume, volumeKey, type VolumeIdentity, type VolumeJournal,

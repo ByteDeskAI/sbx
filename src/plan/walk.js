@@ -1,4 +1,4 @@
-import { entries } from './config.js';
+import { entries } from './config.ts';
 
 // The one walk over a compiled plan. It visits every part in a fixed order: workloads, inputs, listeners,
 // routes, checks, jobs, identities, then the capabilities and the inventory, which repeat plan data.

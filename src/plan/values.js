@@ -1,5 +1,5 @@
 import { isExpression } from '../compose/fields.ts';
-import { entries, fail, own, projectPath } from './config.js';
+import { entries, fail, own, projectPath } from './config.ts';
 import { coerceCliInputValue } from './expand.js';
 
 const intrinsicTypes = {

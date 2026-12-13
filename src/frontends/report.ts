@@ -6,7 +6,7 @@ interface Report {
   source: { file: string | null; frontend: string | null; tool: (Tool & {version: string | null}) | null };
 }
 interface Selection {tree?: string; config?: string}
-import { readOverlay } from '../plan/config.js';
+import { readOverlay } from '../plan/config.ts';
 import { readTree } from '../tree.ts';
 import { toolVersion } from './index.ts';
 

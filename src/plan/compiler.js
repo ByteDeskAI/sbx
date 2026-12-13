@@ -6,7 +6,7 @@ import { inventoryVersion } from '../inventory.ts';
 import { selectPlugin } from '../plugins/provider.ts';
 import { loadRecipes } from '../recipes/index.ts';
 import { readTree } from '../tree.ts';
-import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.js';
+import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.ts';
 import { compileEngineOptions } from './engines.js';
 import { classifyEnvironment, coverEnvFiles, makeEnvironmentRules } from './environment.js';
 import { expandOverlay, parseCliInputs, resolvePositiveSelection } from './expand.js';

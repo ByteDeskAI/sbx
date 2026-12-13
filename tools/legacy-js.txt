@@ -8,7 +8,6 @@ src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
 src/plan/compiler.js
-src/plan/config.js
 src/plan/engines.js
 src/plan/environment.js
 src/plan/expand.js
