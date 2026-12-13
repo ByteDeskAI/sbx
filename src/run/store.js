@@ -7,7 +7,7 @@ import { isWithin, readText } from '../files.js';
 import { ownedDirectory, sameIdentity } from '../trust/identity.js';
 import { RunError } from './errors.ts';
 import { runId, uuidPattern } from '../domain/identity.ts';
-import { validateVolume } from './volume-registry.js';
+import { validateVolume } from './volume-registry.ts';
 
 export const runVersion = 1;
 export { uuidPattern };
@@ -207,7 +207,7 @@ export async function openRunStore(input, { initialize = false, create = false, 
     /**
      * @template T
      * @param {string} key
-     * @param {(journal: import('./volume-registry.js').VolumeJournal) => Promise<T>} effect
+     * @param {(journal: import('./volume-registry.ts').VolumeJournal) => Promise<T>} effect
      * @returns {Promise<T>}
      */
     async withVolume(key, effect) {

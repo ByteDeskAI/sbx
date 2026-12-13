@@ -7,7 +7,7 @@ import { openRunStore } from '../store/index.js';
 import { withApprovedPlan } from '../trust/index.js';
 import { callControl } from './control.js';
 import { RunError } from './errors.ts';
-import { acquireVolume, releaseVolume, verifyVolume, volumeIntent, volumeKey } from './volume-registry.js';
+import { acquireVolume, releaseVolume, verifyVolume, volumeIntent, volumeKey } from './volume-registry.ts';
 import { createEvents, runEmitter } from './events.js';
 import { isProcessIdentity, kinds, marks, objectName, runVersion, scopedTree, selectRun } from './store.js';
 import { launchContainers } from './containers.js';
@@ -78,7 +78,7 @@ async function move(store, record, to, emit, reason = null) {
 }
 
 function journalController(store, record, engine, emit, plan) {
-  /** @type {Map<string, import('./volume-registry.js').VolumeRecord>} */
+  /** @type {Map<string, import('./volume-registry.ts').VolumeRecord>} */
   const attached = new Map();
   async function checkAttachment(volume) {
     const retained = attached.get(volume);

@@ -5,10 +5,10 @@ import { engineFlags, resolveProviders } from '../wiring/index.js';
 import { readOverlay } from '../plan/config.js';
 import { RunError } from './errors.ts';
 import { scopedTree } from './store.js';
-import { volumeIntent, verifyVolume, volumeKey } from './volume-registry.js';
+import { volumeIntent, verifyVolume, volumeKey } from './volume-registry.ts';
 
 /**
- * @typedef {import('./volume-registry.js').VolumeRecord} VolumeRecord
+ * @typedef {import('./volume-registry.ts').VolumeRecord} VolumeRecord
  * @typedef {{tree?:string, profile?:string, 'run-store'?:string, 'docker-socket'?:string, confirm?:string}} VolumeOptions
  * @typedef {{source:string, id:string, profile:string|null, lease:string|null, state:'pending'|'retained'|'attached'}} VolumeSummary
  * @typedef {{version:1, volumes:VolumeSummary[], removed?:string}} VolumeReport

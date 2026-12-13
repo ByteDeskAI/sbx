@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openRunStore } from '../src/run/store.js';
-import { acquireVolume, releaseVolume, volumeKey } from '../src/run/volume-registry.js';
+import { acquireVolume, releaseVolume, volumeKey } from '../src/run/volume-registry.ts';
 
 test('volume leases survive reopening, never enter run GC and cannot be stolen', async (t) => {
   const path = await realpath(await mkdtemp(join(tmpdir(), 'sbx-registry-')));
@@ -15,10 +15,10 @@ test('volume leases survive reopening, never enter run GC and cannot be stolen',
   const key = volumeKey(scope);
   const owner = randomUUID();
   const other = randomUUID();
-  /** @type {import('../src/run/volume-registry.js').VolumeIdentity | null} */
+  /** @type {import('../src/run/volume-registry.ts').VolumeIdentity | null} */
   let live = null;
   let creates = 0;
-  /** @type {import('../src/run/volume-registry.js').VolumeBackend} */
+  /** @type {import('../src/run/volume-registry.ts').VolumeBackend} */
   const backend = {
     async create({ name, marks }) {
       creates++;

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { openRunStore } from '../src/run/store.js';
-import { volumeIntent, volumeKey } from '../src/run/volume-registry.js';
+import { volumeIntent, volumeKey } from '../src/run/volume-registry.ts';
 import { manageVolumes } from '../src/run/volumes.js';
 
 test('only a matching inactive volume can be removed with its exact confirmation ID', async (t) => {
