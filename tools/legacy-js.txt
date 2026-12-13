@@ -8,6 +8,5 @@ test/mount.test.js
 test/package.test.js
 test/ports.test.js
 test/runtime.test.js
-test/state.test.js
 test/trust.test.js
 test/wiring.test.js
