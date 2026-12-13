@@ -9,8 +9,8 @@ password for each run. A job receives it, and `sbx logins` shows it.
   `${generated.db-password}`.
 - `db/001-schema.sql` creates the tables. The mount puts it in `/docker-entrypoint-initdb.d`, where the official
   image runs it once. A real app would run a migration job instead and need no mount.
-- `server.js` is a stub app that receives `DATABASE_URL`.
-- `scripts/create-test-login.js` is a stub job. A real one would hash the password and insert the account.
+- `server.mts` is a stub app that receives `DATABASE_URL`.
+- `scripts/create-test-login.mts` is a stub job. A real one would hash the password and insert the account.
 
 ## Commands
 

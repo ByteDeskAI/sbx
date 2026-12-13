@@ -12,7 +12,7 @@ import { relative, resolve, sep } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { confinedPath } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
-import { loadRecipes, matchRecipe } from '../recipes/index.js';
+import { loadRecipes, matchRecipe } from '../recipes/index.ts';
 import { readTree } from '../tree.ts';
 import { composeDetector } from './detectors/compose.ts';
 import { ciDetectors } from './detectors/ci-services.ts';
@@ -87,10 +87,8 @@ async function services(root: string, warn: (issue: Warning) => void): Promise<L
   // Names a service after its recipe, or after the image itself when no recipe knows it.
   return (image) => {
     const { name, tag } = imageParts(image);
-    const recipe: unknown = match(image);
-    const service = recipe && typeof recipe === 'object' && 'image' in recipe && typeof recipe.image === 'string'
-      ? recipe.image : name;
-    return service && name ? { service, version: tagVersion(tag), image, recipe: Boolean(recipe) } : undefined;
+    const recipe = match(image);
+    return name ? { service: recipe?.image ?? name, version: tagVersion(tag), image, recipe: Boolean(recipe) } : undefined;
   };
 }
 
