@@ -1,5 +1,5 @@
 import { fact } from '../facts.ts';
-import { dirname, eachFile, lines, workloadId } from '../text.js';
+import { dirname, eachFile, lines, workloadId } from '../text.ts';
 
 // A Procfile names process types and the command that starts each one. By convention the `web`
 // process listens on the port given in PORT.

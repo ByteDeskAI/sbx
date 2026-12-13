@@ -10,7 +10,7 @@ import { fact, isFact, isReport, kinds, redact, tiers } from '../src/detect/fact
 import { isIgnored, matcher, parseIgnore } from '../src/detect/ignore.ts';
 import { createDetectorRegistry, defaultLimits, detect, detectors, mergeFacts } from '../src/detect/index.js';
 import { secretReason, templateKeys } from '../src/detect/scan.ts';
-import { parseToml } from '../src/detect/text.js';
+import { parseToml } from '../src/detect/text.ts';
 import { readInventory } from '../src/inventory.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
