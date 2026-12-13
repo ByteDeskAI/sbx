@@ -85,8 +85,6 @@ src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js
 src/run/checks.js
-src/run/child-guard.js
-src/run/child-monitor.js
 src/run/cli.js
 src/run/containers.js
 src/run/control.js
@@ -100,7 +98,6 @@ src/run/logs.js
 src/run/ownership.js
 src/run/preflight.js
 src/run/probes.js
-src/run/processes.js
 src/run/providers.js
 src/run/runtime.js
 src/run/stages/builds.js
