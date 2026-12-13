@@ -107,7 +107,8 @@ function appDecision(facts) {
  * A report with open decisions or reached limits is still a complete, valid report.
  */
 export async function detect({
-  tree = process.cwd(), app, envTemplates = false, limits: overrides, suggest = false, suggestFiles = [], machine, agentLimits,
+  tree = process.cwd(), app, envTemplates = false, limits: overrides, suggest = false, suggestFiles = [],
+  harness, harnessOrFirstAvailable, machine, agentLimits,
 } = {}, registry = detectors) {
   const workspace = await readTree(tree);
   const selected = await appPath(workspace.root, app);
@@ -175,7 +176,9 @@ export async function detect({
   let agent;
   if (suggest === true) {
     const { suggestFacts } = await import('../agent/suggest.js');
-    const suggested = await suggestFacts({ root: workspace.root, scan, allow: suggestFiles, machine, limits: agentLimits });
+    const suggested = await suggestFacts({
+      root: workspace.root, scan, allow: suggestFiles, harness, harnessOrFirstAvailable, machine, limits: agentLimits,
+    });
     facts.push(...suggested.facts);
     warnings.push(...suggested.warnings);
     ({ agent } = suggested);

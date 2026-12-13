@@ -1,7 +1,7 @@
 import { failures, list, text } from './options.js';
 
 const scope = '[--grant-store <directory>] [--tree <directory>]';
-const plan = `${scope} [--compose <file>]\n      [--config <file>] [--profile <name>]`;
+const plan = `${scope} [--compose <file>]\n      [--config <file>] [--profile <name>] [--input <name=value>]...`;
 
 export const trustCommands = [{
   type: 'trust',
@@ -11,7 +11,7 @@ export const trustCommands = [{
     `trust revoke ${scope}`,
   ],
   options: {
-    'grant-store': text, 'plugin-store': text, tree: text, compose: text, config: text, profile: text,
+    'grant-store': text, 'plugin-store': text, tree: text, compose: text, config: text, profile: text, input: list,
     'linked-root': list, 'exec-dir': list,
   },
   positionals: { min: 1 },
@@ -20,7 +20,7 @@ export const trustCommands = [{
   // family by tree alone.
   validate: (values, [action]) =>
     (['review', 'enroll'].includes(action) || !(values['linked-root'] || values['exec-dir'])) &&
-    !(action === 'revoke' && (values.compose || values.config || values.profile || values['plugin-store'])),
+    !(action === 'revoke' && (values.compose || values.config || values.profile || values.input || values['plugin-store'])),
   async execute({ values, positionals: [action], launcher }) {
     const { trustCommand } = await import('../trust/cli.js');
     return trustCommand(action, values, launcher);

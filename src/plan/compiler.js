@@ -9,9 +9,10 @@ import { readTree } from '../tree.js';
 import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.js';
 import { compileEngineOptions } from './engines.js';
 import { classifyEnvironment, coverEnvFiles, makeEnvironmentRules } from './environment.js';
+import { expandOverlay, parseCliInputs, resolvePositiveSelection } from './expand.js';
 import { checkGraph, runnable } from './graph.js';
 import {
-  compileChecks, compileJobs, compileListeners, compileOutputs, compileRoutes, compileWorkloadValues, readListeners,
+  compileChecks, compileJobs, compileListeners, compileOutputs, compileRoutes, compileWorkloadValues, matchRouteTarget, readListeners,
 } from './runtime.js';
 import { compileInputs, valueCompiler } from './values.js';
 import { walkPlan } from './walk.js';
@@ -58,17 +59,19 @@ function capabilities(plan) {
 // `--plugin-store` flag, and the trust preflight adds the versions the grant approved. Every
 // plug-in the plan uses besides its reader is listed under `plugins`, so a grant can pin it.
 export async function compilePlan({
-  tree = process.cwd(), compose, config: requestedConfig, profile, draft = false, 'plugin-store': pluginStore,
+  tree = process.cwd(), compose, config: requestedConfig, profile, input, draft = false, 'plugin-store': pluginStore,
   plugins = { store: pluginStore },
 } = {}) {
   const workspace = await readTree(tree);
   plugins = { roots: [workspace.root], ...plugins };
   const used = new Map();
   const use = (...items) => items.forEach((plugin) => used.set(plugin.name, plugin));
-  const config = await readOverlay(workspace.root, requestedConfig);
+  const rawConfig = await readOverlay(workspace.root, requestedConfig);
+  const cliInputs = parseCliInputs(input);
+  const { config, effectiveProfile, defaultProfile, profileSpecs } = expandOverlay(rawConfig, profile);
   const [inventory, origins] = await createInventory(workspace, config, compose, plugins);
   const defaults = config.data.defaults ?? (inventory.source.kind === 'compose' ? 'compose-local' : 'explicit');
-  const { selected, profiles } = planProfiles(config, inventory, profile);
+  const { selected, profiles } = planProfiles(config, inventory, effectiveProfile, profileSpecs);
   const issues = [];
   const plans = new Map();
   const declaredVolumes = new Set(inventory.storage.map(({ id }) => id));
@@ -86,7 +89,16 @@ export async function compilePlan({
     }
     coverEnvFiles(source, config, active, issues);
   }
-  const inputs = await compileInputs(config, workspace.root);
+  const inputs = await compileInputs(config, workspace.root, {
+    profileInputs: selected.inputs ?? {},
+    cliInputs,
+    profileName: selected.name ?? null,
+  });
+  // Also validate unselected profiles' input values so mistakes in another profile fail up front.
+  for (const [pName, p] of profiles) {
+    if (!pName || pName === selected.name || !Object.keys(p.inputs ?? {}).length) continue;
+    await compileInputs(config, workspace.root, { profileInputs: p.inputs, profileName: pName });
+  }
   const listeners = readListeners(config);
   const identities = Object.keys(config.data.identities ?? {}).sort();
   const values = valueCompiler(plans, inputs, listeners, new Set(identities), { generated: config.version === detectedVersion });
@@ -107,21 +119,72 @@ export async function compilePlan({
   await compileListeners(listeners, config, values, workspace.root);
   compileWorkloadValues(plans, values);
   compileOutputs(plans, values);
-  const jobs = await compileJobs(config, plans, inputs, workspace, selected, sources, recipes, plugins, use);
-  checkGraph(plans, inventory.workloads, profiles, selected, config);
-  const routes = compileRoutes(config, plans, sources, listeners, profiles, selected);
-  const checks = compileChecks(config, values);
-  for (const check of checks) {
-    // A check names its runner. Only the machine installs one, and only a tested one is used.
-    if (check.runner) use((await selectPlugin('check', check.runner, { ...plugins, location: check.location })).plugin);
-    for (const edge of check.references) {
-      if (!plans.get(edge.target)?.active) fail('INVALID_REFERENCE', 'A check requires an endpoint available in the selected profile.', edge.location);
+  let jobs = await compileJobs(config, plans, inputs, workspace, selected, sources, recipes, plugins, use);
+  for (const p of profiles.values()) {
+    if (!p.positive) continue;
+    const resolved = resolvePositiveSelection(p, plans, config.data.jobs);
+    p.activeIds = resolved.activeIds;
+    p.provenance = resolved.provenance;
+  }
+  if (selected.positive) {
+    for (const plan of plans.values()) {
+      plan.active = selected.activeIds.has(plan.id) && plan.run !== 'exclude';
+      if (selected.provenance.has(plan.id)) plan.selection = selected.provenance.get(plan.id);
     }
+    jobs = jobs.map((job) => {
+      const enabledInput = job.enabledBy ? inputs.get(job.enabledBy) : undefined;
+      const enabled = enabledInput ? (enabledInput.value ?? enabledInput.default) : undefined;
+      const active = selected.activeIds.has(job.id);
+      const status = !active ? 'inactive' : enabled === false ? 'skipped' : job.enabledBy && enabled === undefined ? 'conditional' : 'planned';
+      return { ...job, status };
+    });
+  }
+  checkGraph(plans, inventory.workloads, profiles, selected, config);
+  const { routes, allRoutes } = compileRoutes(config, plans, sources, listeners, profiles, selected);
+  const rawChecks = compileChecks(config, values);
+  const scopedChecks = config.version === detectedVersion;
+  const checks = [];
+  for (const { requiredServices, ...check } of rawChecks) {
+    if (check.runner) use((await selectPlugin('check', check.runner, { ...plugins, location: check.location })).plugin);
+    for (const serviceId of requiredServices) {
+      if (!plans.has(serviceId)) fail('INVALID_REFERENCE', `Check "${check.id}" names unknown service "${serviceId}".`, check.location);
+    }
+    const routeTarget = matchRouteTarget(check.url, allRoutes);
+    const needed = [...new Set([
+      ...check.references.map((edge) => edge.target),
+      ...requiredServices,
+      ...(routeTarget ? [routeTarget] : []),
+    ])];
+    if (!scopedChecks) {
+      for (const edge of check.references) {
+        if (!plans.get(edge.target)?.active) fail('INVALID_REFERENCE', 'A check requires an endpoint available in the selected profile.', edge.location);
+      }
+      checks.push(check);
+      continue;
+    }
+    if (needed.every((targetId) => plans.get(targetId)?.active)) {
+      checks.push(check);
+    }
+  }
+  const selectedInputs = {};
+  for (const [key, spec] of inputs) {
+    if (spec.value !== undefined) selectedInputs[key] = spec.value;
   }
   const plan = {
     version: planVersion, valid: true, inventory, defaults, issues, overlay: config.file,
     ...(config.frontend && { frontend: config.frontend }),
-    profile: { name: selected.name ?? null, sourceProfiles: selected.sourceProfiles, include: selected.include, omit: selected.omit },
+    profile: {
+      name: selected.name ?? null,
+      ...(defaultProfile !== null && { defaultProfile }),
+      ...(selected.positive && {
+        services: selected.directServices,
+        ...(selected.directJobs !== null && { jobs: selected.directJobs }),
+      }),
+      ...(Object.keys(selectedInputs).length && { inputs: selectedInputs }),
+      sourceProfiles: selected.sourceProfiles,
+      include: selected.include,
+      omit: selected.omit,
+    },
     workloads: workloads.map(({ locations, ...workload }) => workload), inputs: Object.fromEntries(inputs), instance: {
       ttlSeconds: config.data.instance?.ttlSeconds,
       expireWhenTreeVanishes: config.data.instance?.expireWhenTreeVanishes,

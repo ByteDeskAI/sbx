@@ -4,6 +4,7 @@ import { pluginCommands } from './plugin.js';
 import { recipeCommands } from './recipes.js';
 import { createCommandRegistry } from './registry.js';
 import { runCommands } from './run.js';
+import { spiCommands } from './spi.js';
 import { trustCommands } from './trust.js';
 import { wiringCommands } from './wiring.js';
 
@@ -14,6 +15,7 @@ export { createCommandRegistry } from './registry.js';
 // Help lists the commands in this order.
 export const builtinCommands = [
   ...planCommands, ...trustCommands, ...runCommands, ...recipeCommands, ...wiringCommands, ...detectCommands, ...pluginCommands,
+  ...spiCommands,
 ];
 
 export const commands = createCommandRegistry();

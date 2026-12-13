@@ -1,0 +1,76 @@
+{
+  "spiVersion": "0.2",
+  "plugin": "@ryanhelms/sbx",
+  "version": "0.1.0-alpha.1",
+  "provides": [
+    {
+      "contract": "context-provider@1",
+      "contractVersion": "1.0.0",
+      "id": "sbx-context",
+      "priority": 80,
+      "cardinality": "collection",
+      "features": ["collect", "budget-aware"],
+      "transports": ["exec"],
+      "description": "Injects active disposable sandbox run IDs, gateway listener origins, and loopback workload endpoints into coding harness sessions."
+    }
+  ],
+  "consumes": [
+    {
+      "contract": "harness-discovery@1",
+      "cardinality": "singleton",
+      "contractRange": "^1.0.0",
+      "required": false,
+      "requiredFeatures": ["detect"]
+    },
+    {
+      "contract": "harness-catalog@1",
+      "cardinality": "collection",
+      "contractRange": "^1.0.0",
+      "required": false,
+      "requiredFeatures": ["list-definitions"]
+    },
+    {
+      "contract": "agent-invocation@0.1",
+      "cardinality": "singleton",
+      "contractRange": "^0.1.0",
+      "required": false,
+      "requiredFeatures": ["invoke-turn"]
+    },
+    {
+      "contract": "dlp-sanitizer@0.1",
+      "cardinality": "pipeline",
+      "contractRange": "^0.1.0",
+      "required": false,
+      "requiredFeatures": ["scan-payload", "redact-payload"]
+    },
+    {
+      "contract": "secret-provider@0.1",
+      "cardinality": "singleton",
+      "contractRange": "^0.1.0",
+      "required": false,
+      "requiredFeatures": ["resolve-env", "health"]
+    },
+    {
+      "contract": "policy-guard@1",
+      "cardinality": "pipeline",
+      "contractRange": "^1.0.0",
+      "required": false,
+      "requiredFeatures": ["evaluate-command"]
+    },
+    {
+      "contract": "agent-messaging@1",
+      "cardinality": "singleton",
+      "contractRange": "^1.0.0",
+      "required": false,
+      "requiredFeatures": ["send"]
+    },
+    {
+      "contract": "voice-profile@0.1",
+      "cardinality": "singleton",
+      "contractRange": "^0.1.0",
+      "required": false,
+      "requiredFeatures": ["render-directives"]
+    }
+  ],
+  "subscribes": []
+}

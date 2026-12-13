@@ -1,5 +1,6 @@
 import { isExpression } from '../compose/fields.js';
 import { entries, fail, own, projectPath } from './config.js';
+import { coerceCliInputValue } from './expand.js';
 
 const intrinsicTypes = {
   host: 'string', port: 'port', hostPort: 'port', origin: 'url',
@@ -29,8 +30,13 @@ function compatible(type, expected) {
   return type === expected || representation(type) === expected;
 }
 
-export async function compileInputs(config, root) {
+export async function compileInputs(config, root, { profileInputs = {}, cliInputs = new Map(), profileName = null } = {}) {
   const inputs = new Map();
+  for (const cliKey of cliInputs.keys()) {
+    if (!Object.hasOwn(config.data.inputs ?? {}, cliKey)) {
+      fail('INVALID_INPUT', `Unknown input "${cliKey}".`, config.at('inputs'));
+    }
+  }
   for (const [id, spec] of entries(config.data.inputs)) {
     const at = (...path) => config.at('inputs', id, ...path);
     async function checked(value, location) {
@@ -47,7 +53,25 @@ export async function compileInputs(config, root) {
     if (values.length && defaultValue !== undefined && !values.includes(defaultValue)) {
       fail('INVALID_INPUT', 'The input default must be among its allowed values.', at('default'));
     }
-    inputs.set(id, { ...spec, values, default: defaultValue, location: at() });
+    let selectedValue;
+    let selectedLocation;
+    if (cliInputs.has(id)) {
+      selectedLocation = at();
+      selectedValue = await checked(coerceCliInputValue(cliInputs.get(id), spec.type, selectedLocation), selectedLocation);
+    } else if (Object.hasOwn(profileInputs, id)) {
+      selectedLocation = profileName ? config.at('profiles', profileName, 'inputs', id) : at();
+      selectedValue = await checked(profileInputs[id], selectedLocation);
+    }
+    if (selectedValue !== undefined && values.length && !values.includes(selectedValue)) {
+      fail('INVALID_INPUT', 'The selected input value must be among its allowed values.', selectedLocation);
+    }
+    inputs.set(id, {
+      ...spec,
+      values,
+      default: defaultValue,
+      ...(selectedValue !== undefined ? { value: selectedValue } : {}),
+      location: at(),
+    });
   }
   return inputs;
 }
@@ -71,6 +95,7 @@ export function valueCompiler(plans, inputs, listeners, identities, { generated 
     const output = new RegExp(`^services\\.(${id})\\.outputs\\.(${id})$`).exec(path);
     const identity = /^identities\.([A-Za-z0-9_-]+)\.(username|email|password)$/.exec(path);
     const secret = generated && /^generated\.([a-z][a-z0-9-]{0,47})$/.exec(path);
+    const externalSecret = generated && /^secrets\.([A-Za-z_][A-Za-z0-9_]{0,63})$/.exec(path);
     let type;
     let target;
     let phase;
@@ -80,6 +105,10 @@ export function valueCompiler(plans, inputs, listeners, identities, { generated 
       // The plan keeps the name only. The value is made when a run starts and never leaves it.
       if (options.inputsOnly || !caller || options.output) invalid(location);
       [namespace, field, phase, type] = ['generated', secret[1], 'generated', 'string'];
+    } else if (externalSecret) {
+      // Resolved in memory via secret-provider@0.1 when a run starts. The plan and grant keep only the key name.
+      if (options.inputsOnly || !caller || options.output) invalid(location);
+      [namespace, field, phase, type] = ['secrets', externalSecret[1], 'secret', 'string'];
     } else if (identity) {
       [, target, field] = identity;
       if (options.inputsOnly || !caller || !identities.has(target) ||

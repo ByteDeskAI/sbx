@@ -1,8 +1,10 @@
 import { mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.js';
 import { openRunStore } from '../store/index.js';
 import { openControl } from './control.js';
 import { RunError } from './errors.js';
+import { createEvents } from './events.js';
 import { listenerVerifier, ownershipCode } from './ownership.js';
 import { prepareRuntime } from './preflight.js';
 import { runtimeProviders } from './providers.js';
@@ -40,18 +42,56 @@ export async function listRuns({ store: path, tree: input, clock = Date.now, all
   return { version: runVersion, runs, pending: runs.filter(({ status }) => status === 'stopping').map(({ id }) => id) };
 }
 
+function collectPlanSecretNames(plan) {
+  const names = new Set();
+  const scan = (val) => {
+    if (!val || typeof val !== 'object') return;
+    if (val.kind === 'reference' && val.phase === 'secret') names.add(val.field);
+    if (val.kind === 'template') {
+      for (const part of val.parts) {
+        if (typeof part !== 'string' && part.phase === 'secret') names.add(part.field);
+      }
+    }
+  };
+  for (const w of plan.workloads) {
+    if (!w.active) continue;
+    for (const row of w.environment ?? []) scan(row.value);
+    for (const item of w.argvData ?? []) scan(item);
+    for (const item of w.probe?.argv ?? []) scan(item);
+  }
+  for (const check of plan.checks ?? []) {
+    for (const item of check.argv ?? []) scan(item);
+    for (const val of Object.values(check.environment ?? {})) scan(val);
+  }
+  return [...names];
+}
+
 export function runWorkloads(options, authority, runtime) {
   const processes = runtime.processes ?? runtimeProviders.get('native').open();
   const verifyListener = listenerVerifier(runtime.verifyListener);
+  const events = runtime.events ?? createEvents();
+  events.subscribe((event) => publishRunNotification({
+    event,
+    root: options?.tree,
+    machine: options?.machine,
+  }));
   return superviseRun(options, authority, {
-    ...runtime, managed: true, processes,
+    ...runtime, events, managed: true, processes,
     preflight: (plan, executables, mounts) => prepareRuntime(plan, executables, runtime.engine, mounts),
   }, (checked) => execute(checked, options, authority, runtime, processes, verifyListener));
 }
 
 // The steps of one managed run, in order. The stages in ./stages share their state through ctx.
 async function execute(checked, options, authority, runtime, processes, verifyListener) {
-  const ctx = createContext(checked, options, authority, runtime, processes, verifyListener);
+  const secretNames = collectPlanSecretNames(checked.plan);
+  const resolvedSecrets = secretNames.length
+    ? await resolveRunSecrets(secretNames, {
+      root: checked.plan.inventory.tree.root,
+      machine: options?.machine,
+      signal: runtime.signal,
+    })
+    : new Map();
+  const ctx = createContext(checked, options, authority, { ...runtime, resolvedSecrets }, processes, verifyListener);
   const { plan, run, order, workloads, builds, live, listeners, seeds, values, containers, cancel, signal, home, tmp } = ctx;
   let stopControl;
   let checkable = false;

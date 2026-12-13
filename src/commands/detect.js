@@ -6,11 +6,12 @@ export const detectCommands = [{
   options: { tree: text, app: text, 'env-templates': flag, suggest: flag, 'suggest-file': list },
   // A wider allow-list means nothing without the agent it is for.
   validate: (values) => values.suggest === true || values['suggest-file'] === undefined,
-  async execute({ values }) {
+  async execute({ values, machine }) {
     const { detect } = await import('../detect/index.js');
     return detect({
       tree: values.tree, app: values.app, envTemplates: values['env-templates'], suggest: values.suggest,
-      suggestFiles: values['suggest-file'],
+      suggestFiles: values['suggest-file'], harness: values.harness,
+      harnessOrFirstAvailable: values['harness-or-first-available'], machine,
     });
   },
   // A report that leaves a choice open, or that a limit cut short, is printed in full and exits 1.

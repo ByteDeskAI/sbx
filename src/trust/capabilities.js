@@ -8,7 +8,7 @@ const denialCodes = {
   frontend: 'TRUST_FRONTEND', seed: 'TRUST_SEED', image: 'TRUST_IMAGE', mount: 'TRUST_MOUNT', build: 'TRUST_BUILD', path: 'TRUST_PATH', input: 'TRUST_INPUT',
   executable: 'TRUST_EXECUTABLE', plugin: 'TRUST_PLUGIN', network: 'TRUST_NETWORK', alias: 'TRUST_NETWORK',
   publication: 'TRUST_NETWORK', endpoint: 'TRUST_NETWORK', listener: 'TRUST_NETWORK', route: 'TRUST_NETWORK',
-  engineOptions: 'TRUST_ENGINE_OPTIONS', imageSource: 'TRUST_IMAGE_SOURCE',
+  engineOptions: 'TRUST_ENGINE_OPTIONS', imageSource: 'TRUST_IMAGE_SOURCE', secret: 'TRUST_SECRET',
 };
 
 /**
@@ -88,6 +88,12 @@ export async function resolveCapabilities(plan, executableDirs, checkoutRoots) {
   for (const id of plan.identities ?? []) add('identity', id, { domain: 'example.test' });
 
   for (const [id, input] of Object.entries(inputs)) {
+    if (input.value !== undefined) {
+      const permitted = input.values.length ? input.values : (input.default !== undefined ? [input.default] : []);
+      if (!permitted.includes(input.value)) {
+        deny('TRUST_INPUT', `Input "${id}" value is outside the approved grant.`, input.location);
+      }
+    }
     if (input.type !== 'file') {
       add('input', id, { type: input.type }, input.location, { default: input.default, values: input.values });
       continue;
@@ -178,7 +184,19 @@ export async function resolveCapabilities(plan, executableDirs, checkoutRoots) {
     const { location, argv, method, environment, timeoutMs, runner } = checks.get(id);
     add('check', id, { method, authenticated, mutating, timeoutMs, ...(runner && { runner }) }, location, url);
     if (executable !== undefined) await hostCommand(id, 'check', executable, argv, location);
+    const seenCheckSecrets = new Set();
+    const recordCheckSecrets = (val, loc) => {
+      const refs = val?.kind === 'reference' ? [val] : val?.kind === 'template' ? val.parts.filter((p) => typeof p !== 'string') : [];
+      for (const part of refs) {
+        if (part.phase === 'secret' && !seenCheckSecrets.has(part.field)) {
+          seenCheckSecrets.add(part.field);
+          add('secret', id, { phase: 'check', name: part.field }, loc);
+        }
+      }
+    };
+    for (const item of argv ?? []) recordCheckSecrets(item, location);
     for (const [key, value] of Object.entries(environment)) {
+      recordCheckSecrets(value, location);
       add('environment', id, { phase: 'check', key }, location, value);
     }
   }
@@ -189,8 +207,24 @@ export async function resolveCapabilities(plan, executableDirs, checkoutRoots) {
     workload(workload) {
       if (!workload.active || !['native', 'container'].includes(workload.run) ||
           (workload.origin === 'job' && !jobs.has(workload.id))) return;
+      const seenSecrets = new Set();
+      const recordSecrets = (val, loc) => {
+        const refs = val?.kind === 'reference' ? [val] : val?.kind === 'template' ? val.parts.filter((p) => typeof p !== 'string') : [];
+        for (const part of refs) {
+          if (part.phase === 'secret' && !seenSecrets.has(part.field)) {
+            seenSecrets.add(part.field);
+            add('secret', workload.id, { phase: 'workload', name: part.field }, loc);
+          }
+        }
+      };
+      for (const item of [...(workload.argvData ?? []), ...(workload.probe?.argv ?? [])]) {
+        recordSecrets(item, workload.location);
+      }
       for (const { key, action, value, location } of workload.environment) {
-        if (action !== 'drop') add('environment', workload.id, { phase: 'workload', key, action }, location, value);
+        if (action !== 'drop') {
+          recordSecrets(value, location);
+          add('environment', workload.id, { phase: 'workload', key, action }, location, value);
+        }
       }
       for (const [key, { value, sensitive, location }] of Object.entries(workload.outputValues)) {
         add('output', workload.id, { key, sensitive, type: value.domain }, location, value);

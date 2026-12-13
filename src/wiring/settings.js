@@ -62,6 +62,10 @@ function checkLayer(layer, data, at) {
     fail('SETTINGS_SCOPE', 'Shared repo settings cannot turn an agent on or choose one. Set `ai` in machine or private ' +
       'settings.', at('ai'));
   }
+  if (layer === 'shared' && own(data, 'spi') !== undefined) {
+    fail('SETTINGS_SCOPE', 'Shared repo settings cannot enable or bind Harness SPI contracts. Set `spi` in machine or ' +
+      'private settings.', at('spi'));
+  }
   if (layer !== 'global' && own(data, 'defaults') !== undefined) {
     fail('SETTINGS_SCOPE', 'Only machine settings can set the default instance of a type.', at('defaults'));
   }

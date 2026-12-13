@@ -23,7 +23,7 @@ export function createContext({ plan, executables, plugins, imageGrants, run, pr
   const listeners = new Map();
   const seeds = new Map();
   const jobStates = new Map([...jobs].map(([id, { status }]) => [id, { status }]));
-  const values = runtimeValues(plan, workloads, endpoints, listeners, fixtures, runtime.secrets);
+  const values = runtimeValues(plan, workloads, endpoints, listeners, fixtures, runtime.secrets, runtime.resolvedSecrets);
   const passwords = [...Object.values(values.identities).map(({ password }) => password), ...values.secrets];
   const redact = (value) => passwords.reduce((text, password) => text.replaceAll(password, '[redacted]'), value);
   const cancel = new AbortController();
@@ -44,7 +44,7 @@ export function createContext({ plan, executables, plugins, imageGrants, run, pr
   function carriesSensitive(data, workload) {
     return references(data).some(({ phase, field, target }) => {
       if (phase === 'identity') return field === 'password';
-      if (phase === 'generated') return true;
+      if (phase === 'generated' || phase === 'secret') return true;
       if (phase === 'environment') {
         return carriesSensitive(workload.environment.find(({ key }) => key === field)?.value, workload);
       }

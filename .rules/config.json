@@ -1,0 +1,24 @@
+{
+  "version": 3,
+  "initialized": true,
+  "scope": "project",
+  "harnesses": [
+    "claude",
+    "codex",
+    "antigravity"
+  ],
+  "agentsMdMode": "managed-section",
+  "claudeOnDemand": "skill",
+  "claudeManual": "skill",
+  "codexIndex": true,
+  "budgets": {
+    "agentsMdMaxBytes": 24000,
+    "codexCombinedMaxBytes": 32768,
+    "claudeRecommendedLines": 200,
+    "antigravityRuleMaxBytes": 24000,
+    "antigravityAlwaysMaxTokens": 20000
+  },
+  "hubs": [],
+  "initializedAt": "2026-12-12T15:08:13.995Z",
+  "pluginVersion": "0.7.0"
+}

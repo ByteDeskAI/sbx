@@ -1,4 +1,4 @@
-import { entries, fail, own, projectPath } from './config.js';
+import { detectedVersion, entries, fail, own, projectPath } from './config.js';
 import { checkCycles, runnable } from './graph.js';
 import { hasPlugin, selectPlugin } from '../plugins/provider.js';
 import { seeders } from '../seed/index.js';
@@ -117,7 +117,8 @@ export async function compileJobs(config, plans, inputs, tree, profile, sources,
       target.dependencies.push({ target: id, condition: 'completedSuccessfully', required: true, restart: false, location });
     }
     const active = isSelected(sources.get(id), profile);
-    const status = !active ? 'inactive' : input?.default === false ? 'skipped' : spec.enabledBy && input.default === undefined ? 'conditional' : 'planned';
+    const effectiveInput = input ? (input.value ?? input.default) : undefined;
+    const status = !active ? 'inactive' : effectiveInput === false ? 'skipped' : spec.enabledBy && effectiveInput === undefined ? 'conditional' : 'planned';
     results.push({
       id, stage: spec.stage, status, enabledBy: spec.enabledBy, timeoutMs: spec.timeoutMs,
       onFailure: spec.onFailure ?? 'fail', ...paths, consumers: spec.consumers, seed,
@@ -155,6 +156,7 @@ export async function compileListeners(listeners, config, values, root) {
 export function compileRoutes(config, plans, sources, listeners, profiles, selected) {
   const routes = new Map(entries(config.data.routes));
   const conflicts = new Set();
+  const scoped = config.version === detectedVersion;
   for (const [id, route] of routes) {
     const at = (...path) => config.at('routes', id, ...path);
     if (!listeners.has(route.listener)) fail('INVALID_REFERENCE', 'The route listener is undeclared.', at('listener'));
@@ -179,14 +181,38 @@ export function compileRoutes(config, plans, sources, listeners, profiles, selec
       const target = override ?? route.target;
       const plan = plans.get(target);
       const effective = plan?.run === 'fake' ? plans.get(plan.replacement) : plan;
-      if (!runnable(effective) || !isSelected(sources.get(target), profile) ||
+      const activeRequired = !scoped || override !== undefined;
+      if (!runnable(effective) || (activeRequired && !isSelected(sources.get(target), profile)) ||
           !(effective.endpoint?.protocol === 'tcp' || effective.ports.some(({ protocol }) => protocol === 'tcp'))) {
         fail('INVALID_REFERENCE', 'A route requires an active runnable target with a TCP endpoint.',
           override ? config.at('profiles', name, 'routes', route.id) : route.location);
       }
     }
   }
-  return [...routes.values()].map((route) => ({ ...route, target: own(selected.routes, route.id) ?? route.target }));
+  const allRoutes = [...routes.values()].map((route) => ({ ...route, target: own(selected.routes, route.id) ?? route.target }));
+  const activeRoutes = scoped
+    ? allRoutes.filter((route) => route.reject || plans.get(route.target)?.active)
+    : allRoutes;
+  return { routes: activeRoutes, allRoutes };
+}
+
+export function matchRouteTarget(urlValue, allRoutes) {
+  if (!urlValue || urlValue.kind !== 'template') return null;
+  const [origin, next] = urlValue.parts;
+  if (origin?.phase !== 'listener' || typeof next !== 'string') return null;
+  const cleanPath = next.split(/[?#]/)[0] || '/';
+  const normalized = cleanPath.length > 1 ? cleanPath.replace(/\/+$/, '') : cleanPath;
+  const candidates = allRoutes.filter(({ listener }) => listener === origin.target);
+  const exact = candidates.find(({ match }) => match.kind === 'exact' && (match.path === cleanPath || match.path === normalized));
+  if (exact) return exact.target ?? null;
+  let best = null;
+  for (const route of candidates) {
+    if (route.match.kind !== 'prefix') continue;
+    const prefix = route.match.path;
+    const matches = prefix === '/' || cleanPath === prefix || cleanPath.startsWith(prefix + '/');
+    if (matches && (!best || prefix.length > best.match.path.length)) best = route;
+  }
+  return best?.target ?? null;
 }
 
 export function compileChecks(config, values) {
@@ -196,8 +222,10 @@ export function compileChecks(config, values) {
       fail('INVALID_CHECK', 'Declare a mutating HTTP check explicitly.', at('method'));
     }
     const caller = { run: 'check', references: [] };
+    const { services: requiredServices, ...checkSpec } = spec;
     return {
-      id, ...spec, location: at(), references: caller.references,
+      id, ...checkSpec, location: at(), references: caller.references,
+      requiredServices: requiredServices ?? [],
       url: spec.url && managedUrl(values, spec.url, caller, at('url')),
       argv: values.argv(spec.argv, caller, (index) => at('argv', index)),
       environment: Object.fromEntries(entries(spec.environment).map(([key, value]) => [key, values.compile(value, caller, at('environment', key), { identityPassword: true })])),

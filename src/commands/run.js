@@ -1,4 +1,4 @@
-import { failures, flag, text } from './options.js';
+import { failures, flag, list, text } from './options.js';
 
 const scope = '[--run-store <directory>] [--tree <directory>]';
 const store = { 'run-store': text, tree: text };
@@ -24,9 +24,9 @@ export const runCommands = [
   {
     type: 'up',
     usage: ['up [--grant-store <directory>] [--run-store <directory>] [--tree <directory>] [--compose <file>]\n' +
-      '      [--config <file>] [--profile <name>] [--docker-socket <path>] [--seed <number>]'],
+      '      [--config <file>] [--profile <name>] [--input <name=value>]... [--docker-socket <path>] [--seed <number>]'],
     options: {
-      'grant-store': text, 'plugin-store': text, ...store, compose: text, config: text, profile: text, ...engine, seed: text,
+      'grant-store': text, 'plugin-store': text, ...store, compose: text, config: text, profile: text, input: list, ...engine, seed: text,
     },
     validate: ({ seed }) => seed === undefined || (/^-?\d+$/.test(seed) && Number.isSafeInteger(Number(seed))),
     execute(context) {

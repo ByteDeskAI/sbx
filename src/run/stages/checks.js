@@ -1,5 +1,6 @@
 import { checkType, runCheck } from '../../checks/index.js';
 import { checkRegistry } from '../../plugins/runtime.js';
+import { enforceNetworkPolicy } from '../../spi/contracts.js';
 import { RunError } from '../errors.js';
 import { ownershipCode } from '../ownership.js';
 import { startProcess, waitCommand } from './commands.js';
@@ -33,14 +34,27 @@ export async function executeChecks(ctx, batchSignal) {
       runners ??= check.runner ? await checkRegistry(plugins) : undefined;
       result = await runCheck(check, {
         values, workloads, run, signal: attempt, timeoutMs,
-        target: ({ phase, target }) => (phase === 'listener' ? listeners.get(target) : endpointFor(ctx, target, 0)),
+        target: async ({ phase, target }) => {
+          const resolved = phase === 'listener' ? listeners.get(target) : await endpointFor(ctx, target, 0);
+          if (resolved?.origin) {
+            await enforceNetworkPolicy({
+              url: values.value(check.url, check, check.location),
+              method: check.method ?? 'GET',
+              root: ctx.root,
+              machine: ctx.options?.machine,
+              step: check.id,
+              signal: attempt,
+            });
+          }
+          return resolved;
+        },
         endpoint: (id) => endpointFor(ctx, id, 0),
         start: (workload, argv) => startProcess(ctx, workload, 'check', argv, {}, attempt),
         wait: (child) => waitCommand(ctx, child, timeoutMs, attempt),
       }, check.runner ? runners : undefined);
     } catch (error) {
       batchSignal.throwIfAborted();
-      result = { code: [ownershipCode, 'CHECK_BODY_LIMIT'].includes(error.code) ? error.code :
+      result = { code: [ownershipCode, 'CHECK_BODY_LIMIT', 'POLICY_DENIED', 'POLICY_UNAVAILABLE'].includes(error.code) ? error.code :
         deadline.aborted ? 'CHECK_TIMEOUT' : 'CHECK_UNAVAILABLE' };
     }
     const kind = checkType(check) === 'command' ? 'argv' : 'http';

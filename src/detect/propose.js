@@ -51,10 +51,12 @@ function withhold(report) {
  * `scan` is the machine scan, which a test replaces. `agentSettings` says where machine settings are.
  */
 export async function proposeOverlay({
-  tree, app, envTemplates, profile, flags, limits, scan = scanMachine, suggest = false, suggestFiles, agentSettings, agentLimits,
+  tree, app, envTemplates, profile, flags, limits, scan = scanMachine, suggest = false, suggestFiles,
+  harness, harnessOrFirstAvailable, agentSettings, agentLimits,
 } = {}) {
   const report = withhold(await detect({
-    tree, app, envTemplates, limits, ...(suggest === true && { suggest, suggestFiles, machine: agentSettings, agentLimits }),
+    tree, app, envTemplates, limits,
+    ...(suggest === true && { suggest, suggestFiles, harness, harnessOrFirstAvailable, machine: agentSettings, agentLimits }),
   }));
   const { root } = report.tree;
   // A broken repo recipe is already a warning in the report. The built-in recipes still apply.

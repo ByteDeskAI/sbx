@@ -3,7 +3,7 @@ import { relative, resolve } from 'node:path';
 import { isExpression } from '../compose/fields.js';
 import { inventoryVersion } from '../inventory.js';
 import { readSource } from '../sources/index.js';
-import { entries, fail, own, projectPath } from './config.js';
+import { detectedVersion, entries, fail, own, projectPath } from './config.js';
 
 const nonLiteral = (value) => isExpression(value) || (typeof value === 'string' && value.includes('$$'));
 
@@ -56,9 +56,9 @@ export async function createInventory(tree, config, requestedCompose, plugins) {
   if (source?.kind === 'compose' && source.path !== undefined) {
     await projectPath(tree.root, source.path, 'file', config.at('source', 'path'));
   }
-  // A detected overlay declares every workload itself, as a self-contained overlay does. Its facts were
-  // read once, by `init --detect`. Nothing here reads the repo's other files again.
+  // A detected overlay (or a v1alpha2 self-contained overlay) declares every workload itself.
   const detected = source?.kind === 'detected';
+  const selfContained = detected || (config.version === detectedVersion && source?.kind === 'overlay');
   const discovered = await readSource(tree.root, {
     kind: detected ? 'overlay' : source?.kind ?? 'compose', path: requestedCompose ?? source?.path, reader: source?.reader,
     configFile: config.file, location: source ? config.at('source') : undefined,
@@ -68,7 +68,7 @@ export async function createInventory(tree, config, requestedCompose, plugins) {
   const ids = new Set(workloads.map(({ id }) => id));
   const origins = new Map(workloads.map(({ id }) => [id, 'compose']));
   for (const [id, service] of entries(services)) {
-    if (service.workload || detected) {
+    if (service.workload || selfContained) {
       if (ids.has(id)) fail('WORKLOAD_COLLISION', 'A workload declaration must use an unused ID.', config.at('services', id, 'workload'));
       ids.add(id);
       workloads.push(localWorkload(id, config));
@@ -89,7 +89,7 @@ export async function createInventory(tree, config, requestedCompose, plugins) {
       storage: [], environment: environment(env, id), environmentFiles: [], command: spec.argv,
     });
   }
-  if (detected) declareRuleKeys(config, workloads);
+  if (selfContained) declareRuleKeys(config, workloads);
   return [{ version: inventoryVersion, tree, ...discovered }, origins];
 }
 
@@ -123,7 +123,7 @@ export async function treeMount(root, path, location) {
   return canonical;
 }
 
-export function planProfiles(config, inventory, requested) {
+export function planProfiles(config, inventory, requested, profileSpecs = new Map()) {
   const sourceProfiles = new Set(inventory.workloads.flatMap(({ profile }) => profile.anyOf));
   const ids = new Set(inventory.workloads.map(({ id }) => id));
   const profiles = new Map([[null, { sourceProfiles: [], include: [], omit: [] }]]);
@@ -133,6 +133,20 @@ export function planProfiles(config, inventory, requested) {
   }
   for (const [name, spec] of entries(config.data.profiles)) {
     const at = (...keys) => config.at('profiles', name, ...keys);
+    const meta = profileSpecs.get(name);
+    if (meta?.positive) {
+      for (const [index, id] of (meta.directServices ?? []).entries()) {
+        if (!ids.has(id)) {
+          fail('INVALID_PROFILE', 'Unknown profile workload.', Array.isArray(spec.services) ? at('services', index) : at('services', id));
+        }
+      }
+      profiles.set(name, {
+        name, sourceProfiles: [], include: [], omit: [], routes: spec.routes ?? {},
+        positive: true, directServices: meta.directServices, directJobs: meta.directJobs, inputs: meta.inputs,
+        activeIds: null, provenance: null,
+      });
+      continue;
+    }
     for (const [index, source] of (spec.sourceProfiles ?? []).entries()) {
       if (!sourceProfiles.has(source)) fail('INVALID_PROFILE', 'Unknown source profile.', at('sourceProfiles', index));
     }
@@ -144,7 +158,7 @@ export function planProfiles(config, inventory, requested) {
     if (spec.include?.some((id) => spec.omit?.includes(id))) {
       fail('INVALID_PROFILE', 'A workload cannot be both explicitly included and omitted.', at());
     }
-    profiles.set(name, { name, sourceProfiles: [], include: [], omit: [], ...spec });
+    profiles.set(name, { name, sourceProfiles: [], include: [], omit: [], inputs: meta?.inputs ?? {}, ...spec });
   }
   if (requested !== undefined && !profiles.has(requested)) fail('INVALID_PROFILE', 'Unknown run profile.', config.at('profiles'));
   return { selected: profiles.get(requested ?? null), profiles };
@@ -152,6 +166,10 @@ export function planProfiles(config, inventory, requested) {
 
 export function isSelected(workload, profile) {
   const { id, profile: { anyOf } } = workload;
+  if (profile?.positive) {
+    if (profile.activeIds) return profile.activeIds.has(id);
+    return Boolean(profile.directServices?.includes(id) || profile.directJobs?.includes(id));
+  }
   if (profile.omit.includes(id)) return false;
   return profile.include.includes(id) || anyOf.length === 0 || anyOf.some((name) => profile.sourceProfiles.includes(name));
 }

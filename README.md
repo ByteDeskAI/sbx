@@ -57,6 +57,8 @@ and the reference.
   - [Detecting facts from repo files](#detecting-facts-from-repo-files)
   - [Drafting an overlay from detected facts](#drafting-an-overlay-from-detected-facts)
   - [Suggestions from an agent](#suggestions-from-an-agent)
+  - [Post-processing command results with `--acp`](#post-processing-command-results-with---acp)
+  - [Harness SPI integrations](#harness-spi-integrations)
 - [Plug-ins](#plug-ins)
   - [Plug-in kinds](#plug-in-kinds)
   - [Writing a reader](#writing-a-reader)
@@ -125,7 +127,7 @@ mkdir "$scratch/home" "$scratch/prefix"
 HOME="$scratch/home" npm install --offline --ignore-scripts --no-audit --no-fund \
   --global=false --no-save --no-package-lock --prefix "$scratch/prefix" \
   --cache "$scratch/cache" --userconfig "$scratch/user.npmrc" \
-  --globalconfig "$scratch/global.npmrc" "$release_dir/ryanhelms-sbx-0.1.0-alpha.0.tgz"
+  --globalconfig "$scratch/global.npmrc" "$release_dir/ryanhelms-sbx-0.1.0-alpha.1.tgz"
 "$scratch/prefix/node_modules/.bin/sbx" --help
 ```
 
@@ -134,8 +136,8 @@ To put `sbx` on your `PATH`, install the tarball globally. Either give npm the
 file, or give it the URL of the asset on the GitHub Release.
 
 ```sh
-npm install -g ./ryanhelms-sbx-0.1.0-alpha.0.tgz
-npm install -g https://github.com/ryanhelms/sbx/releases/download/v0.1.0-alpha.0/ryanhelms-sbx-0.1.0-alpha.0.tgz
+npm install -g ./ryanhelms-sbx-0.1.0-alpha.1.tgz
+npm install -g https://github.com/Helms-AI/sbx/releases/download/v0.1.0-alpha.1/ryanhelms-sbx-0.1.0-alpha.1.tgz
 ```
 
 `@ryanhelms/sbx` is not on an npm registry, so `npm install @ryanhelms/sbx`
@@ -211,7 +213,7 @@ and never names a tool itself.
 | `secret source` | `generated` | No | None | `test/conformance/secrets.js` | Makes the random test values and test logins of one run. |
 | `check runner` | `http`, `command` | No. `runner` on an HTTP check selects a plug-in. | `check` | `test/conformance/checks.js` | Runs one declared check and answers pass or fail with a code. |
 | `store` | `local-files` | No | None | `test/conformance/store.js` | Keeps run records, locks, private files and grants in private directories. |
-| `agent` | `none`, `acp` | Yes: `ai.agent`, in machine or private settings only | None | None. `test/agent.test.js` covers it. | Asks an AI agent for suggested facts. Optional and off by default. See [Suggestions from an agent](#suggestions-from-an-agent). |
+| `agent` | `none`, `acp`, `spi` | Yes: `ai.agent` / `ai.harnesses`, in machine or private settings only | None | None. `test/agent.test.js` and `test/acp-enhance.test.js` cover it. | Asks an AI agent for suggested facts or schema-validated `--acp` output filtering. Optional and off by default. See [Suggestions from an agent](#suggestions-from-an-agent). |
 
 `sbx providers ls` prints the first ten rows with their registered types. It
 marks the three ports that settings bind with `configurable: true`. It does not
@@ -311,8 +313,8 @@ lists them under `providers`, with the instance this machine resolved:
 
 ```json
 "providers": {
-  "runtime": { "type": "docker", "version": "0.1.0-alpha.0", "instance": "docker-local" },
-  "processes": { "type": "native", "version": "0.1.0-alpha.0", "instance": "native" }
+  "runtime": { "type": "docker", "version": "0.1.0-alpha.1", "instance": "docker-local" },
+  "processes": { "type": "native", "version": "0.1.0-alpha.1", "instance": "native" }
 }
 ```
 
@@ -447,9 +449,11 @@ are checked again after links are resolved.
 | `apiVersion` | `sandbox/v1alpha1` or `sandbox/v1alpha2`. Required. |
 | `source` | Where workloads come from: `{kind: compose, path: <file>}`, `{kind: overlay}` for a self-contained overlay, `{kind: plugin, reader: <name>}` for a [reader plug-in](#plug-ins), or `{kind: detected}` in `v1alpha2`. Without it, sbx looks for one Compose file at the root. |
 | `defaults` | `compose-local` or `explicit`. `compose-local` is the default with a Compose source. `explicit` turns the default classification off. |
+| `defaultProfile` | `v1alpha2` only: the profile selected when `--profile` is omitted. |
+| `templates.<id>` | `v1alpha2` only: reusable service blueprints instantiated with `use: <id>` and compile-time `${self.id}` substitution. |
 | `services.<id>` | How one workload runs. See the next table. |
 | `environment` | A list of rules. Each has `services` and one or more of `keep`, `bind`, `generate`, `drop` and `match`. See [Overlay decisions](#overlay-decisions). |
-| `profiles.<name>` | `sourceProfiles`, `include`, `omit` and `routes`. `--profile <name>` selects one. |
+| `profiles.<name>` | Positive topology (`services` as an ID list or inline service map, optional `jobs` and `inputs`) or Compose delta (`sourceProfiles`, `include`, `omit`), plus `routes`. `--profile <name>` selects one. |
 | `inputs.<id>` | A typed input: `type` (`string`, `number`, `boolean`, `file`, `port` or `url`), `default`, `values` and `sensitive`. Referenced as `${inputs.<id>}`. |
 | `identities.<id>` | A test login, written `<id>: {}`. At most 32. See [Seeding](#seeding). |
 | `jobs.<id>` | A one-shot command or a seed job. See [Jobs and builds](#jobs-and-builds). |
@@ -561,12 +565,17 @@ repo's recipes and shows which recipe each image in the source matched.
 
 ### `sandbox/v1alpha2`
 
-`sandbox/v1alpha2` is `sandbox/v1alpha1` with four additions. A `v1alpha1`
-overlay is still accepted and compiles to the same plan.
+`sandbox/v1alpha2` extends `sandbox/v1alpha1` while keeping `v1alpha1` overlays
+100% compatible:
 
 | Addition | Meaning |
 | --- | --- |
-| `source: {kind: detected}` | The overlay is self-contained and was drafted by `init --detect`. Each entry under `services` is a workload of its own, with no `workload` block. The env keys its rules bind are declared for it. |
+| `source: {kind: detected}` & `source: {kind: overlay}` | Self-contained overlays need no empty `workload: {}` block on `services.<id>`. Env keys bound by `environment` rules are declared automatically. |
+| `templates.<id>` & `use: <id>` | Reusable service blueprints with compile-time `${self.id}` expansion across `argv`, `storage`, `addEnv`, `probe`, and inline `route` / `check` entries. |
+| Positive `profiles.<name>.services` & `defaultProfile` | Declare positively what **is** in a profile (as an ID list `[alpha, beta]` or an inline service/override map `{alpha: {use: agent, ...}}`). Transitive required `needs` and service references activate automatically with `selection` provenance. Cannot be mixed with `include`, `omit` or `sourceProfiles` in the same profile. |
+| `profiles.<name>.inputs` & `--input <name=value>` | Select typed `inputs` values per profile or on the command line within the declared `values` allow-list. |
+| Workload-scoped `routes` & `checks` | Gateway routes and checks (top-level or inline `route` / `check` on a service or template) are validated across all profiles up front and automatically omitted when their target workload is inactive in the selected profile. |
+| Multi-profile `trust` grants | `sbx trust review` / `enroll` without `--profile` approves the union of declared `v1alpha2` profiles so one grant covers switching profiles without re-enrolling. |
 | `environment[].services: [a, b]` | A list selects each named workload exactly. |
 | `${generated.<name>}` | A random test value made for each run: 24 bytes as hex. Every use of one name gets the same value. It is allowed in environment values only. The plan, the grant and the reports hold the reference and never the value. Logs redact it. |
 | `services.<id>.mount: {path, target}` | Asks for the `mount` capability, described below. |
@@ -925,7 +934,10 @@ settings-like file.
 | `bindings.<port>` | Every file | An instance name or `{type: <type>}`. Used for `runtime`, `processes` and `evidence`. |
 | `profiles.<name>.bindings` | Every file | Bindings that apply with `--profile <name>`. |
 | `tools.<frontend>.path` | Machine, private | The absolute path of a frontend evaluator: `cue`, `jsonnet` or `pkl`. |
-| `ai.agent` | Machine, private | `{type, command, allow}`. See [Suggestions from an agent](#suggestions-from-an-agent). |
+| `ai.agent` | Machine, private | `{type, command, target, allow}`. Default agent binding. See [Suggestions from an agent](#suggestions-from-an-agent). |
+| `ai.default` | Machine, private | Default harness key under `ai.harnesses` (or Harness SPI target) when `--harness` is omitted. |
+| `ai.harnesses.<id>` | Machine, private | Named harness gateways (`type: acp \| spi \| none`) selectable via `--harness` or `--harness-or-first-available`. |
+| `spi` | Machine, private | Toggleable Harness SPI bindings (`discovery`, `invocation`, `dlp`, `secrets`, `policyGuard`, `voiceProfile`, `messaging`). See [Harness SPI integrations](#harness-spi-integrations). |
 | `supports.<port>` | Read from the shared file | Provider types the repo is tested on. It is advisory. `providers ls` reports `supported: true` or `false` for the bound type, and nothing is refused. |
 
 A settings file is at most 64 KiB.
@@ -1062,6 +1074,7 @@ operator prompts also go to stderr. `sbx --help` prints the usage, and
 | `--compose <file>` | `inventory`, `doctor`, `validate`, `plan`, `init`, `trust`, `up` | Chooses one Compose file in the tree. `init --detect` and `trust revoke` do not take it. Naming a Compose source in the overlay as well fails with `INVALID_ARGUMENT`. |
 | `--config <file>` | `doctor`, `validate`, `plan`, `init`, `trust`, `up`, `config render` | Selects the overlay. A relative path resolves against the tree. |
 | `--profile <name>` | `doctor`, `validate`, `plan`, `init`, `trust`, `up`, `providers`, `config explain` | Selects an overlay profile and `profiles.<name>.bindings` in settings. |
+| `--input <name=value>` | `doctor`, `validate`, `plan`, `trust` except `revoke`, `up` | Repeatable. Binds a declared typed input within its approved `values` domain. |
 | `--docker-socket <path>` | `doctor`, `init --detect`, `up`, `down`, `gc`, `providers`, `config explain` | An absolute path to a local Docker socket. It is the flag layer of the runtime binding. It always means Docker. |
 | `--grant-store <directory>` | `trust`, `up` | The grant store. Defaults to `~/.sbx-grants`. |
 | `--run-store <directory>` | `up`, `ls`, `status`, `check`, `logins`, `logs`, `down`, `gc` | The run store. Defaults to `~/.sbx-runs`. |
@@ -1977,6 +1990,57 @@ With `--suggest`, the report gains an `agent` block:
 The program is hashed before each use, and `tool` records its real path and
 SHA-256.
 
+### Post-processing command results with `--acp`
+
+Non-interactive inspection commands (`plan`, `validate`, `detect`, `inventory`,
+`doctor`, `init`, `ls`, `status` without `--watch`, `check`, `logs`, `down`,
+`gc`, `recipes`, `providers`, `config`, `plugin`, `spi status`, and `--help`)
+can filter or enrich their output through an AI harness while preserving the
+exact output schema of the command:
+
+```sh
+sbx plan --explain --acp --harness=claude \
+  --prompt "Keep only active workloads and rewrite explanations concisely"
+
+sbx doctor --acp --harness-or-first-available=claude,codex,antigravity \
+  --prompt "Clarify missing prerequisites with actionable fix hints"
+```
+
+- **Exact schema contract:** The AI receives `{ request, originalResponse, responseSchema, instruction }` with no tools, filesystem access, or terminal. Its reply is validated with Ajv against the command's output schema before printing (`--help` returns a plain string without `--json`, and `{ version: 1, usage }` with `--json`). The command's deterministic exit code (`0` or `1`) is preserved.
+- **Ordered failover (`--harness-or-first-available`):** Tries each listed harness in exact user-given order until one is available and returns a schema-valid response. If none succeed, sbx exits `2` and lists every tried harness and failure code under `error.attempts`.
+- **Forbidden commands:** `--acp` is rejected (`INVALID_ARGUMENT`, exit `2`) on `up`, `trust`, `logins`, `status --watch`, and `spi context-provider`.
+
+### Harness SPI integrations
+
+sbx includes a zero-dependency [Harness SPI](https://harness-spi.helms.ai)
+container (`~/.config/harness-spi` or `HARNESS_SPI_HOME`) supporting `static`,
+`state`, and isolated process-group `exec` (v0.2 NDJSON) transports. Shared repo
+`.sbx/config.yaml` cannot set `spi` (`SETTINGS_SCOPE`).
+
+```yaml
+# ~/.config/sbx/config.yaml
+apiVersion: sbx.config/v1alpha1
+ai:
+  default: claude
+  harnesses:
+    claude: { type: spi, target: claude }
+    codex:  { type: acp, command: [/usr/local/bin/codex, --acp] }
+spi:
+  discovery: true          # harness-discovery@1 + harness-catalog@1 (fail-open)
+  invocation: true         # agent-invocation@0.1 (fail-open)
+  dlp: false               # dlp-sanitizer@0.1 pipeline before AI egress (fail-closed when true)
+  secrets: false           # secret-provider@0.1 for ${secrets.<NAME>} in v1alpha2 (fail-closed when true)
+  policyGuard: false       # policy-guard@1 before native commands & HTTP checks (fail-closed when true)
+  voiceProfile: false      # voice-profile@0.1 directives for --acp prompts (true | "<provider-id>")
+  messaging:
+    enabled: false         # agent-messaging@1 run status & check-failure alerts (fail-open)
+    recipient: room://sbx
+```
+
+- `sbx spi status [--tree <directory>]` reports active SPI home, detected harnesses, and the binding tier/provider of all consumed and provided contracts.
+- `sbx spi context-provider [--run-store <directory>]` implements `context-provider@1` (`collect` over v0.2 NDJSON stdio) so coding harnesses can inject live sandbox run IDs, gateway origins, and loopback ports into agent context.
+- `${secrets.<NAME>}` in `sandbox/v1alpha2` keeps only the secret key name in the compiled plan and pins `{ kind: "secret", scope: { phase, name } }` in the trust grant (`TRUST_SECRET`). At `sbx up`, values are resolved in memory via `secret-provider@0.1` (`resolve-env`), scrubbed from logs, and never written to the run journal or events file.
+
 ## Plug-ins
 
 A plug-in is a separate program that fills one port. sbx starts it, sends it
@@ -2675,7 +2739,7 @@ prints as `{"version": 1, "error": {"code", "message", "location"}}` on stderr.
 | `PROVIDER_REMOTE` | An instance, a flag or a run journal names an engine that is not on this machine. |
 | `PROVIDER_EXECUTABLE` | A bound instance names a program, such as `kubectl`, that is missing, not executable or inside the tree. |
 | `PLUGIN_BINDING` | The shared repo file binds a port to a plug-in. |
-| `SETTINGS_SCOPE` | `defaults` appears outside the machine file, or `tools` or `ai` appears in the shared repo file. |
+| `SETTINGS_SCOPE` | `defaults` appears outside the machine file, or `tools`, `ai` or `spi` appears in the shared repo file. |
 | `INVALID_SETTINGS`, `UNSUPPORTED_VERSION` | A file breaks the schema, or an instance's options break its type's schema. |
 | `INVALID_FILE`, `PATH_OUTSIDE_TREE` | The shared repo file is a link. |
 | `SETTING_NOT_FOUND` | `config explain` was given a setting that doesn't exist. |
@@ -2731,7 +2795,8 @@ Limits and warnings. A warning names its file and never quotes a value.
 | `AGENT_RESPONSE` | The reply held no JSON block of facts, or some facts were malformed. |
 | `AGENT_SOURCE` | Some facts cited a file the agent was not given and were left out. |
 | `AGENT_TIMEOUT`, `AGENT_PROTOCOL`, `AGENT_VERSION`, `AGENT_ERROR`, `AGENT_EXITED`, `AGENT_START`, `AGENT_ABORTED` | The agent was too slow, broke the protocol, spoke another ACP version, answered with an error, exited early, could not be started or was cancelled. It gave no facts. |
-| `AGENT_UNAVAILABLE` | An error, not a warning: the agent program is missing, not executable or inside the tree. Exit 2. |
+| `AGENT_UNAVAILABLE` | An error, not a warning: the agent program is missing, not executable or inside the tree, or no requested harness is available. Exit 2. |
+| `DLP_UNAVAILABLE`, `DLP_DENIED` | `spi.dlp` is enabled and no `dlp-sanitizer@0.1` provider answered, or a DLP stage denied outbound AI egress. Exit 2. |
 
 ### Trust codes
 
@@ -2756,7 +2821,7 @@ Every trust denial exits 2.
 | `TRUST_IMAGE`, `TRUST_BUILD`, `TRUST_IMAGE_SOURCE` | An image reference, a build, or an image source's pull or build is outside the grant. |
 | `TRUST_MOUNT` | The tree mount is outside the grant, or its directory changed. |
 | `TRUST_NETWORK` | A network, alias, publication, endpoint, listener or route is outside the grant. Also a port input with no default and no finite values. |
-| `TRUST_INPUT`, `TRUST_SEED` | A typed input value or a seed job's settings are outside the grant. |
+| `TRUST_INPUT`, `TRUST_SEED`, `TRUST_SECRET` | A typed input value, a seed job's settings, or a `${secrets.<NAME>}` key is outside the grant. |
 | `TRUST_CAPABILITY` | Any other capability outside the grant. |
 
 ### Run and engine codes
@@ -2811,6 +2876,8 @@ the `reason` of a state change.
 | `IMAGE_SETTINGS` | An option of an image source points into the tree. |
 | `OWNERSHIP_MISMATCH` | An object's exact ID, ownership marks or creation identity differ. It is left alone. |
 | `CREATION_UNCERTAIN` | A create was journaled and no reply was recorded. The object may exist. See [Creates with no reply](#creates-with-no-reply). |
+| `SECRET_UNAVAILABLE`, `SECRET_MISSING` | A plan references `${secrets.<NAME>}` while `spi.secrets` is off or no `secret-provider@0.1` answered, or the provider omitted a requested secret name. |
+| `POLICY_UNAVAILABLE`, `POLICY_DENIED` | `spi.policyGuard` is enabled and no `policy-guard@1` provider answered, or a guard stage denied a native command or HTTP check. |
 | `REMOVE_FAILED` | A cleanup issue: a removal failed for another reason. |
 
 ### Check codes

@@ -2,7 +2,7 @@ import { readInventory } from '../inventory.js';
 import { failures, flag, list, text } from './options.js';
 
 const source = { tree: text, compose: text };
-const plan = { ...source, config: text, profile: text, 'plugin-store': text };
+const plan = { ...source, config: text, profile: text, input: list, 'plugin-store': text };
 
 async function report(values, explain, check) {
   const { compilePlan } = await import('../plan/compiler.js');
@@ -17,7 +17,7 @@ async function report(values, explain, check) {
 // validates the plan alone, since guessing the bindings without that file would mislead.
 async function checkProviders(plan, { tree, profile, 'plugin-store': pluginStore }) {
   const { checkCapabilities, resolveProviders } = await import('../wiring/index.js');
-  const bound = await resolveProviders({ tree, profile, pluginStore }).catch((error) => {
+  const bound = await resolveProviders({ tree, profile: plan.profile.name ?? profile, pluginStore }).catch((error) => {
     if (error.code !== 'ERR_ACCESS_DENIED') throw error;
   });
   if (bound) checkCapabilities(plan, bound);
@@ -34,7 +34,7 @@ export const planCommands = [
   {
     type: 'doctor',
     usage: ['doctor [--tree <directory>] [--compose <file>] [--config <file>] [--profile <name>]\n' +
-      '      [--docker-socket <path>]'],
+      '      [--input <name=value>]... [--docker-socket <path>]'],
     options: { ...plan, 'docker-socket': text },
     async execute({ values }) {
       const { doctor } = await import('../run/doctor.js');
@@ -45,14 +45,16 @@ export const planCommands = [
   },
   {
     type: 'validate',
-    usage: ['validate [--tree <directory>] [--compose <file>] [--config <file>] [--profile <name>]'],
+    usage: ['validate [--tree <directory>] [--compose <file>] [--config <file>] [--profile <name>]\n' +
+      '      [--input <name=value>]...'],
     options: plan,
     execute: ({ values }) => report(values, true, checkProviders),
     failure: failures.plan,
   },
   {
     type: 'plan',
-    usage: ['plan [--explain] [--tree <directory>] [--compose <file>] [--config <file>] [--profile <name>]'],
+    usage: ['plan [--explain] [--tree <directory>] [--compose <file>] [--config <file>] [--profile <name>]\n' +
+      '      [--input <name=value>]...'],
     options: { ...plan, explain: flag },
     execute: ({ values }) => report(values, values.explain),
     failure: failures.plan,
@@ -72,13 +74,16 @@ export const planCommands = [
     validate: (values) => (values.detect ? ['config', 'compose', 'plugin-store']
       : ['app', 'env-templates', 'docker-socket', 'suggest', 'suggest-file']).every((name) => values[name] === undefined) &&
       (values.suggest === true || values['suggest-file'] === undefined),
-    async execute({ values }) {
+    async execute({ values, machine }) {
       if (values.detect) {
         const { initDetected } = await import('../detect/propose.js');
         const { engineFlags } = await import('../wiring/index.js');
         const { tree, app, profile, 'env-templates': envTemplates } = values;
-        const { suggest, 'suggest-file': suggestFiles } = values;
-        return initDetected({ tree, app, envTemplates, profile, flags: engineFlags(values), suggest, suggestFiles }, values.write);
+        const { suggest, 'suggest-file': suggestFiles, harness, 'harness-or-first-available': harnessOrFirstAvailable } = values;
+        return initDetected({
+          tree, app, envTemplates, profile, flags: engineFlags(values),
+          suggest, suggestFiles, harness, harnessOrFirstAvailable, agentSettings: machine,
+        }, values.write);
       }
       const { initOverlay } = await import('../plan/compiler.js');
       return initOverlay(values, values.write);

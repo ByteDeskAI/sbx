@@ -1,5 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import { DiscoveryError } from '../errors.js';
+import { readOverlay } from '../plan/config.js';
 import { defaultGrantStore, defaultRunStore } from '../stores.js';
 import { engineFlags, instanceOptions, loadWiring, openInstance, resolvePort, resolveProviders } from '../wiring/index.js';
 import { checkRun } from './checks.js';
@@ -48,8 +49,12 @@ export async function runCommand(command, values, id, launcher, onReady, write) 
   const flags = engineFlags(values);
   if (command !== 'up') return cleanUp(command, options, values, flags);
   // Only `up` reads the checkout's settings.
+  const effectiveProfile = values.profile ?? await scopedTree(values.tree)
+    .then((root) => readOverlay(root, values.config, { check: false }))
+    .then(({ data }) => (typeof data?.defaultProfile === 'string' ? data.defaultProfile : undefined))
+    .catch(() => undefined);
   const providers = await resolveProviders({
-    tree: values.tree, profile: values.profile, flags, pluginStore: values['plugin-store'],
+    tree: values.tree, profile: effectiveProfile, flags, pluginStore: values['plugin-store'],
   });
   const engine = providers.open('runtime');
   // The platform's own evidence source is the default. Another one is used only when settings bind it.

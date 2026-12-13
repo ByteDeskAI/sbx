@@ -56,8 +56,8 @@ const alive = (pid) => {
   }
 };
 
-test('the agent port has two gateways, none by default, and only machine or private settings bind it', async (t) => {
-  assert.deepEqual(agentGateways.types(), ['acp', 'none']);
+test('the agent port has gateways (none by default) and only machine or private settings bind it', async (t) => {
+  assert.deepEqual(agentGateways.types(), ['acp', 'none', 'spi']);
   assert.equal(agentGateways.get('none').contacts, false);
   assert.equal(acpVersion, 1);
   assert.deepEqual(defaultAllow, ['/README.md', '/CONTRIBUTING.md']);

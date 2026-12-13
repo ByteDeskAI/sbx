@@ -1,7 +1,8 @@
 import { DiscoveryError } from '../errors.js';
 import { fact, isFact, kinds, redact } from '../detect/facts.js';
 import { matcher } from '../detect/ignore.js';
-import { agentBinding } from './index.js';
+import { sanitizeForAi } from '../spi/contracts.js';
+import { agentBinding, resolveHarnessChain } from './index.js';
 
 export const agentDetector = 'agent';
 export const agentTier = 'suggested';
@@ -128,36 +129,91 @@ export function readReply(text, files, limits = suggestLimits) {
  * warning and no facts. It never fails the detection it is part of.
  * @returns {Promise<{facts: object[], warnings: object[], agent: object}>}
  */
-export async function suggestFacts({ root, scan, allow = [], machine, limits: overrides, signal }) {
+export async function suggestFacts({
+  root, scan, allow = [], machine, harness, harnessOrFirstAvailable, limits: overrides, signal,
+}) {
   const { files: fileLimits, fileBytes, totalBytes, facts: maxFacts, ...agentLimits } = { ...suggestLimits, ...overrides };
   const limits = { files: fileLimits, fileBytes, totalBytes, facts: maxFacts };
-  const binding = await agentBinding(root, machine);
-  const { gateway, command, tool } = binding;
-  // Where to fix it: the settings line that names the agent. The report keeps a path of at most 256 characters.
-  const where = binding.location?.file.length <= 256 ? { file: binding.location.file, line: binding.location.line } : {};
+  const useChain = harness !== undefined || harnessOrFirstAvailable !== undefined;
+  let candidates;
+  let defaultSettingsPath;
+  if (useChain) {
+    const chain = await resolveHarnessChain(root, machine, { harness, harnessOrFirstAvailable });
+    candidates = chain.candidates;
+    defaultSettingsPath = chain.settingsPath;
+  } else {
+    const binding = await agentBinding(root, machine);
+    defaultSettingsPath = binding.settings;
+    candidates = [{
+      id: 'agent',
+      available: Boolean(binding.gateway.contacts),
+      ...binding,
+      root,
+      machine,
+    }];
+  }
+  const primary = candidates.find((c) => c.available) ?? candidates[0];
+  const where = primary?.location?.file?.length <= 256 ? { file: primary.location.file, line: primary.location.line } : {};
   const warnings = [];
   const warn = (code, message, at = where) => warnings.push({ code, message, detector: agentDetector, ...at });
-  const agent = { type: gateway.type, ...(tool && { tool }), files: [], facts: 0, refused: [] };
-  if (!gateway.contacts) {
-    warn('AGENT_NONE', `No agent is set up, so nothing was asked. Set \`ai.agent\` in ${binding.settings}.`);
+
+  if (!candidates.some((c) => c.available)) {
+    const agent = { type: 'none', files: [], facts: 0, refused: [] };
+    const code = useChain ? (primary?.code ?? 'AGENT_UNAVAILABLE') : 'AGENT_NONE';
+    warn(code, primary?.message ?? `No agent is set up, so nothing was asked. Set \`ai.agent\` in ${defaultSettingsPath}.`);
     return { facts: [], warnings, agent };
   }
-  const { files, left } = await allowedFiles(scan, [...defaultAllow, ...binding.allow, ...allow], limits);
-  agent.files = files.map(({ path, text, truncated }) => ({ file: path, bytes: Buffer.byteLength(text), truncated }));
+
+  const mergedAllow = [...defaultAllow, ...(primary.allow ?? []), ...allow];
+  const { files: rawFiles, left } = await allowedFiles(scan, mergedAllow, limits);
+  const files = [];
+  for (const item of rawFiles) {
+    const scrubbedText = await sanitizeForAi(item.text, { root, machine, channel: 'detect-suggest', signal });
+    files.push({ ...item, text: typeof scrubbedText === 'string' ? scrubbedText : item.text });
+  }
+  const baseAgent = {
+    type: primary.gateway.type,
+    ...(primary.tool && { tool: primary.tool }),
+    files: files.map(({ path, text, truncated }) => ({ file: path, bytes: Buffer.byteLength(text), truncated })),
+    facts: 0,
+    refused: [],
+  };
   if (left) warn('AGENT_LIMIT', `More than ${limits.files} allowed files matched. ${left} were not sent.`);
   if (!files.length) {
     warn('AGENT_NO_FILES', 'The tree holds none of the files the agent may see, so nothing was asked.');
-    return { facts: [], warnings, agent };
+    return { facts: [], warnings, agent: baseAgent };
   }
+
   let answer;
-  try {
-    answer = await gateway.ask({ command, prompt: buildPrompt(files, limits), limits: agentLimits, signal });
-  } catch (error) {
-    if (!(error instanceof DiscoveryError) || !error.code.startsWith('AGENT_')) throw error;
-    agent.refused = error.refused ?? [];
-    agent.error = error.code;
-    warn(error.code, `${error.message} It gave no facts.`);
+  let chosen = primary;
+  for (const candidate of candidates) {
+    if (!candidate.available) continue;
+    chosen = candidate;
+    try {
+      answer = await candidate.gateway.ask({
+        command: candidate.command,
+        target: candidate.target,
+        root: candidate.root ?? root,
+        machine: candidate.machine ?? machine,
+        prompt: buildPrompt(files, limits),
+        limits: agentLimits,
+        signal,
+      });
+      break;
+    } catch (error) {
+      if (!(error instanceof DiscoveryError) || !error.code.startsWith('AGENT_')) throw error;
+      if (candidate === candidates.filter((c) => c.available).at(-1)) {
+        baseAgent.refused = error.refused ?? [];
+        baseAgent.error = error.code;
+        warn(error.code, `${error.message} It gave no facts.`);
+      }
+    }
   }
+  const agent = {
+    ...baseAgent,
+    type: chosen.gateway.type,
+    ...(chosen.tool ? { tool: chosen.tool } : {}),
+  };
   if (answer) agent.refused = answer.refused;
   if (agent.refused.length) {
     const asked = agent.refused.map(({ method, count }) => `${method} (${count})`).join(', ');

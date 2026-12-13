@@ -17,7 +17,8 @@ function protectSources(plan, root, workloads, builds) {
   const sources = [
     plan.overlay, plan.inventory.source.path, ...plan.inventory.source.files ?? [],
     ...plan.instance.listeners.flatMap(({ tls }) => tls === 'off' || tls.provider ? [] : Object.values(tls)),
-    ...Object.values(plan.inputs).filter(({ type }) => type === 'file').flatMap(({ default: path, values }) => [path, ...values]),
+    ...Object.values(plan.inputs).filter(({ type }) => type === 'file')
+      .flatMap(({ default: path, value: chosen, values }) => [path, chosen, ...values]),
     ...workloads.flatMap(({ watch, environmentFiles }) => [...watch ?? [], ...(environmentFiles ?? []).map(({ path }) => path)]),
     ...builds.flatMap(({ id, inputs }) => [...inputs, workloads.find((workload) => workload.id === id).cwd]),
   ].filter(Boolean).map((path) => resolve(root, path));
@@ -49,8 +50,8 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
   function validateReferences(data, location, run, inputOnly = false) {
     for (const part of data.flatMap(references)) {
       if (inputOnly && part.phase !== 'input') unsupported('A certificate provider may only reference plan inputs.', location);
-      if (part.phase === 'input' && plan.inputs[part.field].default === undefined) {
-        unsupported('Provide a default for each input the run uses.', location);
+      if (part.phase === 'input' && plan.inputs[part.field].value === undefined && plan.inputs[part.field].default === undefined) {
+        unsupported('Provide a default or --input value for each input the run uses.', location);
       }
       if (run === 'container' && part.phase === 'input' && plan.inputs[part.field].type === 'file') {
         unsupported('A host file input cannot be passed into a container without an approved mount.', location);

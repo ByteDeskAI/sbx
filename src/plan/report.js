@@ -45,6 +45,7 @@ export function planReport(plan, explain) {
     inputs: Object.fromEntries(entries(inputs).map(([key, spec]) => [key, {
       type: spec.type, location: spec.location, sensitive: spec.sensitive ?? false,
       ...(spec.default !== undefined ? { default: spec.default } : {}),
+      ...(spec.value !== undefined ? { value: spec.value } : {}),
       ...(spec.values.length ? { values: spec.values } : {}),
     }])),
     instance,

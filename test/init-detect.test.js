@@ -562,17 +562,26 @@ test('the scan asks a ready engine who it is and which images it holds, and crea
 });
 
 test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) => {
-  // The schema is v1alpha1 with five additions and nothing else.
+  // The schema is v1alpha1 with the explicit v1alpha2 additions and nothing else.
   const expected = structuredClone(first);
   const added = second.definitions;
   Object.assign(expected, { title: second.title, description: second.description });
   expected.properties.apiVersion = { const: 'sandbox/v1alpha2' };
+  expected.properties.defaultProfile = second.properties.defaultProfile;
+  expected.properties.templates = second.properties.templates;
   expected.properties.source.properties.kind = {
     description: second.properties.source.properties.kind.description, enum: ['compose', 'overlay', 'plugin', 'detected'],
   };
   expected.properties.source.if = { properties: { kind: { enum: ['overlay', 'detected'] } } };
-  expected.definitions.treeMount = added.treeMount;
+  for (const name of ['templateId', 'templateMounts', 'treeMount', 'inlineRoute', 'serviceRoute', 'inlineCheck', 'serviceCheck', 'templateService']) {
+    expected.definitions[name] = added[name];
+  }
+  expected.definitions.service.properties.use = { $ref: '#/definitions/id' };
   expected.definitions.service.properties.mount = { $ref: '#/definitions/treeMount' };
+  expected.definitions.service.properties.route = { $ref: '#/definitions/serviceRoute' };
+  expected.definitions.service.properties.check = { $ref: '#/definitions/serviceCheck' };
+  expected.definitions.profile = added.profile;
+  expected.definitions.check.properties.services = { $ref: '#/definitions/ids' };
   expected.definitions.rule.properties.services.oneOf.splice(1, 0, added.rule.properties.services.oneOf[1]);
   expected.definitions.env = { description: added.env.description, ...first.definitions.env };
   assert.deepEqual(second, expected);
@@ -603,6 +612,8 @@ test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) =>
       'INVALID_OVERLAY'],
     [{ source: { kind: 'overlay' }, services: { lamp: { ...lamp, workload: { env: { A: null } } } },
       environment: [{ services: 'lamp', bind: { A: ref('generated.a') } }] }, 'INVALID_REFERENCE'],
+    [{ source: { kind: 'overlay' }, templates: { base: lamp }, services: { lamp: { use: 'base', workload: {} } } }, 'INVALID_OVERLAY'],
+    [{ source: { kind: 'overlay' }, defaultProfile: 'one', services: { lamp: { ...lamp, workload: {} } }, profiles: { one: { services: ['lamp'] } } }, 'INVALID_OVERLAY'],
   ];
   for (const [fields, code] of additions) {
     await overlay('sandbox/v1alpha1', fields);

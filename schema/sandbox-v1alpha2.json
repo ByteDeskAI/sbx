@@ -28,6 +28,13 @@
       }]
     },
     "defaults": { "enum": ["compose-local", "explicit"] },
+    "defaultProfile": { "$ref": "#/definitions/id" },
+    "templates": {
+      "description": "Reusable service blueprints instantiated with `use: <template>` and compile-time `${self.id}` substitution.",
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/id" },
+      "additionalProperties": { "$ref": "#/definitions/templateService" }
+    },
     "services": { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/service" } },
     "environment": { "type": "array", "items": { "$ref": "#/definitions/rule" } },
     "profiles": { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/profile" } },
@@ -100,6 +107,22 @@
         "type": "object", "additionalProperties": false, "required": ["source", "target"],
         "properties": {
           "source": { "$ref": "#/definitions/id" },
+          "target": { "type": "string", "pattern": "^/[^\\u0000]+$" },
+          "readOnly": { "type": "boolean" },
+          "noCopy": { "type": "boolean" }
+        }
+      }
+    },
+    "templateId": {
+      "type": "string",
+      "pattern": "^(?:[A-Za-z0-9_]|\\$\\{self\\.id\\})(?:[A-Za-z0-9_.-]|\\$\\{self\\.id\\})*$"
+    },
+    "templateMounts": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["source", "target"],
+        "properties": {
+          "source": { "$ref": "#/definitions/templateId" },
           "target": { "type": "string", "pattern": "^/[^\\u0000]+$" },
           "readOnly": { "type": "boolean" },
           "noCopy": { "type": "boolean" }
@@ -179,9 +202,88 @@
         }
       }
     },
+    "inlineRoute": {
+      "type": "object", "additionalProperties": false, "required": ["listener", "match"],
+      "properties": {
+        "id": { "$ref": "#/definitions/templateId" },
+        "listener": { "$ref": "#/definitions/id" },
+        "match": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "path"],
+          "properties": { "kind": { "enum": ["exact", "prefix"] }, "path": { "type": "string", "pattern": "^/[^?#\\u0000]*$" } }
+        },
+        "stripPrefix": { "type": "boolean" },
+        "websocket": { "type": "boolean" }
+      }
+    },
+    "serviceRoute": {
+      "oneOf": [
+        { "$ref": "#/definitions/inlineRoute" },
+        { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/inlineRoute" } }
+      ]
+    },
+    "inlineCheck": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/definitions/templateId" },
+        "services": { "$ref": "#/definitions/ids" },
+        "argv": { "$ref": "#/definitions/argv" },
+        "url": { "$ref": "#/definitions/text" },
+        "method": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },
+        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "bodyIncludes": { "$ref": "#/definitions/text" },
+        "environment": { "$ref": "#/definitions/env" },
+        "timeoutMs": { "type": "integer", "minimum": 1 },
+        "authenticated": { "type": "boolean" },
+        "mutating": { "type": "boolean" },
+        "runner": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" }
+      },
+      "oneOf": [
+        { "required": ["argv"], "not": { "anyOf": [{ "required": ["url"] }, { "required": ["method"] }, { "required": ["status"] }, { "required": ["bodyIncludes"] }, { "required": ["runner"] }] } },
+        { "required": ["url"], "not": { "anyOf": [{ "required": ["argv"] }, { "required": ["environment"] }] } }
+      ]
+    },
+    "serviceCheck": {
+      "oneOf": [
+        { "$ref": "#/definitions/inlineCheck" },
+        { "type": "object", "minProperties": 1, "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/check" } }
+      ]
+    },
+    "templateService": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "use": { "$ref": "#/definitions/id" },
+        "mount": { "$ref": "#/definitions/treeMount" },
+        "run": { "enum": ["native", "container", "fake", "exclude"] },
+        "engineOptions": { "$ref": "#/definitions/engineOptions" },
+        "reason": { "$ref": "#/definitions/text" },
+        "replacement": { "$ref": "#/definitions/id" },
+        "argv": { "$ref": "#/definitions/argv" },
+        "cwd": { "$ref": "#/definitions/text" },
+        "image": { "$ref": "#/definitions/text" },
+        "imageSource": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+        "build": { "$ref": "#/definitions/build" },
+        "endpoint": { "$ref": "#/definitions/endpoint" },
+        "needs": { "$ref": "#/definitions/needs" },
+        "replaceNeeds": { "$ref": "#/definitions/needs" },
+        "storage": { "$ref": "#/definitions/templateMounts" },
+        "probe": { "$ref": "#/definitions/probe" },
+        "watch": { "$ref": "#/definitions/paths" },
+        "envFiles": { "$ref": "#/definitions/envFiles" },
+        "addEnv": { "$ref": "#/definitions/env" },
+        "outputs": { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/output" } },
+        "route": { "$ref": "#/definitions/serviceRoute" },
+        "check": { "$ref": "#/definitions/serviceCheck" }
+      },
+      "not": { "required": ["needs", "replaceNeeds"] },
+      "allOf": [
+        { "if": { "required": ["run"], "properties": { "run": { "const": "exclude" } } }, "then": { "required": ["reason"] }, "else": { "not": { "required": ["reason"] } } },
+        { "if": { "required": ["run"], "properties": { "run": { "const": "fake" } } }, "then": { "required": ["replacement"] }, "else": { "not": { "required": ["replacement"] } } }
+      ]
+    },
     "service": {
       "type": "object", "additionalProperties": false,
       "properties": {
+        "use": { "$ref": "#/definitions/id" },
         "workload": { "$ref": "#/definitions/workload" },
         "mount": { "$ref": "#/definitions/treeMount" },
         "run": { "enum": ["native", "container", "fake", "exclude"] },
@@ -204,7 +306,9 @@
         "watch": { "$ref": "#/definitions/paths" },
         "envFiles": { "$ref": "#/definitions/envFiles" },
         "addEnv": { "$ref": "#/definitions/env" },
-        "outputs": { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/output" } }
+        "outputs": { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/output" } },
+        "route": { "$ref": "#/definitions/serviceRoute" },
+        "check": { "$ref": "#/definitions/serviceCheck" }
       },
       "not": { "required": ["needs", "replaceNeeds"] },
       "allOf": [
@@ -265,10 +369,25 @@
     "profile": {
       "type": "object", "additionalProperties": false,
       "properties": {
+        "services": {
+          "description": "Positive profile topology: either a list of active service IDs or a map of active services (instantiating templates or specializing top-level services). Required dependencies are included automatically.",
+          "oneOf": [
+            { "$ref": "#/definitions/ids" },
+            { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/service" } }
+          ]
+        },
+        "jobs": { "$ref": "#/definitions/ids" },
+        "inputs": { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/scalar" } },
         "sourceProfiles": { "$ref": "#/definitions/ids" },
         "include": { "$ref": "#/definitions/ids" },
         "omit": { "$ref": "#/definitions/ids" },
         "routes": { "type": "object", "propertyNames": { "$ref": "#/definitions/id" }, "additionalProperties": { "$ref": "#/definitions/id" } }
+      },
+      "not": {
+        "allOf": [
+          { "anyOf": [{ "required": ["services"] }, { "required": ["jobs"] }] },
+          { "anyOf": [{ "required": ["sourceProfiles"] }, { "required": ["include"] }, { "required": ["omit"] }] }
+        ]
       }
     },
     "input": {
@@ -410,6 +529,7 @@
     "check": {
       "type": "object", "additionalProperties": false,
       "properties": {
+        "services": { "$ref": "#/definitions/ids" },
         "argv": { "$ref": "#/definitions/argv" },
         "url": { "$ref": "#/definitions/text" },
         "method": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] },

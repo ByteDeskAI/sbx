@@ -1,0 +1,12 @@
+{
+  "sbx-bootstrap": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/ensure-sbx.mjs --hook --harness antigravity",
+        "timeout": 30
+      }
+    ]
+  }
+}

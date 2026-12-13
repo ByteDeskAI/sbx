@@ -2,6 +2,7 @@ import { dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandName } from '../branding.js';
 import { compilePlan } from '../plan/compiler.js';
+import { detectedVersion, readOverlay } from '../plan/config.js';
 import { readTree } from '../tree.js';
 import { builtinProviders } from '../wiring/index.js';
 import {
@@ -113,11 +114,33 @@ async function prepareReview(options, authority) {
   if (plan.inventory.tree.root !== tree.root || plan.inventory.tree.git?.gitDir !== tree.git?.gitDir) {
     deny('TRUST_CHECKOUT', 'The checkout changed during compilation.');
   }
-  const rows = [...await resolveCapabilities(plan, executableDirs, roots), ...boundPlugins(plan, authority)];
+  const seenDigests = new Set();
+  const rows = [];
+  const collectRows = (items) => {
+    for (const item of items) {
+      const key = digest(item.capability);
+      if (seenDigests.has(key)) continue;
+      seenDigests.add(key);
+      rows.push(item);
+    }
+  };
+  collectRows([...await resolveCapabilities(plan, executableDirs, roots), ...boundPlugins(plan, authority)]);
+  const providers = { ...usedProviders(plan, authority) };
+
+  if (options.profile === undefined) {
+    const rawOverlay = await readOverlay(tree.root, options.config);
+    const profileNames = rawOverlay.version === detectedVersion ? Object.keys(rawOverlay.data.profiles ?? {}) : [];
+    for (const profileName of profileNames) {
+      if (profileName === plan.profile.name) continue;
+      const otherPlan = await compilePlan({ ...options, profile: profileName, plugins: { store: authority.pluginStore, roots } });
+      collectRows([...await resolveCapabilities(otherPlan, executableDirs, roots), ...boundPlugins(otherPlan, authority)]);
+      Object.assign(providers, usedProviders(otherPlan, authority));
+    }
+  }
+
   const launcher = await getLauncher(authority, roots);
   await verifyCheckout(options.tree, initial, linkedRoots);
   await verifyStore(authority, roots, store);
-  const providers = usedProviders(plan, authority);
   // The grant pins the type and version. The instance name and its socket are machine facts and stay out of it.
   const policy = {
     version, family, launcher, linkedRoots, executableDirs, store,

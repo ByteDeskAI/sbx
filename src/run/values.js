@@ -14,10 +14,13 @@ export function references(data) {
 
 // `secrets` is one opened secret source. It makes every generated value and test login of the run.
 export function runtimeValues(plan, workloads, endpoints, listeners = new Map(), fixtures = new Map(),
-  secrets = secretSource().open()) {
+  secrets = secretSource().open(), resolvedSecrets = new Map()) {
   // `${generated.<name>}`: one value for each name, shared by every workload that refers to it.
   const named = (name) => secrets.value({ id: 'generated:' + name, bytes: 24, encoding: 'hex' });
   const sensitive = new Set();
+  for (const val of resolvedSecrets.values()) {
+    if (val) sensitive.add(val);
+  }
   const note = (data) => references(data).filter(({ phase }) => phase === 'generated')
     .forEach(({ field }) => sensitive.add(named(field)));
   for (const { environment = [], argvData = [], probe } of workloads.values()) {
@@ -40,9 +43,16 @@ export function runtimeValues(plan, workloads, endpoints, listeners = new Map(),
     const workload = workloads.get(data.target);
     if (data.phase === 'identity') return identities[data.target][data.field];
     if (data.phase === 'generated') return named(data.field);
+    if (data.phase === 'secret') {
+      if (!resolvedSecrets.has(data.field)) {
+        throw new RunError('SECRET_MISSING', `Secret "${data.field}" was not resolved.`);
+      }
+      return resolvedSecrets.get(data.field);
+    }
     if (data.phase === 'input') {
       const input = plan.inputs[data.field];
-      return input.type === 'file' ? join(plan.inventory.tree.root, input.default) : input.default;
+      const selected = input.value !== undefined ? input.value : input.default;
+      return input.type === 'file' ? join(plan.inventory.tree.root, selected) : selected;
     }
     if (data.phase === 'output') {
       const output = workload.outputValues[data.field];

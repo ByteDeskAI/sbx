@@ -69,6 +69,7 @@ export function walkPlan(plan, visitor = {}) {
     visitor.input?.(item, id);
     return patch(item, {
       default: (data) => raw(data, 'inputs', id, 'default'),
+      value: (data) => raw(data, 'inputs', id, 'value'),
       values: (values) => values.map((data, index) => raw(data, 'inputs', id, 'values', index)),
     });
   }
