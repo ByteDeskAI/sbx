@@ -1,0 +1,9 @@
+apiVersion: sandbox/v1alpha2
+source: {kind: overlay}
+services:
+  db:
+    run: container
+    workload: {image: 'example.invalid/db:1'}
+    storage:
+      - {source: data, target: /data, lifecycle: persistent}
+      - {source: cache, target: /cache}

@@ -1,0 +1,55 @@
+[
+  {
+    "kind": "network",
+    "id": null,
+    "scope": {
+      "kind": "private",
+      "lifetime": "run"
+    }
+  },
+  {
+    "kind": "lifetime",
+    "id": null,
+    "scope": {}
+  },
+  {
+    "kind": "image",
+    "id": "db",
+    "scope": {
+      "image": "example.invalid/db:1"
+    }
+  },
+  {
+    "kind": "persistentVolume",
+    "id": "db",
+    "scope": {
+      "project": "<tree>",
+      "profile": null,
+      "provider": "docker",
+      "instance": "docker",
+      "source": "data",
+      "target": "/data",
+      "readOnly": false,
+      "noCopy": true
+    },
+    "detail": "[redacted]"
+  },
+  {
+    "kind": "mount",
+    "id": "db",
+    "scope": {
+      "kind": "volume",
+      "source": "cache",
+      "target": "/cache",
+      "lifetime": "run"
+    }
+  },
+  {
+    "kind": "command",
+    "id": "db",
+    "scope": {
+      "phase": "container"
+    },
+    "detail": "[redacted]"
+  }
+]
