@@ -1,6 +1,6 @@
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { enforceCommandPolicy } from '../../spi/contracts.js';
+import { enforceCommandPolicy } from '../../spi/contracts.ts';
 import { RunError } from '../errors.ts';
 import { redactLogStream } from '../logs.js';
 

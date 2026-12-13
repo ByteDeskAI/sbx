@@ -8,8 +8,8 @@ import { evidenceSources } from '../run/ownership.js';
 import { runtimeProviders } from '../run/providers.js';
 import { checkRunner } from './check-runner.js';
 import { readManifest } from './manifest.ts';
-import { machineStore, pluginRegistry, selectPlugin } from './provider.js';
-import { conformancePassed } from './store.js';
+import { machineStore, pluginRegistry, selectPlugin } from './provider.ts';
+import { conformancePassed } from './store.ts';
 
 // How a plug-in failure reads as an engine failure. A plug-in that hangs, exits or cannot start
 // is an engine that cannot be reached. Any other code, such as PLUGIN_CHANGED, is kept.

@@ -26,8 +26,8 @@ interface Filter {
   readonly requiredFeatures?: readonly string[];
 }
 interface ResolutionOptions extends Filter {
-  readonly env?: NodeJS.ProcessEnv;
-  readonly preferredId?: string;
+  readonly env?: NodeJS.ProcessEnv | undefined;
+  readonly preferredId?: string | undefined;
 }
 interface Candidate {
   readonly id: string;
@@ -42,10 +42,10 @@ interface Resolution {
   readonly directive: string;
   readonly candidates: readonly Candidate[];
 }
-interface CallOptions {
+export interface CallOptions {
   readonly roots?: readonly string[];
   readonly timeoutMs?: number;
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
 }
 export type Outcome<T = object> =
   | { readonly ok: true; readonly provider: string; readonly transport: Transport; readonly result: T }

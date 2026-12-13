@@ -1,3 +1,6 @@
+import type { PluginKind } from './protocol.ts';
+import type { InstalledPlugin } from './host.ts';
+import type { SourceLocation } from '../errors.ts';
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, realpath, rename, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -8,15 +11,37 @@ import { readManifest, startCommand } from './manifest.ts';
 import { ports } from './protocol.ts';
 import { copyTree, hashTree } from './tree.ts';
 
+export interface Pin { readonly name: string; readonly version: string; readonly sha256: string }
+interface InstallRecord {
+  readonly version: number;
+  readonly name: string;
+  readonly kind: PluginKind;
+  readonly pluginVersion: string;
+  readonly sha256: string;
+  readonly source?: string;
+}
+export interface Installation extends InstalledPlugin { readonly source: string | undefined }
+interface StoreOptions { readonly create?: boolean }
+interface Removal { readonly name: string }
+type StorePath = string | undefined;
+
+function installed(record: unknown, name: string): record is InstallRecord {
+  return !!record && typeof record === 'object' && 'version' in record && record.version === storeVersion &&
+    'name' in record && record.name === name && 'kind' in record && typeof record.kind === 'string' &&
+    Object.hasOwn(ports, record.kind) && 'pluginVersion' in record && typeof record.pluginVersion === 'string' &&
+    'sha256' in record && typeof record.sha256 === 'string' && /^[0-9a-f]{64}$/.test(record.sha256) &&
+    (!('source' in record) || typeof record.source === 'string');
+}
+
 export const storeVersion = 1;
 const namePattern = /^[a-z][a-z0-9-]{0,31}$/;
-const recordPath = (store, name) => join(store, `${name}.json`);
+const recordPath = (store: string, name: string) => join(store, `${name}.json`);
 // The dot keeps this file out of the listing: a plug-in name has none.
-const passPath = (store, name) => join(store, `${name}.tested.json`);
+const passPath = (store: string, name: string) => join(store, `${name}.tested.json`);
 /** Raised when a port's conformance checks change, so that every plug-in is tested again. */
 export const suiteVersion = 1;
-const absent = (error) => ['ENOENT', 'ENOTDIR'].includes(error.code);
-const exists = (path) => lstat(path).then(() => true, (error) => {
+const absent = (error: unknown) => error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+const exists = (path: string) => lstat(path).then(() => true, (error) => {
   if (absent(error)) return false;
   throw error;
 });
@@ -24,7 +49,7 @@ const exists = (path) => lstat(path).then(() => true, (error) => {
 // The store is `<store>/<name>/`, a private copy of the plug-in, next to `<store>/<name>.json`,
 // its install record. The record sits outside the directory so that the hash covers every file in
 // it. Returns the canonical store path, or null when the store does not exist yet.
-export async function openPluginStore(path = defaultPluginStore(), { create = false } = {}) {
+export async function openPluginStore(path: string = defaultPluginStore(), { create = false }: StoreOptions = {}): Promise<string | null> {
   const requested = resolve(path);
   if (create) await mkdir(requested, { recursive: true, mode: 0o700 });
   let store;
@@ -43,51 +68,53 @@ export async function openPluginStore(path = defaultPluginStore(), { create = fa
   return store;
 }
 
-function checkName(name) {
+function checkName(name: string) {
   if (!namePattern.test(name ?? '')) fail('INVALID_ARGUMENT', 'A plug-in name has lowercase letters, digits and hyphens.');
 }
 
-async function readRecord(store, name) {
-  let record;
+async function readRecord(store: string, name: string): Promise<InstallRecord | null> {
+  let record: unknown;
   try {
     record = JSON.parse(await readText(recordPath(store, name), 64 * 1024));
   } catch (error) {
     if (absent(error)) return null;
-    if (!(error instanceof SyntaxError) && !['ELOOP', 'FILE_LIMIT', 'INVALID_FILE'].includes(error.code)) throw error;
+    if (!(error instanceof SyntaxError) && !(error instanceof Error && 'code' in error && typeof error.code === 'string' && ['ELOOP', 'FILE_LIMIT', 'INVALID_FILE'].includes(error.code))) throw error;
   }
-  if (record?.version !== storeVersion || record.name !== name || !Object.hasOwn(ports, record.kind) ||
-      typeof record.pluginVersion !== 'string' || !/^[0-9a-f]{64}$/.test(record.sha256 ?? '')) {
+  if (!installed(record, name)) {
     fail('PLUGIN_STORE', `The install record of the plug-in "${name}" is invalid. Remove the plug-in and add it again.`);
   }
   return record;
 }
 
-const describe = (store, { name, kind, pluginVersion, sha256, source }) =>
+const describe = (store: string, { name, kind, pluginVersion, sha256, source }: InstallRecord): Installation =>
   ({ name, kind, version: pluginVersion, sha256, source, directory: join(store, name) });
 
 /** The installed plug-in a start is checked against: `{ name, kind, version, sha256, directory }`. */
-export async function installedPlugin(storePath, name, location) {
+export async function installedPlugin(storePath: StorePath, name: string, location?: SourceLocation): Promise<Installation> {
   const store = await openPluginStore(storePath);
   const record = store && namePattern.test(name ?? '') ? await readRecord(store, name) : null;
-  if (!record) {
+  if (!record || !store) {
     // A repo can ask for a plug-in by name. Only the machine can install one.
     fail('PLUGIN_NOT_INSTALLED', `No plug-in named "${name}" is installed on this machine. Review it, then run plugin add.`,
-      { location });
+      location ? { location } : {});
   }
   return describe(store, record);
 }
 
-export async function listPlugins(storePath) {
+export async function listPlugins(storePath?: string): Promise<Installation[]> {
   const store = await openPluginStore(storePath);
-  const plugins = [];
-  for (const entry of store ? (await readdir(store)).sort() : []) {
+  if (!store) return [];
+  const plugins: Installation[] = [];
+  for (const entry of (await readdir(store)).sort()) {
     const name = entry.endsWith('.json') ? entry.slice(0, -5) : '';
-    if (namePattern.test(name)) plugins.push(describe(store, await readRecord(store, name)));
+    if (!namePattern.test(name)) continue;
+    const record = await readRecord(store, name);
+    if (record) plugins.push(describe(store, record));
   }
   return plugins;
 }
 
-export async function addPlugin(storePath, directory) {
+export async function addPlugin(storePath: StorePath, directory: string): Promise<Installation> {
   let source;
   try {
     source = await realpath(resolve(directory));
@@ -102,6 +129,7 @@ export async function addPlugin(storePath, directory) {
   startCommand(source, manifest, tree.files.map((file) => file.name));
 
   const store = await openPluginStore(storePath, { create: true });
+  if (!store) fail('PLUGIN_STORE', 'Could not create the plug-in store.');
   const target = join(store, name);
   if (await exists(recordPath(store, name)) || await exists(target)) {
     fail('PLUGIN_EXISTS', `A plug-in named "${name}" is already installed. Remove it first.`);
@@ -134,8 +162,10 @@ export async function addPlugin(storePath, directory) {
  * Records that a plug-in passed the conformance checks of its port. The record names the directory
  * hash and the suite version, so a changed plug-in or a newer suite needs a new test.
  */
-export async function recordConformance(storePath, { name, version, sha256 }) {
+export async function recordConformance(storePath: StorePath, { name, version, sha256 }: Pin): Promise<void> {
   const store = await openPluginStore(storePath);
+  if (!store) fail('PLUGIN_STORE', 'The plug-in store is unavailable.');
+  checkName(name);
   const pending = join(store, `.pending-${randomUUID()}`);
   const file = await open(pending, 'wx', 0o600);
   try {
@@ -148,18 +178,21 @@ export async function recordConformance(storePath, { name, version, sha256 }) {
   await rename(pending, passPath(store, name));
 }
 
-export async function conformancePassed(storePath, { name, version, sha256 }) {
-  let record;
+export async function conformancePassed(storePath: StorePath, { name, version, sha256 }: Pin): Promise<boolean> {
+  let record: unknown;
   try {
-    record = JSON.parse(await readText(passPath(await openPluginStore(storePath), name), 64 * 1024));
+    const store = await openPluginStore(storePath);
+    if (!store || !namePattern.test(name)) return false;
+    record = JSON.parse(await readText(passPath(store, name), 64 * 1024));
   } catch {
     return false; // An absent or unreadable record is a plug-in that has not passed.
   }
-  return record?.version === storeVersion && record.name === name && record.pluginVersion === version &&
-    record.sha256 === sha256 && record.suite === suiteVersion;
+  return !!record && typeof record === 'object' && 'version' in record && record.version === storeVersion &&
+    'name' in record && record.name === name && 'pluginVersion' in record && record.pluginVersion === version &&
+    'sha256' in record && record.sha256 === sha256 && 'suite' in record && record.suite === suiteVersion;
 }
 
-export async function removePlugin(storePath, name) {
+export async function removePlugin(storePath: StorePath, name: string): Promise<Removal> {
   checkName(name);
   const store = await openPluginStore(storePath);
   if (!store || !(await exists(recordPath(store, name)) || await exists(join(store, name)))) {

@@ -15,7 +15,7 @@ import { planReport } from '../src/plan/report.js';
 import { testPlugin } from '../src/plugins/check.js';
 import { pluginImageSource } from '../src/plugins/image.js';
 import { ports } from '../src/plugins/protocol.ts';
-import { addPlugin, recordConformance } from '../src/plugins/store.js';
+import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { containerLauncher } from '../src/run/containers.js';
 import { RunError } from '../src/run/errors.ts';
 import { runWorkloads } from '../src/run/runtime.js';
