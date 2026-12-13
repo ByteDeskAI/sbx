@@ -6,7 +6,7 @@ import { httpAssertion } from '../run/checks.js';
 import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
 import { runtimeProviders } from '../run/providers.js';
-import { checkRunner } from './check-runner.js';
+import { checkRunner } from './check-runner.ts';
 import { readManifest } from './manifest.ts';
 import { machineStore, pluginRegistry, selectPlugin } from './provider.ts';
 import { conformancePassed } from './store.ts';
@@ -208,7 +208,7 @@ export function evidenceRegistry(plugins) {
   const builtin = createRegistry('evidence', ['open']);
   for (const type of evidenceSources.types()) builtin.register({ ...evidenceSources.get(type), open: () => evidenceSources.get(type) });
   return withPlugins('evidence', builtin, 'evidence', plugins, async (provider) => {
-    const { pluginEvidence } = await import('./evidence.js');
+    const { pluginEvidence } = await import('./evidence.ts');
     return { type: provider.type, version: provider.plugin.version, open: () => pluginEvidence(provider) };
   });
 }

@@ -30,7 +30,7 @@ export function createContext({ plan, executables, plugins, imageGrants, run, pr
   const signal = runtime.signal ? AbortSignal.any([cancel.signal, runtime.signal]) : cancel.signal;
   // A workload that names an image plug-in gets its image from it. Every other one stays on the default source.
   const sourceFor = async (workload) => (workload.imageSource
-    ? (await import('../../plugins/image.js')).pluginImageSource(workload, {
+    ? (await import('../../plugins/image.ts')).pluginImageSource(workload, {
       plugins, grants: imageGrants, root, instances: authority.imageSettings, signal,
     })
     : undefined);

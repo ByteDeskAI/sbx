@@ -1,5 +1,5 @@
 import { RunError } from '../run/errors.ts';
-import { commandClient, plainTimestamp, replyRows, sqlText } from './client.js';
+import { commandClient, plainTimestamp, replyRows, sqlText } from './client.ts';
 import { GenerationError, maxTableRows } from './generate.js';
 import { maxTables, seedWith } from './steps.js';
 
