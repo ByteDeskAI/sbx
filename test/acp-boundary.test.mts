@@ -3,14 +3,14 @@ import test from 'node:test';
 import { promptAgent } from '../src/agent/acp.ts';
 import { agentGateways, parseHarnessOrder } from '../src/agent/index.ts';
 
-test('the ACP gateway rejects an absent command before opening a process', async () => {
+void test('the ACP gateway rejects an absent command before opening a process', async () => {
   await assert.rejects(agentGateways.get('acp').ask({prompt: ''}), {code: 'AGENT_UNAVAILABLE'});
   await assert.rejects(promptAgent({command: [], prompt: ''}), {code: 'AGENT_START'});
   assert.deepEqual(parseHarnessOrder(undefined, [' alpha, beta ', 'alpha', '']), ['alpha', 'beta']);
   assert.deepEqual(parseHarnessOrder(' first ', ['second']), ['first']);
 });
 
-test('invalid ACP envelopes and uncorrelated replies never complete a pending call', async () => {
+void test('invalid ACP envelopes and uncorrelated replies never complete a pending call', async () => {
   const base = {jsonrpc: '2.0', id: 1};
   const result = {protocolVersion: 1};
   for (const [frame, code] of [
