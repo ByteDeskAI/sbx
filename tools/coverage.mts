@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mergeScriptCovs, type ScriptCov } from '@bcoe/v8-coverage';
 import { parse } from 'acorn';
 import { convert } from 'ast-v8-to-istanbul';
-import istanbul, { type CoverageSummaryData } from 'istanbul-lib-coverage';
+import istanbul, { type CoverageSummaryData, type FileCoverage } from 'istanbul-lib-coverage';
 import { Ajv } from 'ajv';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -39,7 +39,7 @@ async function inventory(): Promise<string[]> {
   return paths.sort();
 }
 
-async function collect(directory: string): Promise<Map<string, ScriptCov[]>> {
+export async function collect(directory: string): Promise<Map<string, ScriptCov[]>> {
   const results = new Map<string, ScriptCov[]>();
   for (const file of await readdir(directory)) {
     const data: unknown = JSON.parse(await readFile(join(directory, file), 'utf8'));
@@ -53,21 +53,26 @@ async function collect(directory: string): Promise<Map<string, ScriptCov[]>> {
   return results;
 }
 
+export async function measureSource(path: string, observations: ScriptCov[]): Promise<FileCoverage> {
+  const url = pathToFileURL(path).href;
+  const source = await readFile(path, 'utf8');
+  const code = path.endsWith('ts') ? stripTypeScriptTypes(source) : source;
+  const coverage = mergeScriptCovs(observations) ?? { url, functions: [] };
+  const ast = parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true, ranges: true });
+  const data = await convert({ ast, code, coverage, wrapperLength: 0 });
+  const entry = Object.values(data)[0];
+  if (!entry) throw new Error('Missing coverage for ' + path);
+  const item = istanbul.createFileCoverage(entry);
+  if (!coverage.functions.length) item.resetHits();
+  return item;
+}
+
 export async function report(directory: string): Promise<boolean> {
   const results = await collect(directory);
   const map = istanbul.createCoverageMap({});
   const files: Record<string, CoverageSummaryData> = {};
   for (const path of await inventory()) {
-    const url = pathToFileURL(path).href;
-    const source = await readFile(path, 'utf8');
-    const code = path.endsWith('ts') ? stripTypeScriptTypes(source) : source;
-    const coverage = mergeScriptCovs(results.get(url) ?? []) ?? { url, functions: [] };
-    const ast = parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true, ranges: true });
-    const data = await convert({ ast, code, coverage, wrapperLength: 0 });
-    const entry = Object.values(data)[0];
-    if (!entry) throw new Error('Missing coverage for ' + path);
-    const item = istanbul.createFileCoverage(entry);
-    if (!coverage.functions.length) item.resetHits();
+    const item = await measureSource(path, results.get(pathToFileURL(path).href) ?? []);
     map.addFileCoverage(item);
     files[relative(root, path)] = item.toSummary().toJSON();
   }
