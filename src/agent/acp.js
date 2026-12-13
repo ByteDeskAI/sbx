@@ -1,6 +1,6 @@
 import { commandName } from '../branding.ts';
 import { DiscoveryError } from '../errors.ts';
-import { startLines } from '../plugins/lines.js';
+import { startLines } from '../plugins/lines.ts';
 
 /** The Agent Client Protocol major version this client speaks. */
 export const acpVersion = 1;
