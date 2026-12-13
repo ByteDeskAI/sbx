@@ -1,22 +1,55 @@
+import type { Column, Table, Report, Seeder, Settings } from '../seed/contracts.ts';
+import type { Execute, ExecutionOutput } from '../seed/client.ts';
+import type { Seed, SeedReply } from '../plugins/methods.ts';
+interface Statement { kind: Seed['op']; text: string }
+interface Call extends Statement { argv: string[]; command: Parameters<Execute>[1]; table: string | undefined }
+interface Outcome { status: string; rows?: number; detail?: string; sqlstate?: string; constraint?: string }
+type OutcomeRow = [string, string, string | number | undefined];
+interface ScriptOptions {
+  model?: Table[];
+  filled?: string[];
+  keys?: Record<string, string[][]>;
+  insert?: Record<string, Outcome>;
+  hook?(call: Call): void | Promise<void>;
+}
+interface SeedOptions { seed?: number; signal?: AbortSignal; timeoutMs?: number; settings?: Partial<Settings> }
+export interface Dialect {
+  settings: Partial<Settings>;
+  statement(argv: string[]): Statement;
+  table(item: Table, index: number): Table;
+  mentions(text: string, item: Table): boolean;
+  answer(kind: string, value: Table[] | boolean | string[][] | Outcome): ExecutionOutput;
+  unwrap(text: string): string;
+  identifier(name: string): string;
+  literal(value: string): string;
+}
+interface Options { seeder: Seeder; dialect: Dialect; skip?: boolean | string }
+type ParametersForSeed = Pick<Seed, 'settings'>;
+interface PluginOptions {
+  maxArgumentBytes: number;
+  build(op: 'catalog', params: ParametersForSeed): Promise<string[]>;
+  parse(op: 'catalog', params: ParametersForSeed, output: ExecutionOutput): Promise<SeedReply>;
+}
+import type { Harness, Suite } from './harness.ts';
 import assert from 'node:assert/strict';
 import { createRegistry } from '../providers/registry.ts';
 import { columnTypes } from '../seed/generate.ts';
 import { seedWith } from '../seed/steps.ts';
 import { declare } from './harness.ts';
-import { withTripwires } from './tripwires.js';
+import { withTripwires } from './tripwires.ts';
 
 /** Every method of the seeder contract in src/seed/index.ts. */
-export const seederMethods = Object.freeze(['connect', 'catalog', 'hasRows', 'keys', 'insert', 'readable', 'excluded']);
+export const seederMethods = Object.freeze(['connect', 'catalog', 'hasRows', 'keys', 'insert', 'readable', 'excluded'] as const);
 
 const rows = 3;
 const canary = 'private-row-4815';
 const hostile = 'é"hi\'\\\n\\! inert $$ $seed$; DROP TABLE x; --';
 const reportKeys = ['schema', 'table', 'status', 'reason', 'rows', 'sqlstate', 'constraint'];
 
-const column = (name, type = 'int4', fields) => ({ name, type, notNull: true, ...fields });
-const table = (name, columns, fields) =>
+const column = (name: string, type = 'int4', fields?: Partial<Column>): Column => ({ name, type, notNull: true, ...fields });
+const table = (name: string, columns: [Column, ...Column[]], fields?: Partial<Table>): Table =>
   ({ schema: 'public', name, columns, unique: [{ columns: [columns[0].name] }], foreignKeys: [], ...fields });
-const fk = (columns, target, references) => ({ columns, schema: 'public', table: target, references, match: 'simple' });
+const fk = (columns: string[], target: string, references: string[]) => ({ columns, schema: 'public', table: target, references, match: 'simple' });
 
 // One schema for every dialect: a foreign key, a nullable cycle, an unknown type and a table with rows.
 const shared = () => [
@@ -45,14 +78,14 @@ const shared = () => [
  * - `unwrap(text)`: the innermost statement, with any nesting the dialect adds removed.
  * - `identifier(name)` and `literal(value)`: the quoting the dialect must apply.
  */
-export const seederChecks = (name, options) => declare((api) => seederSuite(api, name, options));
+export const seederChecks = (name: string, options: Options): Suite => declare((api) => seederSuite(api, name, options));
 
-function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) {
+function seederSuite({ describe, it }: Harness, name: string, { seeder, dialect, skip = false }: Options) {
   // Answers every command from a neutral model, and records what was asked.
-  function script({ model = shared(), filled = ['filled'], keys = { teams: [[canary]] }, insert = {}, hook } = {}) {
+  function script({ model = shared(), filled = ['filled'], keys = { teams: [[canary]] }, insert = {}, hook }: ScriptOptions = {}) {
     const catalog = model.map((item, index) => dialect.table(item, index));
-    const calls = [];
-    const execute = async (argv, command) => {
+    const calls: Call[] = [];
+    const execute: Execute = async (argv, command) => {
       const { kind, text } = dialect.statement(argv);
       const target = kind === 'catalog' ? undefined : catalog.find((item) => dialect.mentions(text, item));
       const call = { kind, text, argv, command, table: target?.name };
@@ -68,21 +101,24 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
     return { calls, execute, inserts: () => calls.filter(({ kind }) => kind === 'insert') };
   }
 
-  async function seed(scripted, { seed: number = 7, signal = AbortSignal.timeout(20_000), timeoutMs, settings } = {}) {
-    const report = { seed: number, tables: [] };
+  async function seed(scripted: ReturnType<typeof script>, { seed: number = 7, signal = AbortSignal.timeout(20_000), timeoutMs, settings }: SeedOptions = {}) {
+    const report: Report = { seed: number, tables: [] };
     const job = { ...dialect.settings, schemas: ['public'], rows, tables: {}, ...settings };
     const failure = await seedWith(seeder, job, report, scripted.execute, signal, timeoutMs)
-      .then(() => undefined, (error) => error);
+      .then(() => undefined, (error: unknown) => {
+        assert.ok(error instanceof Error);
+        return error;
+      });
     return { report, failure };
   }
 
-  const outcomes = (report) => report.tables.map(({ table: item, status, reason, rows: count }) => [item, status, reason ?? count]);
+  const outcomes = (report: Report) => report.tables.map<OutcomeRow>(({ table: item, status, reason, rows: count }) => [item, status, reason ?? count]);
 
   describe(`seeder conformance: ${name}`, { skip }, () => {
     it('implements every contract method', () => {
       assert.match(seeder.type, /^[a-z][a-z0-9-]{0,31}$/);
       assert.ok(typeof seeder.label === 'string' && seeder.label.length > 0);
-      createRegistry('seeder', seederMethods).register(seeder);
+      createRegistry<Seeder>('seeder', seederMethods).register(seeder);
       for (const item of shared().map(dialect.table)) {
         assert.equal(typeof seeder.readable(item), 'boolean');
         assert.equal(seeder.excluded(item), undefined, 'an ordinary table is not excluded');
@@ -98,7 +134,7 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
         ['relics', 'skipped', 'SEED_TYPE_UNSUPPORTED'], ['teams', 'seeded', rows], ['threads', 'seeded', rows],
       ]);
       assert.deepEqual(first.inserts().map((call) => call.table), ['teams', 'people', 'knots', 'threads']);
-      assert.deepEqual(first.calls[0].kind, 'catalog');
+      assert.deepEqual(first.calls[0]?.kind, 'catalog');
       // A catalog column type is one of the neutral names, or the column is reported as unsupported.
       for (const item of shared()) {
         const known = item.columns.every(({ type }) => columnTypes.includes(type));
@@ -115,9 +151,10 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
 
     it('reaches the database only through the execute it is given', async () => {
       const scripted = script();
-      let result;
+      let result: Awaited<ReturnType<typeof seed>> | undefined;
       const touched = await withTripwires(async () => { result = await seed(scripted); });
       assert.deepEqual(touched, []);
+      assert.ok(result);
       assert.ifError(result.failure);
       assert.ok(scripted.inserts().length > 0);
       for (const { argv, command } of scripted.calls) {
@@ -135,7 +172,7 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
       assert.ifError(failure);
       const byTable = Object.fromEntries(outcomes(report).map(([item, ...rest]) => [item, rest]));
       for (const item of ['filled', 'teams', 'knots']) assert.deepEqual(byTable[item], ['skipped', 'SEED_NOT_EMPTY']);
-      assert.ok(!scripted.inserts().some((call) => ['filled', 'teams'].includes(call.table)));
+      assert.ok(!scripted.inserts().some((call) => ['filled', 'teams'].includes(call.table ?? '')));
       assert.ok(scripted.calls.some((call) => call.kind === 'hasRows' && call.table === 'filled'));
     });
 
@@ -148,7 +185,8 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
       assert.ifError(failure);
       assert.ok(scripted.inserts().some(({ text }) => text.includes(canary)), 'the value did reach the database');
       const byTable = Object.fromEntries(report.tables.map((entry) => [entry.table, entry]));
-      for (const [item, state] of [['people', '23514'], ['knots', '23505']]) {
+      for (const [item, state] of [['people', '23514'], ['knots', '23505']] as const) {
+        assert.ok(byTable[item]);
         const { status, reason, sqlstate } = byTable[item];
         assert.deepEqual([status, reason, sqlstate], ['skipped', 'SEED_REFUSED', state]);
       }
@@ -164,17 +202,21 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
 
       // The dialect's own error for a refused statement carries the database's code and no detail.
       const direct = script({ insert: { teams: { status: 'error', sqlstate: '23505', detail: canary } } });
-      const query = seeder.connect({ ...dialect.settings, schemas: ['public'] }, direct.execute, AbortSignal.timeout(20_000));
-      const teams = (await seeder.catalog(query, { schemas: ['public'] })).find((item) => item.name === 'teams');
-      const error = await seeder.insert(query, teams, [{ label: canary }])
-        .then(() => assert.fail('The insert must fail.'), (failure) => failure);
+      const settings = { rows, tables: {}, ...dialect.settings, schemas: ['public'] };
+      const query = seeder.connect(settings, direct.execute, AbortSignal.timeout(20_000));
+      const teams = (await seeder.catalog(query, settings)).find((item) => item.name === 'teams');
+      assert.ok(teams);
+      const error: unknown = await seeder.insert(query, teams, [{ label: canary }])
+        .then(() => assert.fail('The insert must fail.'), (failure: unknown) => failure);
+      assert.ok(error instanceof Error && 'code' in error && typeof error.code === 'string');
       assert.match(error.code, /^[A-Z][A-Z0-9_]+$/);
       assert.ok(!JSON.stringify([error.message, { ...error }]).includes(canary));
 
       // A table with an explicit row count makes the job fail. The failure names no value either.
       const strict = script({ insert: { people: { status: 'error', sqlstate: '23505', detail: canary } } });
       const failed = await seed(strict, { settings: { tables: { 'public.people': { rows: 2 } } } });
-      assert.equal(failed.failure?.code, 'SEED_TABLE_FAILED');
+      assert.ok(failed.failure && 'code' in failed.failure);
+      assert.equal(failed.failure.code, 'SEED_TABLE_FAILED');
       assert.ok(!JSON.stringify([failed.report, failed.failure.message, { ...failed.failure }]).includes(canary));
     });
 
@@ -190,22 +232,23 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
       } });
       const stopped = await seed(during, { signal: controller.signal });
       assert.equal(stopped.failure?.message, 'stop');
-      assert.equal(during.calls.at(-1).table, 'people', 'no command follows the cancellation');
-      assert.ok(during.calls.at(-1).command.signal.aborted, 'the running command is told to stop');
+      assert.equal(during.calls.at(-1)?.table, 'people', 'no command follows the cancellation');
+      assert.ok(during.calls.at(-1)?.command.signal.aborted, 'the running command is told to stop');
       // Work done before the cancellation is reported. The rest is reported as interrupted, never as seeded.
       assert.deepEqual(outcomes(stopped.report).filter(([, status]) => status === 'seeded'), [['teams', 'seeded', rows]]);
       assert.ok(outcomes(stopped.report).filter(([item]) => !['teams', 'filled', 'relics'].includes(item))
         .every(([, status, reason]) => status === 'skipped' && reason === 'SEED_INTERRUPTED'));
 
-      const budgets = [];
+      const budgets: number[] = [];
       const slow = script({ hook: ({ kind, command }) => {
         budgets.push(command.timeoutMs);
         if (kind === 'catalog') return undefined;
-        return new Promise((_, reject) => command.signal.addEventListener('abort', () => reject(command.signal.reason)));
+        return new Promise<void>((_, reject) => command.signal.addEventListener('abort', () => reject(command.signal.reason)));
       } });
       const started = performance.now();
       const late = await seed(slow, { timeoutMs: 300 });
-      assert.equal(late.failure?.code, 'JOB_TIMEOUT');
+      assert.ok(late.failure && 'code' in late.failure);
+      assert.equal(late.failure.code, 'JOB_TIMEOUT');
       assert.ok(performance.now() - started < 10_000);
       assert.ok(budgets.every((budget) => budget <= 300), 'each command gets no more than the time left');
       assert.deepEqual(slow.inserts(), []);
@@ -224,19 +267,22 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
       assert.ifError(failure);
       assert.deepEqual(outcomes(report), [['child', 'seeded', rows], [hostile, 'skipped', 'SEED_NOT_EMPTY']]);
 
-      const frame = (call) => call.argv.filter((arg) => arg !== call.text).map((arg) => arg.replace(/\d+/g, '0'));
+      assert.ok(benign.calls[0]);
+      const frame = (call: Call) => call.argv.filter((arg) => arg !== call.text).map((arg) => arg.replace(/\d+/g, '0'));
       for (const call of scripted.calls) {
         // A hostile name stays inside the one statement element. It adds no argument and no option.
         assert.deepEqual(frame(call), frame(benign.calls[0]));
         assert.ok(!call.text.includes('\0'));
       }
       const [write] = scripted.inserts();
+      assert.ok(write);
       assert.ok(dialect.unwrap(write.text).includes(dialect.literal(hostile)), 'a hostile value is one quoted literal');
       const read = scripted.calls.find((call) => call.kind === 'keys');
+      assert.ok(read);
       const inner = dialect.unwrap(read.text);
       const qualified = dialect.identifier(hostile) + '.' + dialect.identifier(hostile);
       assert.ok(inner.includes(qualified), 'a hostile name is one quoted identifier');
-      assert.ok(scripted.calls[0].text.includes(dialect.literal(hostile)), 'a hostile schema name is one quoted literal');
+      assert.ok(scripted.calls[0]?.text.includes(dialect.literal(hostile)), 'a hostile schema name is one quoted literal');
 
       // A value the dialect cannot quote is refused. It is not sent in another form.
       const nul = script({ model: [table('child', [column('id'), column('ref', 'text')],
@@ -245,8 +291,8 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
       const refused = await seed(nul);
       assert.ifError(refused.failure);
       assert.deepEqual(nul.inserts(), []);
-      assert.deepEqual(outcomes(refused.report)[0].slice(0, 2), ['child', 'skipped']);
-      assert.match(outcomes(refused.report)[0][2], /^SEED_[A-Z_]+$/);
+      assert.deepEqual(outcomes(refused.report)[0]?.slice(0, 2), ['child', 'skipped']);
+      assert.match(String(outcomes(refused.report)[0]?.[2]), /^SEED_[A-Z_]+$/);
     });
   });
 }
@@ -257,10 +303,10 @@ function seederSuite({ describe, it }, name, { seeder, dialect, skip = false }) 
  * order, the row limits, the report and cancellation are the core's own steps for every seeder, so
  * they are not tested here. The scripted database answers of the full suite need a dialect fixture.
  */
-export const pluginSeederChecks = (name, options) => declare(({ describe, it }) => {
+export const pluginSeederChecks = (name: string, options: PluginOptions): Suite => declare(({ describe, it }) => {
   const { build, parse, maxArgumentBytes } = options;
   describe(`seeder conformance: ${name}`, () => {
-    const settings = (schema) => ({ user: 'wren', name: 'shale', schemas: [schema] });
+    const settings = (schema: string) => ({ user: 'wren', name: 'shale', schemas: [schema] });
     it('builds the same catalog command for the same settings', async () => {
       const first = await build('catalog', { settings: settings('public') });
       assert.deepEqual(await build('catalog', { settings: settings('public') }), first);
@@ -277,10 +323,10 @@ export const pluginSeederChecks = (name, options) => declare(({ describe, it }) 
 
     it('refuses output it cannot read, and keeps answering', async () => {
       const output = { code: 0, stdout: 'this is not a catalog\n', stderr: '' };
-      const reply = await parse('catalog', { settings: settings('public') }, output).catch((error) => {
-        if (error.code !== 'PLUGIN_ERROR') throw error;
+      const reply = await parse('catalog', { settings: settings('public') }, output).catch((error: unknown) => {
+        if (!(error instanceof Error && 'code' in error) || error.code !== 'PLUGIN_ERROR') throw error;
       });
-      assert.ok(reply === undefined || reply.failed || reply.tables?.length === 0, 'unreadable output is never a catalog');
+      assert.ok(reply === undefined || ('failed' in reply && reply.failed) || ('tables' in reply && reply.tables.length === 0), 'unreadable output is never a catalog');
       assert.ok(Array.isArray(await build('catalog', { settings: settings('public') })));
     });
   });

@@ -7,16 +7,16 @@ import { runtimeProviders } from '../src/run/providers.js';
 import { secretSources } from '../src/secrets/index.js';
 import { seeders } from '../src/seed/index.ts';
 import { stores } from '../src/store/index.js';
-import { checkConformance, commandCases, httpCases } from './conformance/checks.js';
-import { evidenceConformance } from './conformance/evidence.js';
+import { checkConformance, commandCases, httpCases } from './conformance/checks.ts';
+import { evidenceConformance } from './conformance/evidence.ts';
 import { FakeEngine } from './conformance/fakes.ts';
-import { imageConformance } from './conformance/images.js';
-import { recipeConformance } from './conformance/recipes.js';
+import { imageConformance } from './conformance/images.ts';
+import { recipeConformance } from './conformance/recipes.ts';
 import { runtimeConformance } from './conformance/runtime.ts';
-import { secretConformance } from './conformance/secrets.js';
-import { postgresDialect, seederConformance } from './conformance/seeder.js';
-import { sourceConformance } from './conformance/source.js';
-import { storeConformance } from './conformance/store.js';
+import { secretConformance } from './conformance/secrets.ts';
+import { postgresDialect, seederConformance } from './conformance/seeder.ts';
+import { sourceConformance } from './conformance/source.ts';
+import { storeConformance } from './conformance/store.ts';
 
 // Runtime port.
 const fake = new FakeEngine();
