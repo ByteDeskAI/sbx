@@ -1,3 +1,5 @@
+import test from 'node:test';
+import { declare, runCheck, runSuite } from '../src/conformance/harness.ts';
 import assert from 'node:assert/strict';
 import type { Engine, Native } from '../src/conformance/runtime-contracts.ts';
 import { shape } from '../src/conformance/runtime.ts';
@@ -244,3 +246,45 @@ checkConformance('command', { runner: checkRunners.get('command'), cases: comman
 
 // Store port.
 for (const type of stores.types()) storeConformance(type, { provider: storeProvider(type) });
+
+void test('conformance results preserve order, cleanup and reasons across failures and skips', async () => {
+  const calls: string[] = [];
+  const suite = declare(({ describe, before, it, after }) => describe('fixture', () => {
+    before(() => { calls.push('before'); });
+    it('disabled', { skip: 'unsupported' }, () => assert.fail('disabled check ran'));
+    it('not available', t => {
+      t.after(() => { calls.push('skip cleanup'); });
+      t.skip('not available');
+    });
+    it('fails once', t => {
+      t.after(() => { calls.push('first'); });
+      t.after(() => { calls.push('second'); throw new Error('cleanup'); });
+      throw Object.assign(new Error('failure'), { code: 'FIXTURE' });
+    });
+    it('continues', () => { calls.push('next'); });
+    after(() => { throw new Error('teardown'); });
+  }));
+  assert.deepEqual(await runSuite(suite, { prefix: 'test/' }), [
+    { id: 'test/disabled', status: 'skipped', message: 'unsupported' },
+    { id: 'test/not-available', status: 'skipped', message: 'not available' },
+    { id: 'test/fails-once', status: 'failed', code: 'FIXTURE', message: 'failure' },
+    { id: 'test/continues', status: 'passed' },
+    { id: 'test/teardown', status: 'failed', message: 'teardown' },
+  ]);
+  assert.deepEqual(calls, ['before', 'skip cleanup', 'second', 'first', 'next']);
+});
+
+void test('conformance distinguishes unavailable suites, setup errors and unexpected check failures', async () => {
+  const suite = declare(({ describe, before, it }) => describe('fixture', { skip: 'offline' }, () => {
+    before(() => { throw new Error('setup'); });
+    it('fixture', () => assert.fail('setup failed'));
+  }));
+  assert.deepEqual(await runSuite(suite), [{ id: 'conformance/fixture', status: 'skipped', message: 'offline' }]);
+  assert.deepEqual(await runSuite({ ...suite, options: {} }), [
+    { id: 'conformance/setup', status: 'failed', message: 'setup' },
+  ]);
+  await assert.rejects(runCheck('unexpected', () => { throw new Error('unexpected'); }), /unexpected/);
+  assert.deepEqual(await runCheck('coded', () => { throw Object.assign(new Error('x'.repeat(400)), { code: 'E' }); }),
+    { id: 'coded', status: 'failed', code: 'E', message: 'x'.repeat(300) });
+  assert.deepEqual(await runCheck('ok', () => true), { id: 'ok', status: 'passed' });
+});
