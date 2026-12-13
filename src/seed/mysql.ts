@@ -58,14 +58,14 @@ export function columnType({ dataType, columnType: full = '', length, precision,
   // The generator's smallest integer exceeds TINYINT, so every TINYINT is filled as a 0 or 1 flag.
   if (type === 'tinyint' || type === 'boolean') return { type: 'bool' };
   if (integers[type]) return { type: integers[type] };
-  if (type === 'decimal') return { type: 'numeric', precision: precision ?? null, scale: scale ?? null };
+  if (type === 'decimal') return { type: 'numeric', ...(precision !== undefined && { precision }), ...(scale !== undefined && { scale }) };
   if (type === 'float') return { type: 'float4' };
   if (type === 'double') return { type: 'float8' };
   if (type === 'bit') return { type: 'bit', length: precision ?? 1 };
-  if (type === 'char') return { type: 'bpchar', length: length ?? null };
-  if (type === 'varchar') return { type: 'varchar', length: length ?? null };
+  if (type === 'char') return { type: 'bpchar', ...(length !== undefined && { length }) };
+  if (type === 'varchar') return { type: 'varchar', ...(length !== undefined && { length }) };
   if (texts.includes(type)) return { type: 'text' };
-  if (binaries.includes(type)) return { type: 'bytea', length: length ?? null };
+  if (binaries.includes(type)) return { type: 'bytea', ...(length !== undefined && { length }) };
   if (type === 'datetime' || type === 'timestamp') return { type: 'timestamp', native: type };
   if (same.includes(type)) return { type };
   if (type === 'inet4') return { type: 'inet' };
