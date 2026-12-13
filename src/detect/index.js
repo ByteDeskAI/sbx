@@ -18,15 +18,15 @@ import { manifestDetector } from './detectors/package-manifests.js';
 import { procfileDetector } from './detectors/procfile.js';
 import { runtimeVersionsDetector } from './detectors/runtime-versions.js';
 import { taskRunnersDetector } from './detectors/task-runners.js';
-import { isFact, isReport, tiers } from './facts.js';
+import { isFact, isReport, tiers } from './facts.ts';
 import { imageParts, tagVersion } from './hints.js';
-import { matcher } from './ignore.js';
-import { evidence, mergeFacts } from './merge.js';
-import { defaultLimits, scanTree } from './scan.js';
+import { matcher } from './ignore.ts';
+import { evidence, mergeFacts } from './merge.ts';
+import { defaultLimits, scanTree } from './scan.ts';
 import { dirname } from './text.js';
 
-export { mergeFacts } from './merge.js';
-export { defaultLimits } from './scan.js';
+export { mergeFacts } from './merge.ts';
+export { defaultLimits } from './scan.ts';
 
 export const detectVersion = 1;
 

@@ -1,4 +1,4 @@
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { dirname, eachFile, workloadId } from '../text.js';
 
 // An env template lists the keys an app reads. The core hands this detector key names only: each

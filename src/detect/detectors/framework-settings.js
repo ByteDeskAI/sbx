@@ -1,4 +1,4 @@
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { databaseOfUrl } from '../hints.js';
 import { basename, dirname, eachFile, folderAbove, invalidFile, isObject, keyLine, lineAt, lines, parseJson, workloadId, yamlDocuments,
   yamlMap } from '../text.js';

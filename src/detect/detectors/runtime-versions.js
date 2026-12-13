@@ -1,4 +1,4 @@
-import { fact } from '../facts.js';
+import { fact } from '../facts.ts';
 import { plainVersion } from '../hints.js';
 import { basename, eachFile, invalidFile, lines, parseToml } from '../text.js';
 
