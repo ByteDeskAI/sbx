@@ -207,6 +207,7 @@ test/fixtures/kubernetes/fake-kubectl.cjs
 test/fixtures/plugins/faulty-reader/main.js
 test/fixtures/plugins/procfile-reader/main.js
 test/fixtures/plugins/sample-check/main.js
+test/fixtures/plugins/sample-evidence/darwin.js
 test/fixtures/plugins/sample-evidence/main.js
 test/fixtures/plugins/sample-image/main.js
 test/fixtures/plugins/sample-pack/main.js
@@ -237,6 +238,7 @@ test/positive-profiles.test.js
 test/providers.test.js
 test/recipes.test.js
 test/runtime.test.js
+test/sample-evidence.test.js
 test/seed.test.js
 test/seeders.test.js
 test/settings-upgrade.test.js
