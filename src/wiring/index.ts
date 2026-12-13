@@ -202,7 +202,7 @@ export const instanceOptions = ({ instances }: Wire.Wiring): Record<string, Pick
   .map(({ name, type, options }) => [name, { type, options }]));
 
 /** Opens an instance. An instance with no location opens nothing, as when no engine was accepted. */
-export const openInstance = ({ registry }: Wire.Wiring, { type, options }: Wire.Instance, executables?: Wire.Pins): Wire.Opened =>
+export const openInstance = ({ registry }: Wire.Wiring, { type, options }: Pick<Wire.Instance, 'type' | 'options'>, executables?: Wire.Pins): Wire.Opened =>
   reopenProvider({ type, options, executables }, registry);
 
 /**
@@ -270,11 +270,26 @@ export async function resolveProviders(options?: Wire.WiringOptions): Promise<Wi
     const executables = await pinExecutables(wiring, bound[port].instance);
     if (executables) records[port].executables = executables;
   }
-  return {
-    ...bound, evidence, wiring, plugins, records,
-    open: (port) => (port === evidencePort.name ? evidence.provider.open()
-      : openInstance(wiring, bound[port].instance, records[port].executables)),
-  };
+  function open(port: 'runtime'): Wire.Engine;
+  function open(port: 'processes'): Wire.Processes;
+  function open(port: 'evidence'): Wire.Listener;
+  function open(port: Wire.Slot): Wire.Opened | Wire.Listener;
+  function open(port: Wire.Slot): Wire.Opened | Wire.Listener {
+    if (port === 'evidence') return evidence.provider.open();
+    const runtime = openInstance(wiring, bound[port].instance, records[port].executables);
+    return port === 'runtime' ? asEngine(runtime) : asProcesses(runtime);
+  }
+  return { ...bound, evidence, wiring, plugins, records, open };
+}
+
+export function asEngine(runtime: Wire.Opened): Wire.Engine {
+  if (!runtime || 'identify' in runtime) return runtime;
+  throw new TypeError('Expected a container runtime.');
+}
+
+export function asProcesses(runtime: Wire.Opened): Wire.Processes {
+  if (!runtime || 'forget' in runtime) return runtime;
+  throw new TypeError('Expected a process runtime.');
 }
 
 /** Fails with `PROVIDER_CAPABILITY` when the plan needs something a bound provider type cannot do. */

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { createRegistry } from '../src/providers/registry.ts';
 import { dockerEngineOptions } from '../src/run/docker-intents.ts';
-import { doctor } from '../src/run/doctor.js';
+import { doctor } from '../src/run/doctor.ts';
 import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.ts';
 import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.ts';

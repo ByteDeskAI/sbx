@@ -7,8 +7,6 @@ src/agent/acp.js
 src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
-src/run/cli.js
-src/run/doctor.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js

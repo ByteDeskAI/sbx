@@ -1,16 +1,28 @@
+import type { PlanRequest } from '../plan/compiler.ts';
+import type { Plan } from '../plan/contracts.ts';
+import type { Source } from '../wiring/bindings.ts';
+
+interface DoctorRequest extends PlanRequest { 'docker-socket'?: string }
+interface Prerequisite {
+  id: string; status: 'ready' | 'missing'; version?: string; required?: string; platform?: string;
+  code?: string; instance?: string; source?: Source; message?: string; missing?: ReturnType<typeof missingCapabilities>;
+}
+export interface Diagnostics {
+  version: 1; tree: Plan['inventory']['tree']; profile: Plan['profile']; prerequisites: Prerequisite[];
+}
 import { compilePlan } from '../plan/compiler.ts';
 import { RunError } from './errors.ts';
 import { missingCapabilities } from './providers.ts';
 import { engineFlags, resolveProviders } from '../wiring/index.ts';
 
-export async function doctor(options) {
+export async function doctor(options: DoctorRequest): Promise<Diagnostics> {
   const plan = await compilePlan(options);
-  const prerequisites = [{
+  const prerequisites: Prerequisite[] = [{
     id: 'node', version: process.version, required: '24.x',
     ...(process.versions.node.startsWith('24.') ? { status: 'ready' } : { status: 'missing', code: 'NODE_UNSUPPORTED' }),
   }];
   const usesNative = plan.capabilities.native.length || plan.checks.some(({ argv }) => argv) ||
-    plan.instance.listeners.some(({ tls }) => tls.provider) ||
+    plan.instance.listeners.some(({ tls }) => tls !== 'off' && tls.provider) ||
     plan.capabilities.probes.some(({ probe }) => probe.argv);
   if (usesNative) {
     prerequisites.push({
@@ -38,7 +50,8 @@ export async function doctor(options) {
           : { ...entry, status: 'ready' });
       } catch (error) {
         if (!(error instanceof RunError)) throw error;
-        prerequisites.push({ ...entry, status: 'missing', code: error.code, message: error.message });
+        const failure: RunError = error;
+        prerequisites.push({ ...entry, status: 'missing', code: failure.code, message: failure.message });
       } finally {
         engine.close?.();
       }
