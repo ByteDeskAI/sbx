@@ -111,7 +111,7 @@ jobs:
       - run: >
           docker exec -w /work -e SBX_TEST_PODMAN=1 -e SBX_TEST_PODMAN_SOCKET=/run/podman/podman.sock
           -e PATH=/opt/node/bin:/usr/sbin:/usr/bin sbx-podman
-          node --test test/podman.test.js test/conformance.test.js
+          node --test test/podman.test.mts test/conformance.test.js
 
   kubernetes:
     runs-on: ubuntu-latest

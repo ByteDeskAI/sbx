@@ -1,5 +1,5 @@
 import { isExpression } from '../compose/fields.ts';
-import { entries, fail, own } from './config.js';
+import { entries, fail, own } from './config.ts';
 
 export function coverEnvFiles(workload, config, active, issues) {
   const service = own(config.data.services, workload.id);

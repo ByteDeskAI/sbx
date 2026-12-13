@@ -115,8 +115,8 @@ test('missing-binary install path downloads OS/arch archive, verifies SHA-256 + 
     mkdir(homeDir, { recursive: true }),
     mkdir(emptyPathDir, { recursive: true }),
     mkdir(buildDir, { recursive: true }),
-    writeFile(join(homeDir, '.zshrc'), '# user zshrc\n', 'utf8'),
   ]);
+  await writeFile(join(homeDir, '.zshrc'), '# user zshrc\n', 'utf8');
 
   const expectedVersion = '0.1.0-alpha.0';
   const target = resolvePlatformTarget();

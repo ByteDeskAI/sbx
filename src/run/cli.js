@@ -1,6 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import { DiscoveryError } from '../errors.ts';
-import { readOverlay } from '../plan/config.js';
+import { readOverlay } from '../plan/config.ts';
 import { defaultGrantStore, defaultRunStore } from '../stores.js';
 import { engineFlags, instanceOptions, loadWiring, openInstance, resolvePort, resolveProviders } from '../wiring/index.ts';
 import { checkRun } from './checks.ts';
