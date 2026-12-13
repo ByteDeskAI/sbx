@@ -4,7 +4,7 @@ import type { PluginKind } from './protocol.ts';
 import type { Options, PluginProvider } from './provider.ts';
 import type { Fields, Resource, Session, Settings } from './methods.ts';
 import type { Runtime, RuntimeFactory } from './runtime-port.ts';
-import type { CheckHost, CheckResult } from '../checks/index.js';
+import type { CheckHost, CheckResult, HttpCheck } from '../checks/contracts.ts';
 import type { pluginEvidence } from './evidence.ts';
 
 interface Planned { intent: Intent; kind: Resource; marks: Fields }
@@ -14,13 +14,13 @@ export interface EvidenceFactory { plugin?: import('./store.ts').Pin; untested?:
 interface Runner {
   type: string;
   version?: string;
-  run(check: { id: string }, host: CheckHost): Promise<CheckResult>;
+  run(check: HttpCheck, host: CheckHost): Promise<CheckResult>;
 }
 import { isDeepStrictEqual } from 'node:util';
-import { checkRunners } from '../checks/index.js';
+import { checkRunners } from '../checks/index.ts';
 import { DiscoveryError } from '../errors.ts';
 import { createRegistry } from '../providers/registry.ts';
-import { httpAssertion } from '../run/checks.js';
+import { httpAssertion } from '../run/checks.ts';
 import { RunError } from '../run/errors.ts';
 import { evidenceSources } from '../run/ownership.js';
 import { runtimeProviders } from '../run/providers.js';

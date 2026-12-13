@@ -17,7 +17,6 @@ src/agent/acp.js
 src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
-src/checks/index.js
 src/conformance/evidence.js
 src/conformance/recipes.js
 src/conformance/seeder.js
@@ -73,7 +72,6 @@ src/plugins/check.js
 src/recipes/index.js
 src/recipes/report.js
 src/run/builds.js
-src/run/checks.js
 src/run/cli.js
 src/run/containers.js
 src/run/control.js
@@ -84,7 +82,6 @@ src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
 src/run/preflight.js
-src/run/probes.js
 src/run/providers.js
 src/run/runtime.js
 src/run/stages/builds.js
