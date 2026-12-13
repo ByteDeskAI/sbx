@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkRunners, checkType } from '../src/checks/index.ts';
 import { checkImageCapabilities, imageCapabilities, imageNeeds, imageSources, requireImageCapability } from '../src/images/index.ts';
-import { compilePlan } from '../src/plan/compiler.js';
+import { compilePlan } from '../src/plan/compiler.ts';
 import { createRegistry } from '../src/providers/registry.ts';
 import { containerLauncher } from '../src/run/containers.js';
 import { prepareRuntime } from '../src/run/preflight.js';

@@ -21,10 +21,10 @@ interface Expansion {
   defaultProfile: string | null;
   profileSpecs: Map<string, ProfileSpec>;
 }
-interface SelectionEdge { target: string; effectiveTarget?: string; required?: boolean }
+interface SelectionEdge { target: string; effectiveTarget?: string; required?: boolean | string }
 interface SelectionNode {
-  run?: string;
-  replacement?: string;
+  run?: string | undefined;
+  replacement?: string | undefined;
   dependencies?: readonly SelectionEdge[];
   references?: readonly SelectionEdge[];
 }

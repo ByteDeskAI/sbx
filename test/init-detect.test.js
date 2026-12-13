@@ -16,8 +16,8 @@ import { managerTools, runtimeTools, safePath, scanMachine } from '../src/detect
 import { argvOf, decisionCodes } from '../src/detect/match.ts';
 import { initDetected, proposeOverlay } from '../src/detect/propose.ts';
 import { reconcileVersions, satisfies, versionsAgree } from '../src/detect/versions.ts';
-import { compilePlan } from '../src/plan/compiler.js';
-import { planReport } from '../src/plan/report.js';
+import { compilePlan } from '../src/plan/compiler.ts';
+import { planReport } from '../src/plan/report.ts';
 import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
 import { prepareRuntime } from '../src/run/preflight.js';
