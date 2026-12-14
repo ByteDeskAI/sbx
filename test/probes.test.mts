@@ -87,6 +87,8 @@ void test('readiness uses only the assigned loopback origin and accepts 2xx with
   for (const workload of [page, service]) {
     assert.equal(await probeEndpoint(workload, { endpoint }, values, AbortSignal.abort()), 'PROBE_FAILED');
   }
+  const secure = { ...endpoint, origin: 'https://127.0.0.1:' + endpoint.port };
+  assert.equal(await probeEndpoint(page, { endpoint: secure }, values, signal), 'PROBE_FAILED');
   assert.deepEqual(paths, ['/', '/ready']);
 });
 

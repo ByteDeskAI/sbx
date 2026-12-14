@@ -807,3 +807,84 @@ void test('every plug-in a plan uses is pinned in the grant, and a changed one n
   const bare = reviewData(await reviewTrust({ tree: box.tree }, { ...authority, pluginStore: join(box.root, 'empty') }));
   assert.deepEqual(pluginRows(bare.capabilities), []);
 });
+
+void test('seeder exchange rejects out-of-phase answers before using untrusted output', async t => {
+  const { selectPlugin } = await import('../src/plugins/provider.ts');
+  const { pluginDialect } = await import('../src/plugins/seeder.ts');
+  const { maxStatement } = await import('../src/seed/client.ts');
+  const box = await sandbox(t);
+  await install(box, 'sample-seeder', { passed: 'mark' });
+  const provider = await selectPlugin('seeder', 'sample-seeder', { store: box.store });
+  const session = await provider.open();
+  t.after(() => session.close());
+  const settings = { schemas: ['public'], file: 'fixture.db', rows: 1, tables: {} };
+  const calls: string[][] = [];
+  let build: import('../src/plugins/methods.ts').SeedReply = { tables: [] };
+  let parsed: import('../src/plugins/methods.ts').SeedReply = { hasRows: false };
+  const dialect = pluginDialect({ ...session, seed: async step => {
+    assert.deepEqual(step.settings, { schemas: ['public'], file: 'fixture.db' });
+    return step.phase === 'build' ? build : parsed;
+  } }, 'test');
+  const query = dialect.connect(settings, async argv => {
+    calls.push([...argv]);
+    return { code: 0, stdout: '', stderr: '' };
+  }, AbortSignal.timeout(5000));
+  const catalog = () => dialect.catalog(query, settings);
+  await assert.rejects(catalog(), { code: 'SEED_RESPONSE' });
+  build = { argv: ['client', 'x'.repeat(maxStatement + 1)] };
+  await assert.rejects(catalog(), { code: 'SEED_STATEMENT_LIMIT' });
+  assert.equal(calls.length, 0);
+  build = { argv: ['client'] };
+  await assert.rejects(catalog(), { code: 'SEED_RESPONSE' });
+  parsed = { failed: '42000' };
+  await assert.rejects(catalog(), { code: 'SEED_QUERY', sqlstate: '42000' });
+  assert.deepEqual(calls, [['client'], ['client']]);
+});
+
+void test('check runner closes cancelled sessions and propagates unexpected failures', async t => {
+  const { selectPlugin } = await import('../src/plugins/provider.ts');
+  const { checkRunner } = await import('../src/plugins/check-runner.ts');
+  const box = await sandbox(t);
+  await install(box, 'sample-check', { passed: 'mark' });
+  const provider = await selectPlugin('check', 'sample-check', { store: box.store });
+  const input = { status: 200, body: '{}' };
+  let closed = 0;
+  const wrapped = { ...provider, open: async () => {
+    const session = await provider.open();
+    return { ...session, close: async () => { closed++; return session.close(); },
+      check: async () => ({ passed: false }) };
+  } };
+  assert.equal(await checkRunner(wrapped, 'test')(input), 'CHECK_RUNNER');
+  const cancelled = { ...wrapped, open: async () => ({ ...await wrapped.open(),
+    check: () => new Promise<{ passed: boolean }>(() => {}) }) };
+  await assert.rejects(checkRunner(cancelled, 'test', AbortSignal.abort())(input), { name: 'AbortError' });
+  assert.equal(closed, 2);
+  await assert.rejects(checkRunner({ ...provider, open: async () => { throw new Error('adapter failure'); } },
+    'test')(input), /adapter failure/);
+});
+
+void test('runtime validates plan cardinality and inspection identity before exposing stamped objects', async t => {
+  const { selectPlugin } = await import('../src/plugins/provider.ts');
+  const { openPluginRuntime } = await import('../src/plugins/runtime.ts');
+  const box = await sandbox(t);
+  await install(box, 'sample-runtime', { passed: 'mark', args: [join(box.root, 'runtime.json')] });
+  const provider = await selectPlugin('runtime', 'sample-runtime', { store: box.store });
+  const labels = { job: 'test' };
+  const expected = { id: 'object', stamp: 'first', labels };
+  const session = await provider.open();
+  let short = true;
+  const runtime = openPluginRuntime({ ...provider, open: async () => ({ ...session,
+    plan: async input => short ? { intents: [] } : session.plan(input),
+    create: async () => expected, inspect: async () => ({ object: expected }),
+  }) }, ['networks']);
+  t.after(() => runtime.close());
+  const plan = () => runtime.plan([{ kind: 'network', name: 'fixture', marks: labels }]);
+  await assert.rejects(plan(), { code: 'ENGINE_OPERATION' });
+  short = false;
+  const [intent] = await plan();
+  assert.ok(intent);
+  assert.deepEqual(await runtime.create(intent), { id: expected.id, stamp: expected.stamp });
+  await assert.rejects(runtime.inspect('network', 'other'), { code: 'ENGINE_RESPONSE' });
+  const broken = openPluginRuntime({ ...provider, open: async () => { throw new Error('open failed'); } }, []);
+  await assert.rejects(broken.identify(), /open failed/);
+});

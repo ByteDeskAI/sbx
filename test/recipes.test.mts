@@ -132,3 +132,21 @@ void test('recipe reader replacement is scoped and validates contributed data', 
   const invalid = recipeProviders.snapshot([{ type: 'repo', recipes: () => [malformed] }]);
   await assert.rejects(loadRecipes(undefined, undefined, invalid), { code: 'RECIPE_INVALID' });
 });
+
+void test('recipe reports distinguish an empty project, unknown images, conflicts and invalid input', async t => {
+  const { recipeReport } = await import('../src/recipes/report.ts');
+  const tree = await repo(t, { '.sbx/recipes/minimal.yaml': recipe('image: queue\ngenerated: []\n') });
+  const options = { tree, 'plugin-store': tree + '-missing-store' };
+  assert.equal(isOfficial(undefined, 'redis'), false);
+  assert.deepEqual((await recipeReport(options)).matches, []);
+  const path = join(tree, 'compose.yaml');
+  await writeFile(path, 'services:\n  web:\n    image: registry.invalid/custom:1\n  task:\n    image: queue:2\n');
+  const report = await recipeReport(options);
+  assert.ok(report.matches.some(row => row.workload === 'web' && row.recipe === null));
+  assert.ok(report.matches.some(row => row.workload === 'task' && row.source === 'repo'));
+  await writeFile(path, 'services: [');
+  await assert.rejects(recipeReport({ tree }), DiscoveryError);
+  const row = { apiVersion: 'recipe/v1alpha1' as const, image: 'queue', generated: [] };
+  const conflict = recipeProviders.snapshot([{ type: 'repo', recipes: () => [row, row] }]);
+  await assert.rejects(loadRecipes(undefined, undefined, conflict), { code: 'RECIPE_CONFLICT' });
+});
