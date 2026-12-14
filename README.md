@@ -3078,12 +3078,14 @@ The compiler has a separate lockfile under `tools/` so it stays outside the
 runtime dependency tree and package identity. Use explicit relative extensions
 for source imports. Node 24 runs erasable TypeScript in the checkout. The
 staged build rewrites imports to JavaScript, preserves the launcher layout
-and prints its fresh output directory under `dist/`. Remove each converted
-JavaScript path from `tools/legacy-js.txt`. Run `npm run typecheck` to check
-typed modules and fixtures without emitting files.
+and prints its fresh output directory under `dist/`. Run `npm run typecheck`
+to check the CLI, runtime, tools, plugins, examples and tests without emitting
+files. The build rejects JavaScript in these directories. The Next 14 discovery
+fixture retains its required `next.config.mjs` filename. The build checks
+that its entire contents are the empty configuration.
 
-`npm test` runs the JavaScript and TypeScript test suites. It needs no engine, no network
-and no evaluator: engines, plug-ins, agents and evaluators are fakes. The
+`npm test` runs the TypeScript test suites. Local tests use fake engines,
+plugins, agents and evaluators and need no external network access. The
 gateway tests run `/usr/bin/openssl` to make a temporary CA and key, and pass
 the CA explicitly to test clients. CI also runs separate engine and frontend jobs.
 
