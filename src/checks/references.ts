@@ -1,4 +1,4 @@
-import type { Reference, Value } from './contracts.ts';
+import type { Reference } from './contracts.ts';
 import { references } from '../run/values.js';
 
 function reference(value: unknown): value is Reference {
@@ -7,7 +7,7 @@ function reference(value: unknown): value is Reference {
     (!('target' in value) || value.target === undefined || typeof value.target === 'string');
 }
 
-export function checkReferences(value: Value): Reference[] {
+export function checkReferences(value: unknown): Reference[] {
   const result: unknown = references(value);
   if (!Array.isArray(result) || !result.every(reference)) throw new TypeError('Invalid check reference.');
   return result;
