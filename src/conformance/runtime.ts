@@ -84,7 +84,19 @@ function isJournal(value: unknown, id: string): value is Journal {
       typeof field(item, 'pid') === 'number' && typeof field(item, 'start') === 'string' && typeof field(item, 'state') === 'string');
 }
 
-// One approved tree, with a private run store per call. Each store has its own store ID.
+interface Drained {record: Journal; issues: Issue[]}
+function drained(value: unknown, expected?: string): Drained {
+  const record = field(value,'record');
+  const id = expected ?? field(record,'id');
+  const issues = field(value,'issues');
+  assert.ok(typeof id === 'string' && isJournal(record,id));
+  const valid = (issue: unknown): issue is Issue => typeof field(issue,'code') === 'string' &&
+    ['kind','name','id'].every(key => field(issue,key) === undefined || typeof field(issue,key) === 'string');
+  assert.ok(Array.isArray(issues) && issues.every(valid));
+  return {record, issues};
+}
+
+// One approved tree with a private run store per call.
 async function stage(): Promise<Stage> {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-conformance-')));
   const tree = join(base, 'tree');
@@ -102,20 +114,22 @@ async function stage(): Promise<Stage> {
       await mkdir(path, { mode: 0o700 });
       return path;
     },
-    async begin(store, runtime, effect) {
-      const outcome = await superviseRun({ tree }, authority, { store, engine: undefined, processes: undefined, preflight: undefined, events: undefined, ...runtime }, effect);
+    async begin<T>(store: string, runtime: import('./runtime-contracts.ts').Ports, effect: (scope: Scope) => Promise<T>) {
+      const captured: {result:T}[] = [];
+      const outcome = await superviseRun({ tree }, authority, { store, engine: undefined, processes: undefined, preflight: undefined, events: undefined, ...runtime }, async (scope: Scope) => {
+        const result = await effect(scope);
+        captured.push({result});
+        return result;
+      });
       assert.ok('result' in outcome && isJournal(outcome.record, outcome.record.id));
-      return { record: outcome.record, result: outcome.result };
+      return { record: outcome.record, result: required(captured[0]).result };
     },
     async managed(store, runtime, effect) {
       const outcome = await superviseRun({ tree }, authority, { store, engine: undefined, processes: undefined, preflight: undefined, events: undefined, ...runtime, managed: true }, effect);
-      assert.ok('issues' in outcome && isJournal(outcome.record, outcome.record.id));
-      return { record: outcome.record, issues: outcome.issues };
+      return drained(outcome);
     },
     async down(store, id, runtime) {
-      const { record, issues } = await downRun({ store, tree, id, ...runtime });
-      assert.ok(isJournal(record, id));
-      return { record, issues };
+      return drained(await downRun({ store, tree, id, ...runtime }),id);
     },
     async journal(store, id) {
       const value: unknown = JSON.parse(await readFile(join(store, id + '.json'), 'utf8'));
