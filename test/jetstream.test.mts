@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openDocker, startFixture, stopFixture } from './fixtures/docker-run.ts';
 import { marks } from '../src/run/store.ts';
-import { collectRuns, startDockerRun } from '../src/run/supervisor.js';
+import { collectRuns, startDockerRun } from '../src/run/supervisor.ts';
 import { manageVolumes } from '../src/run/volumes.ts';
 
 type Exercise = (exec: (argv: string[]) => Promise<string>) => Promise<void>;
@@ -46,7 +46,7 @@ void test('JetStream retains messages and durable positions with no host ports',
   const [tree, store, grantStore] = [join(base, 'tree'), join(base, 'runs'), join(base, 'grants')];
   for (const path of [tree, store, grantStore]) await mkdir(path, { mode: 0o700 });
   const engine = openDocker(socket);
-  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)), grantStore };
   const values = { tree, 'run-store': store, 'docker-socket': socket };
   t.after(async () => {
     engine.close();

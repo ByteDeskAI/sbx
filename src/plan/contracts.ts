@@ -96,10 +96,10 @@ export interface Decision {
   origin: Variable['origin'] | {kind: 'overlay' | 'recipe'}; rule: RuleSource;
   value?: Value | Generated;
 }
-type Health = Exclude<SourceRow['health'], Probe | undefined>;
+type Health = Exclude<SourceRow['health'], Probe | undefined> & { kind?: never; argv?: never; url?: never; timeoutMs?: never };
 export interface Work extends Omit<Classification, 'endpoint' | 'probe'> {
   endpoint?: Omit<Endpoint, 'port'> & {port: Endpoint['port'] | Value};
-  probe?: Health | (Omit<Probe, 'url' | 'argv'> & { url?: string | Value; argv?: string[] | Value[] }) | undefined;
+  probe?: Health | (Omit<Probe, 'url' | 'argv'> & { url?: string | Value; argv?: string[] | Value[]; disabled?: never; test?: never }) | undefined;
   argvData?: Value[] | undefined;
   outputValues?: Record<string, { value: Extract<Value, {kind: 'reference'}>; sensitive: boolean; location: SourceLocation }>;
   stage?: Job['stage'];

@@ -16,9 +16,9 @@ import { testPlugin } from '../src/plugins/check.ts';
 import { pluginImageSource } from '../src/plugins/image.ts';
 import { ports } from '../src/plugins/protocol.ts';
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
-import { containerLauncher } from '../src/run/containers.js';
+import { containerLauncher } from '../src/run/containers.ts';
 import { RunError } from '../src/run/errors.ts';
-import { runWorkloads } from '../src/run/runtime.js';
+import { runWorkloads } from '../src/run/runtime.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { instanceOptions, loadWiring } from '../src/wiring/index.ts';
 
@@ -32,11 +32,11 @@ interface Service {
 }
 type Box = Awaited<ReturnType<typeof sandbox>>;
 interface Install { mode?: string; capabilities?: string[]; passed?: 'test' | 'mark' | false; source?: string; store?: string }
-interface Request { marks: object; image?: string }
-interface Active { id: string; labels: object; running: boolean; request: Pick<Request, 'image'> }
+interface Request { marks: Record<string,string>; image?: string }
+interface Active { id: string; labels: Record<string,string>; running: boolean; request: Pick<Request, 'image'> }
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const launcher = join(project, 'bin', 'sbx.js');
+const launcher = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'plugins');
 const head = 'apiVersion: sbx.config/v1alpha1\n';
 const marker = 'planted-marker-do-not-send';
@@ -374,6 +374,8 @@ void test('a managed run starts the container from the ID the approved source bu
   const objects = new Map<string, Active>();
   const engine = {
     ...engineWith(built), objects, identify: async () => 'fake:owned',
+    logs: async () => "", state: async () => ({running:true,exitCode:0}),
+    exec: async () => assert.fail("Unexpected exec"),
     plan: async (requests: Request[]) => requests.map((request) => ({ ...request, sealed: ['argv', 'env', 'health'] })),
     create: async ({ marks: labels, ...request }: Request) => {
       const id = 'id-' + (objects.size + 1);

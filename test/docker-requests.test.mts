@@ -9,7 +9,6 @@ interface Item {
 type Volumes = Record<string, string[]>;
 interface Scenario { compose: string; overlay?: object; volumes?: Volumes }
 interface Journal { id: string; resources: { kind: string; name: string; intent: DockerIntent }[] }
-interface Stage { run: object; plan: { workloads: (Parameters<typeof workloadHealth>[0] & { active: boolean })[] } }
 function isBody(value: unknown): value is Body {
   return !!value && typeof value === 'object' && !Array.isArray(value) &&
     (!('Name' in value) || typeof value.Name === 'string') &&
@@ -45,17 +44,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { containerLauncher } from '../src/run/containers.js';
+import { containerLauncher } from '../src/run/containers.ts';
 import { dockerBackend } from '../src/run/docker.ts';
 import { workloadHealth } from '../src/run/probes.ts';
-import { downRun, superviseRun } from '../src/run/supervisor.js';
-import { runtimeValues } from '../src/run/values.js';
+import { downRun, superviseRun } from '../src/run/supervisor.ts';
+import { runtimeValues } from '../src/run/values.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 // The requests in the golden file were recorded from the launcher as it was before engines were
 // asked for neutral resources. The Docker adapter must keep sending exactly these for the same plans.
 const golden = new URL('./fixtures/docker-requests.json', import.meta.url);
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name: string) => '$' + '{' + name + '}';
 
 const plans = {
@@ -229,7 +228,7 @@ async function record(t: TestContext, { compose, overlay, volumes }: Scenario) {
   let sent;
   let journal: Journal;
   try {
-    const started: unknown = await superviseRun({ tree }, authority, { store, engine, events: undefined, processes: undefined, preflight: undefined }, async ({ plan, run }: Stage) => {
+    const started: unknown = await superviseRun({ tree }, authority, { store, engine }, async ({ plan, run }) => {
       const workloads = plan.workloads.filter(({ active, run: runner }) => active && runner === 'container');
       const values = runtimeValues(plan, new Map(workloads.map((workload) => [workload.id, workload])), new Map());
       const containers = containerLauncher(run, engine, values, undefined, undefined, undefined);

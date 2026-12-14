@@ -32,13 +32,13 @@ import { defaultPluginStore } from '../src/stores.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'plugins');
 const procfile = join(fixtures, 'procfile-reader');
 const overlay = { apiVersion: 'sandbox/v1alpha1', source: { kind: 'plugin', reader: 'procfile-reader' } };
 
 // These tests are about the host. Each install is marked as passed, as `plugin test` would mark it.
-// The conformance gate has its own tests in plugin-kinds.test.js.
+// The conformance gate has its own tests in plugin-kinds.test.mts.
 async function addPlugin(store: string, directory: string) {
   const plugin = await install(store, directory);
   await recordConformance(store, plugin);

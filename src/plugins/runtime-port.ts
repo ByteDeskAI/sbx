@@ -1,4 +1,4 @@
-import type { Expected, Intent, ResourceRequest } from '../run/providers.js';
+import type { Expected, Intent, ResourceRequest } from '../run/providers.ts';
 import type { Fields, LiveObject, Output, Publish, Resource, Settings } from './methods.ts';
 
 interface ExecOptions { readonly signal?: AbortSignal; readonly timeoutMs?: number }
@@ -30,5 +30,6 @@ export interface RuntimeFactory {
   capabilities: readonly string[];
   locations?: readonly string[];
   settings?: object;
-  open(options?: Settings): Runtime | import('../run/providers.js').ContainerRuntime | import('../run/providers.js').ProcessRuntime;
+  engineOptions?: object;
+  open(options?: Settings, pins?: {executables?: import('../wiring/bindings.ts').Pins}): Runtime | import('../run/providers.ts').ContainerRuntime | import('../run/providers.ts').ProcessRuntime;
 }

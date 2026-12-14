@@ -15,11 +15,11 @@ turns each row into a workload, and the overlay decides how each one runs.
 A repo cannot install a plug-in. The machine does, once. Read a plug-in before you add it: it runs as your user.
 
 ```sh
-./bin/sbx.js plugin add ./plugins/procfile-reader
-./bin/sbx.js plugin test procfile-reader
-./bin/sbx.js validate --tree examples/10-procfile-reader-plugin
-./bin/sbx.js plan --explain --tree examples/10-procfile-reader-plugin
-./bin/sbx.js plugin remove procfile-reader      # when you are done
+./bin/sbx.ts plugin add ./plugins/procfile-reader
+./bin/sbx.ts plugin test procfile-reader
+./bin/sbx.ts validate --tree examples/10-procfile-reader-plugin
+./bin/sbx.ts plan --explain --tree examples/10-procfile-reader-plugin
+./bin/sbx.ts plugin remove procfile-reader      # when you are done
 ```
 
 The store is `~/.config/sbx/plugins`. To keep it elsewhere, create a directory with mode 0700 outside the

@@ -14,7 +14,7 @@ export interface Request {
   harnessOrFirstAvailable?: string[] | undefined;
   machine?: Machine | undefined;
   limits?: Partial<Limits>;
-  agentLimits?: Partial<Record<'files' | 'fileBytes' | 'totalBytes' | 'facts' | 'timeoutMs', number>>;
+  agentLimits?: Partial<import('../agent/acp.ts').Limits> & Partial<Record<'files' | 'fileBytes' | 'totalBytes' | 'facts' | 'timeoutMs', number>>;
 }
 export interface Warning {
   code: string; message: string; detector?: string; file?: string | undefined; line?: number | undefined;

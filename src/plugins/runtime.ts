@@ -1,15 +1,15 @@
-import type { Expected, Intent } from '../run/providers.js';
+import { permitsCapability } from '../run/capabilities.ts';
+import type { Expected, Intent } from '../run/providers.ts';
 import type { Catalog, Method, Provider } from '../providers/registry.ts';
 import type { PluginKind } from './protocol.ts';
 import type { Options, PluginProvider } from './provider.ts';
 import type { Fields, Resource, Session, Settings } from './methods.ts';
 import type { Runtime, RuntimeFactory } from './runtime-port.ts';
 import type { CheckHost, CheckResult, HttpCheck } from '../checks/contracts.ts';
-import type { pluginEvidence } from './evidence.ts';
+import type { Reader } from '../run/ownership.ts';
 
 interface Planned { intent: Intent; kind: Resource; marks: Fields }
-type Evidence = ReturnType<typeof pluginEvidence>;
-interface BuiltinEvidence { type: string; listenerOwned: Evidence['listenerOwned'] }
+interface BuiltinEvidence { type: string; close?(): void | Promise<void>; listenerOwned: Reader }
 export interface EvidenceFactory { plugin?: import('./store.ts').Pin; untested?: boolean; type: string; version?: string; open(): BuiltinEvidence }
 interface Runner {
   type: string;
@@ -22,8 +22,8 @@ import { DiscoveryError } from '../errors.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { httpAssertion } from '../run/checks.ts';
 import { RunError } from '../run/errors.ts';
-import { evidenceSources } from '../run/ownership.js';
-import { runtimeProviders } from '../run/providers.js';
+import { evidenceSources } from '../run/ownership.ts';
+import { runtimeProviders } from '../run/providers.ts';
 import { checkRunner } from './check-runner.ts';
 import { readManifest } from './manifest.ts';
 import { machineStore, pluginRegistry, selectPlugin } from './provider.ts';
@@ -97,7 +97,7 @@ export function openPluginRuntime(provider: PluginProvider<'runtime'>, capabilit
 
   return {
     type: name,
-    capabilities: () => [...capabilities],
+    capabilities: () => capabilities.filter((name) => permitsCapability(undefined, capabilities, name)),
     async identify() {
       const { identity } = await ask(session => session.identify({ engine }));
       if (!identity.startsWith(name + ':')) throw failed('ENGINE_RESPONSE', 'did not name its own engine identity.');

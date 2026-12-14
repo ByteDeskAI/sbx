@@ -1,6 +1,6 @@
 import tseslint from 'typescript-eslint';
 
-const files = ['src/**/*.ts', 'bin/**/*.ts', 'test/**/*.mts', 'test/**/*.ts', 'tools/*.mts', 'plugins/**/*.mts', 'examples/**/*.mts'];
+const files = ['src/**/*.ts', 'bin/**/*.ts', 'test/**/*.mts', 'test/**/*.ts', 'tools/*.mts', 'scripts/*.mts', 'plugins/**/*.mts', 'examples/**/*.mts'];
 export default tseslint.config({
     files,
     languageOptions: {

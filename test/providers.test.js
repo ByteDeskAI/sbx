@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createRegistry } from '../src/providers/registry.ts';
 import {
   missingCapabilities, requiredCapabilities, runtimeCapabilities, runtimeMethods, runtimeProviders, supports,
-} from '../src/run/providers.js';
+} from '../src/run/providers.ts';
 
 test('a registry checks provider shape, refuses duplicates and names known types', () => {
   const registry = createRegistry('widget', ['make']);
