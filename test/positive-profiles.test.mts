@@ -1,3 +1,5 @@
+import type { TestContext } from 'node:test';
+import { field, json, listField, present, textField } from './json.mts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -5,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
 import { stringify } from 'yaml';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { compilePlan } from '../src/plan/compiler.ts';
@@ -14,14 +16,14 @@ import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.ts');
-const ref = (path) => `\${${path}}`;
+const ref = (path: string) => `\${${path}}`;
 
 const ajv = new Ajv({ allErrors: true, strict: true, strictRequired: false, strictTypes: false });
 ajv.addSchema(planSchema);
 const validateCompiled = ajv.compile({ $ref: `${planSchema.$id}#/definitions/compiled` });
 const validateReport = ajv.compile({ $ref: `${planSchema.$id}#/definitions/report` });
 
-async function makeTree(t, files = {}) {
+async function makeTree(t: TestContext, files: Record<string, string | object> = {}) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-positive-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const tree = join(base, 'tree');
@@ -34,9 +36,9 @@ async function makeTree(t, files = {}) {
   return { base, tree };
 }
 
-function invoke(tree, command, args = []) {
+function invoke(tree: string, command: string, args: string[] = []) {
   const result = spawnSync(process.execPath, [bin, command, '--tree', tree, ...args], {
-    cwd: tree, encoding: 'utf8', env: { PATH: process.env.PATH }, timeout: 15_000,
+    cwd: tree, encoding: 'utf8', env: { PATH: process.env['PATH'] }, timeout: 15_000,
   });
   assert.ifError(result.error);
   return result;
@@ -151,14 +153,14 @@ function agentSandboxOverlay(extra = {}) {
   };
 }
 
-test('templates, positive profiles, defaultProfile, and workload-scoped routes/checks compile cleanly to plan-v1', async (t) => {
+void test('templates, positive profiles, defaultProfile, and workload-scoped routes/checks compile cleanly to plan-v1', async (t) => {
   const { tree } = await makeTree(t, { 'sandbox.yaml': agentSandboxOverlay() });
 
   // Default profile is two-agents: alpha, beta + transitive dependency remote-nats; gamma & unreferenced-tool stay inactive.
   const two = await compilePlan({ tree });
-  assert.ok(validateCompiled(JSON.parse(JSON.stringify(two))), ajv.errorsText(validateCompiled.errors));
+  assert.ok(validateCompiled(json(JSON.stringify(two))), ajv.errorsText(validateCompiled.errors));
   const twoReport = planReport(two, true);
-  assert.ok(validateReport(JSON.parse(JSON.stringify(twoReport))), ajv.errorsText(validateReport.errors));
+  assert.ok(validateReport(json(JSON.stringify(twoReport))), ajv.errorsText(validateReport.errors));
 
   assert.equal(two.profile.name, 'two-agents');
   assert.equal(two.profile.defaultProfile, 'two-agents');
@@ -166,24 +168,24 @@ test('templates, positive profiles, defaultProfile, and workload-scoped routes/c
 
   const activeTwo = two.workloads.filter(({ active }) => active).map(({ id }) => id).sort();
   assert.deepEqual(activeTwo, ['alpha', 'beta', 'remote-nats']);
-  assert.equal(two.workloads.find(({ id }) => id === 'unreferenced-tool').active, false);
-  assert.equal(two.workloads.find(({ id }) => id === 'gamma').active, false);
+  assert.equal(present(two.workloads.find(({ id }) => id === 'unreferenced-tool')).active, false);
+  assert.equal(present(two.workloads.find(({ id }) => id === 'gamma')).active, false);
 
   // Provenance explains direct profile membership vs transitive dependency closure.
-  assert.deepEqual(two.workloads.find(({ id }) => id === 'alpha').selection, {
+  assert.deepEqual(present(two.workloads.find(({ id }) => id === 'alpha')).selection, {
     kind: 'profile',
     profile: 'two-agents',
   });
-  assert.deepEqual(two.workloads.find(({ id }) => id === 'remote-nats').selection, {
+  assert.deepEqual(present(two.workloads.find(({ id }) => id === 'remote-nats')).selection, {
     kind: 'dependency',
     profile: 'two-agents',
     requiredBy: ['alpha', 'beta'],
   });
 
   // Template `${self.id}` expanded into argv, storage, addEnv, probe, route and check.
-  const alpha = two.workloads.find(({ id }) => id === 'alpha');
-  assert.equal(alpha.storage.find(({ target }) => target === '/sandbox-auth').source, 'alpha-auth');
-  const beta = two.workloads.find(({ id }) => id === 'beta');
+  const alpha = present(two.workloads.find(({ id }) => id === 'alpha'));
+  assert.equal(present(alpha.storage.find(({ target }) => target === '/sandbox-auth')).source, 'alpha-auth');
+  const beta = present(two.workloads.find(({ id }) => id === 'beta'));
   assert.deepEqual(beta.dependencies.map(({ target }) => target), ['remote-nats', 'alpha']);
 
   // Only active workloads' routes and checks are active in two-agents (no crash on gamma's route/check!).
@@ -195,17 +197,17 @@ test('templates, positive profiles, defaultProfile, and workload-scoped routes/c
 
   // Switching to three-agents activates gamma, its route, its check, and profile-specific inputs.
   const three = await compilePlan({ tree, profile: 'three-agents' });
-  assert.ok(validateCompiled(JSON.parse(JSON.stringify(three))), ajv.errorsText(validateCompiled.errors));
+  assert.ok(validateCompiled(json(JSON.stringify(three))), ajv.errorsText(validateCompiled.errors));
   assert.deepEqual(three.workloads.filter(({ active }) => active).map(({ id }) => id).sort(), [
     'alpha', 'beta', 'gamma', 'remote-nats',
   ]);
   assert.deepEqual(three.routes.map(({ id }) => id), ['alpha', 'beta', 'gamma']);
   assert.deepEqual(three.checks.map(({ id }) => id), ['alpha', 'beta', 'gamma']);
-  assert.equal(three.inputs.mode.value, 'headless');
-  assert.equal(three.inputs.workers.value, 4);
+  assert.equal(present(three.inputs['mode']).value, 'headless');
+  assert.equal(present(three.inputs['workers']).value, 4);
 });
 
-test('positive profile with service ID list, CLI --input overrides, and unselected profile validation', async (t) => {
+void test('positive profile with service ID list, CLI --input overrides, and unselected profile validation', async (t) => {
   const { tree } = await makeTree(t, {
     'sandbox.yaml': {
       apiVersion: 'sandbox/v1alpha2',
@@ -240,14 +242,14 @@ test('positive profile with service ID list, CLI --input overrides, and unselect
 
   const cli = invoke(tree, 'plan', ['--profile', 'pair', '--input', 'tier=thorough']);
   assert.equal(cli.status, 0, cli.stderr);
-  const parsed = JSON.parse(cli.stdout);
-  assert.equal(parsed.profile.inputs.tier, '[redacted]');
+  const parsed = json(cli.stdout);
+  assert.equal(field(parsed, 'profile', 'inputs', 'tier'), '[redacted]');
   assert.ok(!cli.stdout.includes('thorough'));
-  assert.deepEqual(parsed.workloads.filter(({ active }) => active).map(({ id }) => id).sort(), ['broker', 'w1', 'w2']);
+  assert.deepEqual(listField(parsed, 'workloads').filter(row => field(row, 'active')).map(row => textField(row, 'id')).sort(), ['broker', 'w1', 'w2']);
 
   const badInput = invoke(tree, 'plan', ['--profile', 'pair', '--input', 'tier=unknown']);
   assert.equal(badInput.status, 2);
-  assert.equal(JSON.parse(badInput.stderr).error.code, 'INVALID_INPUT');
+  assert.equal(textField(json(badInput.stderr), 'error', 'code'), 'INVALID_INPUT');
 
   // Mixing positive `services` with `omit` fails schema validation.
   const { tree: mixedTree } = await makeTree(t, {
@@ -260,7 +262,7 @@ test('positive profile with service ID list, CLI --input overrides, and unselect
   });
   const mixed = invoke(mixedTree, 'plan');
   assert.equal(mixed.status, 2);
-  assert.equal(JSON.parse(mixed.stderr).error.code, 'INVALID_OVERLAY');
+  assert.equal(textField(json(mixed.stderr), 'error', 'code'), 'INVALID_OVERLAY');
 
   // A broken service reference in an unselected profile still fails validation up front.
   const { tree: brokenUnselected } = await makeTree(t, {
@@ -277,7 +279,7 @@ test('positive profile with service ID list, CLI --input overrides, and unselect
   });
   const broken = invoke(brokenUnselected, 'plan');
   assert.equal(broken.status, 2);
-  assert.equal(JSON.parse(broken.stderr).error.code, 'INVALID_PROFILE');
+  assert.equal(textField(json(broken.stderr), 'error', 'code'), 'INVALID_PROFILE');
 
   // A top-level route targeting a nonexistent service still fails with INVALID_REFERENCE.
   const { tree: brokenRoute } = await makeTree(t, {
@@ -287,10 +289,10 @@ test('positive profile with service ID list, CLI --input overrides, and unselect
       },
     }),
   });
-  assert.equal(JSON.parse(invoke(brokenRoute, 'plan').stderr).error.code, 'INVALID_REFERENCE');
+  assert.equal(textField(json(invoke(brokenRoute, 'plan').stderr), 'error', 'code'), 'INVALID_REFERENCE');
 });
 
-test('template inheritance detects cycles and unknown templates', async (t) => {
+void test('template inheritance detects cycles and unknown templates', async (t) => {
   const { tree: cycleTree } = await makeTree(t, {
     'sandbox.yaml': {
       apiVersion: 'sandbox/v1alpha2',
@@ -302,7 +304,7 @@ test('template inheritance detects cycles and unknown templates', async (t) => {
       services: { s1: { use: 't1' } },
     },
   });
-  assert.equal(JSON.parse(invoke(cycleTree, 'plan').stderr).error.code, 'DEPENDENCY_CYCLE');
+  assert.equal(textField(json(invoke(cycleTree, 'plan').stderr), 'error', 'code'), 'DEPENDENCY_CYCLE');
 
   const { tree: missingTree } = await makeTree(t, {
     'sandbox.yaml': {
@@ -311,10 +313,10 @@ test('template inheritance detects cycles and unknown templates', async (t) => {
       services: { s1: { use: 'no-such-template' } },
     },
   });
-  assert.equal(JSON.parse(invoke(missingTree, 'plan').stderr).error.code, 'INVALID_REFERENCE');
+  assert.equal(textField(json(invoke(missingTree, 'plan').stderr), 'error', 'code'), 'INVALID_REFERENCE');
 });
 
-test('one trust enrollment without --profile covers switching across all declared positive profiles', async (t) => {
+void test('one trust enrollment without --profile covers switching across all declared positive profiles', async (t) => {
   const { base, tree } = await makeTree(t, { 'sandbox.yaml': agentSandboxOverlay() });
   const grantStore = join(base, 'grants');
   await mkdir(grantStore, { mode: 0o700 });
@@ -331,7 +333,7 @@ test('one trust enrollment without --profile covers switching across all declare
 
   // Modifying an image in three-agents denies trust check before any effect runs.
   const modified = agentSandboxOverlay();
-  modified.profiles['three-agents'].services.gamma.image = 'example.invalid/unapproved:9';
+  Object.assign(modified.profiles['three-agents'].services.gamma, { image: 'example.invalid/unapproved:9' });
   await writeFile(join(tree, 'sandbox.yaml'), stringify(modified));
   await assert.rejects(checkTrust({ tree, profile: 'three-agents' }, authority), { code: 'TRUST_IMAGE' });
 });

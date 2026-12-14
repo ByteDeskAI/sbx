@@ -1,10 +1,25 @@
+import type { TestContext } from 'node:test';
+import type { Plan } from '../src/plan/contracts.ts';
+import type { PlanRequest } from '../src/plan/compiler.ts';
+import type { Data } from '../src/compose/yaml.ts';
+import { json as decode, objectField } from './json.mts';
+
+interface Scenario {
+  name: string;
+  fixture?: string;
+  compose?: string;
+  files?: Record<string, string>;
+  overlay?: object;
+  config?: object;
+  profile?: string;
+}
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
 import schema from '../schema/plan-v1.json' with { type: 'json' };
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
@@ -18,23 +33,23 @@ const validators = {
   compiled: ajv.compile({ $ref: `${schema.$id}#/definitions/compiled` }),
   report: ajv.compile({ $ref: `${schema.$id}#/definitions/report` }),
 };
-const json = (value) => JSON.parse(JSON.stringify(value));
-const markers = (value) => new Set(JSON.stringify(value).match(/synthetic-[a-z-]+-marker/g));
+const json = (value: object) => decode(JSON.stringify(value));
+const markers = (value: Scenario) => new Set(JSON.stringify(value).match(/synthetic-[a-z-]+-marker/g));
 
-function accepts(name, value, label) {
+function accepts(name: keyof typeof validators, value: object, label: string) {
   const validate = validators[name];
   assert.ok(validate(json(value)), `${label} as ${name}: ${ajv.errorsText(validate.errors)}`);
 }
 
-function rejects(name, value, keyword = 'additionalProperties') {
+function rejects(name: keyof typeof validators, value: object, keyword = 'additionalProperties') {
   const validate = validators[name];
   assert.equal(validate(json(value)), false);
-  assert.ok(validate.errors.some((error) => error.keyword === keyword), ajv.errorsText(validate.errors));
+  assert.ok(validate.errors?.some((error) => error.keyword === keyword), ajv.errorsText(validate.errors));
 }
 
-const ref = (name) => '$' + '{' + name + '}';
+const ref = (name: string) => '$' + '{' + name + '}';
 const node = process.execPath;
-const web = (extra) => ({
+const web = (extra: object) => ({
   run: 'native', workload: {}, argv: [node, 'serve.cjs', ref('services.lamp.hostPort')], endpoint: { port: 'auto' },
   probe: { kind: 'http', url: ref('services.lamp.origin') + '/ready', timeoutMs: 2_500 }, ...extra,
 });
@@ -52,7 +67,7 @@ const observatoryRules = {
 };
 
 // Each scenario names a tree to compile. Inline ones are written under the given base directory.
-const scenarios = [
+const scenarios: Scenario[] = [
   { name: 'kiln', fixture: 'kiln' },
   { name: 'sundial', fixture: 'sundial' },
   { name: 'observatory', fixture: 'observatory', config: observatoryRules },
@@ -219,10 +234,10 @@ volumes:
 scenarios.push({ ...scenarios.at(-1), name: 'seed-full', profile: 'full' });
 
 // Returns compilePlan options for a scenario after writing any inline tree below `base`.
-async function prepare(scenario, base) {
+async function prepare(scenario: Scenario, base: string) {
   const { name, fixture, compose, overlay, config, files = {}, profile } = scenario;
   const tree = fixture ? join(fixtures, fixture) : join(base, name);
-  const write = async (path, text) => {
+  const write = async (path: string, text: string) => {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, text);
   };
@@ -232,7 +247,7 @@ async function prepare(scenario, base) {
     if (overlay) await write(join(tree, 'sandbox.yaml'), JSON.stringify({ apiVersion, ...overlay }));
     for (const [path, text] of Object.entries(files)) await write(join(tree, path), text);
   }
-  const options = { tree, profile };
+  const options: PlanRequest = { tree, profile };
   if (config) {
     options.config = join(base, `${name}.json`);
     await write(options.config, JSON.stringify({ apiVersion, ...config }));
@@ -240,17 +255,17 @@ async function prepare(scenario, base) {
   return options;
 }
 
-async function compileAll(t) {
+async function compileAll(t: TestContext) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-plan-schema-')));
   t.after(() => rm(base, { recursive: true, force: true }));
-  const plans = [];
+  const plans: [Scenario, Plan][] = [];
   for (const scenario of scenarios) plans.push([scenario, await compilePlan(await prepare(scenario, base))]);
   return plans;
 }
 
 // The literal text at every position the walk reports.
-function literals(plan) {
-  const found = [];
+function literals(plan: Plan) {
+  const found: string[] = [];
   walkPlan(plan, {
     value(value) {
       if (value.kind === 'literal') found.push(String(value.value));
@@ -261,7 +276,7 @@ function literals(plan) {
   return found;
 }
 
-test('the published schema accepts every compiled plan and both reports', async (t) => {
+void test('the published schema accepts every compiled plan and both reports', async (t) => {
   const seen = { kinds: new Set(), runs: new Set(), tls: new Set(), statuses: new Set() };
   for (const [{ name }, plan] of await compileAll(t)) {
     accepts('any', plan, name);
@@ -288,33 +303,36 @@ test('the published schema accepts every compiled plan and both reports', async 
   assert.deepEqual([...seen.statuses].sort(), ['conditional', 'planned', 'seed', 'skipped']);
 });
 
-test('the schema rejects unknown fields and malformed values', async (t) => {
+void test('the schema rejects unknown fields and malformed values', async (t) => {
   const plans = new Map((await compileAll(t)).map(([{ name }, plan]) => [name, plan]));
   const [kiln, gateway] = [plans.get('kiln'), plans.get('gateway')];
-  const change = (plan, edit) => {
+  assert.ok(kiln && gateway);
+  const change = (plan: object, path: (string | number)[], key: string, value?: Data) => {
     const copy = json(plan);
-    edit(copy);
-    return copy;
+    const target = objectField(copy, ...path);
+    if (value === undefined) delete target[key];
+    else target[key] = value;
+    return objectField(copy);
   };
-  rejects('any', change(kiln, (plan) => { plan.arbitrary = true; }));
-  rejects('any', change(kiln, (plan) => { plan.workloads[0].arbitrary = true; }));
-  rejects('any', change(kiln, (plan) => { plan.workloads[0].environment[0].arbitrary = true; }));
-  rejects('any', change(kiln, (plan) => { plan.workloads[0].environment[0].value.arbitrary = true; }), 'oneOf');
-  rejects('any', change(kiln, (plan) => { plan.workloads[0].environment[0].value.kind = 'secret'; }), 'oneOf');
-  rejects('any', change(kiln, (plan) => { plan.capabilities.arbitrary = []; }));
-  rejects('any', change(gateway, (plan) => { plan.instance.listeners[0].arbitrary = true; }));
-  rejects('any', change(gateway, (plan) => { plan.checks[0].arbitrary = true; }));
-  rejects('any', change(kiln, (plan) => { delete plan.workloads; }), 'required');
-  rejects('any', change(kiln, (plan) => { plan.version = 2; }), 'const');
+  rejects('any', change(kiln, [], 'arbitrary', true));
+  rejects('any', change(kiln, ['workloads', 0], 'arbitrary', true));
+  rejects('any', change(kiln, ['workloads', 0, 'environment', 0], 'arbitrary', true));
+  rejects('any', change(kiln, ['workloads', 0, 'environment', 0, 'value'], 'arbitrary', true), 'oneOf');
+  rejects('any', change(kiln, ['workloads', 0, 'environment', 0, 'value'], 'kind', 'secret'), 'oneOf');
+  rejects('any', change(kiln, ['capabilities'], 'arbitrary', []));
+  rejects('any', change(gateway, ['instance', 'listeners', 0], 'arbitrary', true));
+  rejects('any', change(gateway, ['checks', 0], 'arbitrary', true));
+  rejects('any', change(kiln, [], 'workloads'), 'required');
+  rejects('any', change(kiln, [], 'version', 2), 'const');
   const report = planReport(kiln, true);
-  rejects('any', change(report, (plan) => { plan.arbitrary = true; }));
-  rejects('any', change(report, (plan) => { plan.workloads[0].arbitrary = true; }));
+  rejects('any', change(report, [], 'arbitrary', true));
+  rejects('any', change(report, ['workloads', 0], 'arbitrary', true));
 });
 
-test('a plain walk changes nothing and visits each part once in plan order', async (t) => {
+void test('a plain walk changes nothing and visits each part once in plan order', async (t) => {
   for (const [{ name }, plan] of await compileAll(t)) {
-    const order = [];
-    const note = (kind) => (item) => void order.push(`${kind}:${item.id ?? item}`);
+    const order: string[] = [];
+    const note = (kind: string) => (item: string | { id: string }) => void order.push(`${kind}:${typeof item === "string" ? item : item.id}`);
     const copy = walkPlan(plan, {
       workload: note('workload'), input: (_input, id) => void order.push(`input:${id}`), listener: note('listener'),
       route: note('route'), check: note('check'), job: note('job'), identity: note('identity'),
@@ -330,7 +348,7 @@ test('a plain walk changes nothing and visits each part once in plan order', asy
   }
 });
 
-test('the report redacts every position the walk knows, and the walk knows every secret in the overlays', async (t) => {
+void test('the report redacts every position the walk knows, and the walk knows every secret in the overlays', async (t) => {
   let planted = 0;
   for (const [scenario, plan] of await compileAll(t)) {
     const { name } = scenario;
@@ -352,6 +370,7 @@ test('the report redacts every position the walk knows, and the walk knows every
         if (value.kind === 'template') {
           return { ...value, parts: value.parts.map((part) => typeof part === 'string' ? plant() : part) };
         }
+        return undefined;
       },
       raw: plant,
     });
