@@ -1,21 +1,17 @@
 import { execFileSync } from 'node:child_process';
 
-/**
- * @typedef {{pid: number, group: number}} Listener
- * @typedef {Listener & {parent: number}} Leader
- * @typedef {{complete: true, listeners: Listener[], leader: Leader}} Observation
- * @typedef {{encoding: 'utf8', timeout: number, killSignal: 'SIGKILL'}} ToolOptions
- * @typedef {(path: string, args: string[], options: ToolOptions) => string} ReadTool
- */
+interface Listener { pid: number; group: number }
+interface Leader extends Listener { parent: number }
+interface Observation { complete: true; listeners: Listener[]; leader: Leader }
+interface ToolOptions { encoding: 'utf8'; timeout: number; killSignal: 'SIGKILL' }
+export type ReadTool = (path: string, args: string[], options: ToolOptions) => string;
 
 // An unfiltered lsof scan can block on unrelated filesystems. Find every
 // socket owner first, then confirm the listener descriptors on those PIDs.
-/** @param {string} table @param {number} port @returns {number[]} */
-function listenerPids(table, port) {
+function listenerPids(table: string, port: number): number[] {
   const rows = table.trimEnd().split('\n');
   if (rows.shift() !== ',state,') throw new Error('Missing socket table');
-  /** @type {Set<number>} */
-  const owners = new Set();
+  const owners = new Set<number>();
   let pid = 0;
   for (const row of rows) {
     if (!/^tcp(?:4|6|46)? /.test(row)) {
@@ -35,8 +31,7 @@ function listenerPids(table, port) {
 
 // Each lsof process record starts with p. Reject partial records even if
 // another listener in the same group was confirmed.
-/** @param {string} text @returns {(Listener & {parent?: number})[]} */
-function processes(text) {
+function processes(text: string): (Listener & { parent?: number })[] {
   return text.trim().split(/^p/m).slice(1).map((record) => {
     const [id, ...fields] = record.trim().split('\n');
     const pid = Number(id);
@@ -49,10 +44,8 @@ function processes(text) {
   });
 }
 
-/** @param {number} port @param {number} guard @param {ReadTool} read @returns {Observation} */
-export function darwin(port, guard, read = execFileSync) {
-  /** @type {ToolOptions} */
-  const options = { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' };
+export function darwin(port: number, guard: number, read: ReadTool = execFileSync): Observation {
+  const options: ToolOptions = { encoding: 'utf8', timeout: 1500, killSignal: 'SIGKILL' };
   const table = read('/usr/bin/nettop', ['-n', '-m', 'tcp', '-L', '1', '-J', 'state'], options);
   const owners = listenerPids(table, port);
   const listeners = owners.length ? processes(read('/usr/sbin/lsof',

@@ -1,3 +1,15 @@
+import type { Options } from '../plugins/provider.ts';
+import type { Pin } from '../plugins/store.ts';
+import type { Scalar } from './overlay.ts';
+import type { Capabilities, Compiled, Draft, Issue, Plan, PlannedCheck, Work } from './contracts.ts';
+export interface PlanRequest {
+  tree?: string | undefined; compose?: string | undefined; config?: string | undefined; profile?: string | undefined;
+  input?: readonly string[] | undefined; 'plugin-store'?: string | undefined; plugins?: Options;
+}
+interface InitReport {
+  version: 1; unresolved: Issue[]; written?: string;
+  overlay: { apiVersion: string; defaults: Draft['defaults']; source: {kind: string; path?: string; reader?: string} };
+}
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
@@ -7,33 +19,23 @@ import { selectPlugin } from '../plugins/provider.ts';
 import { loadRecipes } from '../recipes/index.ts';
 import { readTree } from '../tree.ts';
 import { apiVersion, defaultConfig, detectedVersion, fail, readOverlay } from './config.ts';
-import { compileEngineOptions } from './engines.js';
-import { classifyEnvironment, coverEnvFiles, makeEnvironmentRules } from './environment.js';
+import { compileEngineOptions } from './engines.ts';
+import { classifyEnvironment, coverEnvFiles, makeEnvironmentRules } from './environment.ts';
 import { expandOverlay, parseCliInputs, resolvePositiveSelection } from './expand.ts';
 import { checkGraph, runnable } from './graph.ts';
 import {
   compileChecks, compileJobs, compileListeners, compileOutputs, compileRoutes, compileWorkloadValues, matchRouteTarget, readListeners,
-} from './runtime.js';
-import { compileInputs, valueCompiler } from './values.js';
-import { walkPlan } from './walk.js';
+} from './runtime.ts';
+import { compileInputs, valueCompiler } from './values.ts';
+import { walkPlan } from './walk.ts';
 import { classifyWorkload, createInventory, isSelected, planProfiles } from './workloads.ts';
 
 export const planVersion = 1;
 
-/**
- * @typedef {object} VolumeBinding
- * @property {string} source
- * @property {'run' | 'persistent'} lifetime
- * @property {boolean} [readOnly]
- * @property {{file: string, line: number, column: number}} location
- */
-
-/** @param {ReadonlyArray<VolumeBinding>} mounts @returns {void} */
-function checkVolumeBindings(mounts) {
-  /** @type {Map<string, VolumeBinding['lifetime']>} */
-  const lifetimes = new Map();
-  /** @type {Set<string>} */
-  const writers = new Set();
+type VolumeBinding = Work['storage'][number];
+function checkVolumeBindings(mounts: readonly VolumeBinding[]): void {
+  const lifetimes = new Map<string, VolumeBinding['lifetime']>();
+  const writers = new Set<string>();
   for (const { source, lifetime, readOnly, location } of mounts) {
     if (lifetimes.has(source) && lifetimes.get(source) !== lifetime) {
       fail('INVALID_ATTACHMENT', 'A named volume cannot mix run and persistent lifetimes.', location);
@@ -47,8 +49,8 @@ function checkVolumeBindings(mounts) {
 }
 
 // Builds the capability scopes from the plan walk, so a scope cannot name a part the walk does not visit.
-function capabilities(plan) {
-  const scopes = {
+function capabilities(plan: Compiled): Capabilities {
+  const scopes: Capabilities = {
     network: null, containers: [], native: [], listeners: [], routes: [], jobs: [], probes: [], checks: [],
   };
   walkPlan(plan, {
@@ -64,6 +66,7 @@ function capabilities(plan) {
       }
       if (run === 'native') {
         const { cwd, argv, endpoint, watch } = workload;
+        if (!Array.isArray(argv) || !argv[0]) fail('MISSING_RUNNER_INPUT', 'Missing native command.', workload.location);
         scopes.native.push({ id, cwd, executable: argv[0], endpoint, watch });
       }
       if (probe) scopes.probes.push({ id, probe });
@@ -74,7 +77,7 @@ function capabilities(plan) {
       if (job.seed || !['inactive', 'skipped'].includes(job.status)) scopes.jobs.push(job);
     },
     check({ id, argv, url, authenticated, mutating }) {
-      scopes.checks.push({ id, executable: argv?.[0]?.value, url, authenticated, mutating });
+      scopes.checks.push({ id, executable: argv?.[0]?.kind === 'literal' ? argv[0].value : undefined, url, authenticated, mutating });
     },
   });
   if (scopes.containers.length) scopes.network = { kind: 'private', lifetime: 'run' };
@@ -85,29 +88,32 @@ function capabilities(plan) {
 // `plugins` says where plug-ins come from: `{ store, pins, roots }`. A command passes its
 // `--plugin-store` flag, and the trust preflight adds the versions the grant approved. Every
 // plug-in the plan uses besides its reader is listed under `plugins`, so a grant can pin it.
+export function compilePlan(options?: PlanRequest & {draft?: false}): Promise<Plan>;
+export function compilePlan(options: PlanRequest & {draft: true}): Promise<Draft>;
 export async function compilePlan({
   tree = process.cwd(), compose, config: requestedConfig, profile, input, draft = false, 'plugin-store': pluginStore,
-  plugins = { store: pluginStore },
-} = {}) {
+  plugins = pluginStore === undefined ? {} : { store: pluginStore },
+}: PlanRequest & { draft?: boolean } = {}): Promise<Draft | Plan> {
   const workspace = await readTree(tree);
   plugins = { roots: [workspace.root], ...plugins };
-  const used = new Map();
-  const use = (...items) => items.forEach((plugin) => used.set(plugin.name, plugin));
+  const used = new Map<string, Pin>();
+  const use = (...items: Pin[]) => items.forEach((plugin) => used.set(plugin.name, plugin));
   const rawConfig = await readOverlay(workspace.root, requestedConfig);
   const cliInputs = parseCliInputs(input);
   const { config, effectiveProfile, defaultProfile, profileSpecs } = expandOverlay(rawConfig, profile);
   const [inventory, origins] = await createInventory(workspace, config, compose, plugins);
   const defaults = config.data.defaults ?? (inventory.source.kind === 'compose' ? 'compose-local' : 'explicit');
   const { selected, profiles } = planProfiles(config, inventory, effectiveProfile, profileSpecs);
-  const issues = [];
-  const plans = new Map();
+  const issues: Issue[] = [];
+  const plans = new Map<string, Work>();
   const declaredVolumes = new Set(inventory.storage.map(({ id }) => id));
   const sources = new Map(inventory.workloads.map((workload) => [workload.id, workload]));
   for (const source of inventory.workloads) {
-    const plan = await classifyWorkload(source, origins.get(source.id), config, defaults, workspace, declaredVolumes);
+    const origin = origins.get(source.id);
+    if (!origin) fail('INVALID_REFERENCE', 'Missing inventory origin.', source.location);
+    const plan = await classifyWorkload(source, origin, config, defaults, workspace, declaredVolumes);
     const active = isSelected(source, selected) && plan.run !== 'exclude';
-    Object.assign(plan, { active, references: [] });
-    plans.set(source.id, plan);
+    plans.set(source.id, { ...plan, active, references: [] });
     if (!plan.run) {
       issues.push({
         code: 'UNCOVERED_WORKLOAD', workload: source.id, active, location: source.location,
@@ -124,7 +130,7 @@ export async function compilePlan({
   // Also validate unselected profiles' input values so mistakes in another profile fail up front.
   for (const [pName, p] of profiles) {
     if (!pName || pName === selected.name || !Object.keys(p.inputs ?? {}).length) continue;
-    await compileInputs(config, workspace.root, { profileInputs: p.inputs, profileName: pName });
+    await compileInputs(config, workspace.root, { profileInputs: p.inputs ?? {}, profileName: pName });
   }
   const listeners = readListeners(config);
   const identities = Object.keys(config.data.identities ?? {}).sort();
@@ -133,16 +139,15 @@ export async function compilePlan({
   use(...recipes.plugins);
   classifyEnvironment(inventory, plans, config, makeEnvironmentRules(inventory, config), defaults, issues, values, recipes);
   if (issues.length && !draft) {
-    const error = new DiscoveryError('UNCOVERED', 'Workload or environment classification is incomplete.', issues[0].location);
-    error.issues = issues;
-    throw error;
+    const error = new DiscoveryError('UNCOVERED', 'Workload or environment classification is incomplete.', issues[0]?.location);
+    throw Object.assign(error, { issues });
   }
   const workloads = [...plans.values()];
   if (draft && issues.length) return { inventory, defaults, issues };
   const warnings = await compileEngineOptions(plans, config);
   const sourced = workloads.filter(({ imageSource }) => imageSource);
   // Loaded only for a plan that names an image source, so every other plan compiles as before.
-  if (sourced.length) await (await import('./images.js')).compileImageSources(sourced, config, workspace.root, plugins, use);
+  if (sourced.length) await (await import('./images.ts')).compileImageSources(sourced, config, workspace.root, plugins, use);
   await compileListeners(listeners, config, values, workspace.root);
   compileWorkloadValues(plans, values);
   compileOutputs(plans, values);
@@ -150,18 +155,21 @@ export async function compilePlan({
   for (const p of profiles.values()) {
     if (!p.positive) continue;
     const resolved = resolvePositiveSelection(p, plans, config.data.jobs);
+    if (!resolved) continue;
     p.activeIds = resolved.activeIds;
     p.provenance = resolved.provenance;
   }
-  if (selected.positive) {
+  if (selected.positive && selected.activeIds && selected.provenance) {
+    const { activeIds, provenance } = selected;
     for (const plan of plans.values()) {
-      plan.active = selected.activeIds.has(plan.id) && plan.run !== 'exclude';
-      if (selected.provenance.has(plan.id)) plan.selection = selected.provenance.get(plan.id);
+      plan.active = activeIds.has(plan.id) && plan.run !== 'exclude';
+      const selection = provenance.get(plan.id);
+      if (selection) plan.selection = selection;
     }
     jobs = jobs.map((job) => {
       const enabledInput = job.enabledBy ? inputs.get(job.enabledBy) : undefined;
       const enabled = enabledInput ? (enabledInput.value ?? enabledInput.default) : undefined;
-      const active = selected.activeIds.has(job.id);
+      const active = activeIds.has(job.id);
       const status = !active ? 'inactive' : enabled === false ? 'skipped' : job.enabledBy && enabled === undefined ? 'conditional' : 'planned';
       return { ...job, status };
     });
@@ -170,7 +178,7 @@ export async function compilePlan({
   const { routes, allRoutes } = compileRoutes(config, plans, sources, listeners, profiles, selected);
   const rawChecks = compileChecks(config, values);
   const scopedChecks = config.version === detectedVersion;
-  const checks = [];
+  const checks: PlannedCheck[] = [];
   for (const { requiredServices, ...check } of rawChecks) {
     if (check.runner) use((await selectPlugin('check', check.runner, { ...plugins, location: check.location })).plugin);
     for (const serviceId of requiredServices) {
@@ -193,11 +201,11 @@ export async function compilePlan({
       checks.push(check);
     }
   }
-  const selectedInputs = {};
+  const selectedInputs: Record<string, Scalar> = {};
   for (const [key, spec] of inputs) {
     if (spec.value !== undefined) selectedInputs[key] = spec.value;
   }
-  const plan = {
+  const plan: Compiled = {
     version: planVersion, valid: true, inventory, defaults, issues, overlay: config.file,
     ...(config.frontend && { frontend: config.frontend }),
     profile: {
@@ -223,17 +231,18 @@ export async function compilePlan({
   return { ...plan, capabilities: capabilities(plan) };
 }
 
-export async function initOverlay(options, write) {
+export async function initOverlay(options: PlanRequest, write?: boolean): Promise<InitReport> {
   const { inventory, defaults, issues } = await compilePlan({ ...options, draft: true });
-  const { kind, path, reader } = inventory.source;
-  const source = kind === 'compose' ? { kind, path } : kind === 'plugin' ? { kind, reader } : { kind: 'overlay' };
+  const { source: original } = inventory;
+  const { kind } = original;
+  const source = kind === 'compose' ? { kind, path: original.path } : kind === 'plugin' ? { kind, reader: original.reader } : { kind: 'overlay' };
   const overlay = { apiVersion, source, defaults };
   if (write) {
     const location = { file: defaultConfig, line: 1, column: 1 };
     try {
       await writeFile(join(inventory.tree.root, defaultConfig), stringify(overlay), { flag: 'wx' });
     } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
+      if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error;
       fail('CONFIG_EXISTS', 'The overlay already exists.', location);
     }
   }

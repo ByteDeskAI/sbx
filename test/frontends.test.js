@@ -10,7 +10,7 @@ import { commands, dispatch } from '../src/commands/index.ts';
 import { runTool } from '../src/frontends/host.ts';
 import { frontendFor, frontends } from '../src/frontends/index.ts';
 import { renderReport } from '../src/frontends/report.ts';
-import { compilePlan } from '../src/plan/compiler.js';
+import { compilePlan } from '../src/plan/compiler.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));

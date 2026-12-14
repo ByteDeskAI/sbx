@@ -2,5 +2,5 @@ apiVersion: sbx.plugin/v1alpha1
 name: sample-runtime
 kind: runtime
 version: 0.1.0
-command: [node, main.js, ok, /nonexistent/sample-runtime.json]
+command: [node, main.mts, ok, /nonexistent/sample-runtime.json]
 capabilities: [containers, networks, volumes, images, publish, exec, state, logs, find]

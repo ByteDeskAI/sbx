@@ -15,8 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { compilePlan } from '../../src/plan/compiler.js';
-import { planReport } from '../../src/plan/report.js';
+import { compilePlan } from '../../src/plan/compiler.ts';
+import { planReport } from '../../src/plan/report.ts';
 import { readRunLogins } from '../../src/run/logins.js';
 import { readRunLog } from '../../src/run/logs.js';
 import { listRuns, runWorkloads } from '../../src/run/runtime.js';
@@ -177,7 +177,7 @@ export function secretConformance(name: string, { source, skip = false }: Option
         clean('the other workload', JSON.stringify(env('crier')));
 
         // A plan and a grant hold the request for a value, never the value.
-        const plan: unknown = await compilePlan({ tree: f.tree });
+        const plan = await compilePlan({ tree: f.tree });
         assert.ok(JSON.stringify(plan).includes('"id":"ledger-key"'));
         clean('the plan', JSON.stringify(plan));
         clean('the plan report', JSON.stringify(planReport(plan, true)));

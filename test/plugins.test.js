@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
-import { compilePlan } from '../src/plan/compiler.js';
+import { compilePlan } from '../src/plan/compiler.ts';
 import { conformanceSuites, testPlugin } from '../src/plugins/check.ts';
 import { pluginLimits, startPlugin } from '../src/plugins/host.ts';
 import { readManifest } from '../src/plugins/manifest.ts';
@@ -49,7 +49,7 @@ async function faulty(t, mode) {
   const source = join(root, 'faulty-reader');
   await cp(join(fixtures, 'faulty-reader'), source, { recursive: true });
   const manifest = await readFile(join(source, 'sbx-plugin.yaml'), 'utf8');
-  await writeFile(join(source, 'sbx-plugin.yaml'), manifest.replace('main.js, ok', `main.js, ${mode}`));
+  await writeFile(join(source, 'sbx-plugin.yaml'), manifest.replace('main.mts, ok', `main.mts, ${mode}`));
   await addPlugin(store, source);
   return { ...await installedPlugin(store, 'faulty-reader'), store, tree };
 }
