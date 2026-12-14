@@ -31,7 +31,7 @@ import { checkRegistry, evidenceRegistry, runtimeRegistry } from '../src/plugins
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
 import { listRecipes, loadRecipes } from '../src/recipes/index.ts';
-import { listenerVerifier } from '../src/run/ownership.js';
+import { listenerVerifier } from '../src/run/ownership.ts';
 import { marks, objectName } from '../src/run/store.ts';
 import { seedDatabase } from '../src/seed/index.ts';
 import { readSource } from '../src/sources/index.ts';
@@ -671,9 +671,8 @@ void test('an evidence plug-in is bound through settings, and anything but a wel
     t.after(() => hostile.close());
     await assert.rejects(hostile.listenerOwned(mineHere, port(server), AbortSignal.timeout(20_000)), /Incomplete listener ownership/, mode);
     // The verifier that guards every endpoint reads that as not owned.
-    const verify: (child: { guard: number; pid: number; identity: { pid: number } }, port: number, signal: AbortSignal) => Promise<boolean> =
-      listenerVerifier(hostile.listenerOwned);
-    const child = { guard: process.pid, pid: process.pid, identity: { pid: process.ppid } };
+    const verify = listenerVerifier(hostile.listenerOwned);
+    const child = { closed: false, guard: process.pid, pid: process.pid, identity: { pid: process.ppid } };
     assert.notEqual(await verify(child, port(server), AbortSignal.timeout(20_000)).catch(() => false), true, mode);
   }
   await assert.rejects(pluginEvidence(await selectPlugin('evidence', 'sample-evidence', { store: box.store }))

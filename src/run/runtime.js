@@ -4,7 +4,7 @@ import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.ts';
 import { openControl } from './control.js';
 import { RunError } from './errors.ts';
 import { createEvents } from './events.ts';
-import { listenerVerifier, ownershipCode } from './ownership.js';
+import { listenerVerifier, ownershipCode } from './ownership.ts';
 import { prepareRuntime } from './preflight.js';
 import { runtimeProviders } from './providers.ts';
 import { buildBatch, reload, signatures } from './stages/builds.js';

@@ -9,7 +9,7 @@ import { openRunStore } from '../store/index.ts';
 import { batchTimeout, callControl, readBody, receive } from './control.js';
 import { RunError } from './errors.ts';
 import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.ts';
-import { ownershipCode } from './ownership.js';
+import { ownershipCode } from './ownership.ts';
 import { scopedTree, selectRun } from './store.ts';
 import { checkReferences as references } from '../checks/references.ts';
 

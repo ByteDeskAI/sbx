@@ -2,7 +2,7 @@ import { checkType, runCheck } from '../../checks/index.ts';
 import { checkRegistry } from '../../plugins/runtime.ts';
 import { enforceNetworkPolicy } from '../../spi/contracts.ts';
 import { RunError } from '../errors.ts';
-import { ownershipCode } from '../ownership.js';
+import { ownershipCode } from '../ownership.ts';
 import { startProcess, waitCommand } from './commands.js';
 import { configurationStillApproved } from './lifecycle.js';
 import { endpointFor } from './listeners.js';

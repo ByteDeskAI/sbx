@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { checkRunners } from '../src/checks/index.ts';
 import { imageSources } from '../src/images/index.ts';
 import { recipeProviders } from '../src/recipes/index.ts';
-import { evidenceSources } from '../src/run/ownership.js';
+import { evidenceSources } from '../src/run/ownership.ts';
 import { runtimeProviders } from '../src/run/providers.ts';
 import { secretSources } from '../src/secrets/index.js';
 import { seeders } from '../src/seed/index.ts';
