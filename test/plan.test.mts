@@ -1,3 +1,13 @@
+import type { TestContext } from 'node:test';
+import { Ajv } from 'ajv';
+import type { PlanReport } from '../src/plan/report.ts';
+import schema from '../schema/plan-v1.json' with { type: 'json' };
+import { field, json, listField, present } from './json.mts';
+
+const ajv = new Ajv({ strict: true, strictTypes: false, strictRequired: false });
+ajv.addSchema(schema);
+const valid = ajv.compile<PlanReport>({ $ref: schema.$id + '#/definitions/report' });
+type Result = ReturnType<typeof invoke>;
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -10,16 +20,16 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures');
 const apiVersion = 'sandbox/v1alpha1';
-const overlay = (fields = {}) => ({ apiVersion, ...fields });
+const overlay = <T extends object>(fields: T) => ({ apiVersion, ...fields });
 
-async function temporary(t, compose) {
+async function temporary(t: TestContext, compose?: string) {
   const tree = await realpath(await mkdtemp(join(tmpdir(), 'sbx-plan-')));
   t.after(() => rm(tree, { recursive: true, force: true }));
   if (compose) await writeFile(join(tree, 'compose.yaml'), compose);
   return tree;
 }
 
-function invoke(tree, command = 'plan', args = [], write = false) {
+function invoke(tree: string, command = 'plan', args: string[] = [], write = false) {
   const permissions = ['--permission', `--allow-fs-read=${project}`, `--allow-fs-read=${tree}`];
   if (write) permissions.push(`--allow-fs-write=${tree}`);
   const result = spawnSync(process.execPath, [...permissions, bin, command, '--tree', tree, ...args], {
@@ -29,23 +39,32 @@ function invoke(tree, command = 'plan', args = [], write = false) {
   return result;
 }
 
-function success(result) {
+function output(result: Result) {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
-  return JSON.parse(result.stdout);
+  return json(result.stdout);
 }
 
-function failure(result, code, file = 'sandbox.yaml') {
+function success(result: Result): PlanReport {
+  const data = output(result);
+  assert.ok(valid(data), ajv.errorsText(valid.errors));
+  return data;
+}
+
+function failure(result: Result, code: string, file = 'sandbox.yaml') {
   assert.equal(result.status, 2, result.stderr);
   assert.equal(result.stdout, '');
-  const { error } = JSON.parse(result.stderr);
-  assert.equal(error.code, code, result.stderr);
-  assert.equal(error.location.file, file);
-  assert.ok(error.location.line >= 1 && error.location.column >= 1);
+  const error = field(json(result.stderr), 'error');
+  assert.equal(field(error, 'code'), code, result.stderr);
+  assert.equal(field(error, 'location', 'file'), file);
+  for (const key of ['line', 'column']) {
+    const coordinate = field(error, 'location', key);
+    assert.ok(typeof coordinate === 'number' && coordinate >= 1);
+  }
   return error;
 }
 
-function writeOverlay(tree, document) {
+function writeOverlay(tree: string, document: object) {
   return writeFile(join(tree, 'sandbox.yaml'), JSON.stringify(document, null, 2));
 }
 
@@ -54,15 +73,15 @@ const smallCompose = `services:
   glaze: {image: 'redis:alpine'}
 `;
 
-test('default Compose and manifest-only native fixtures use the same inventory contract', () => {
+void test('default Compose and manifest-only native fixtures use the same inventory contract', () => {
   const defaultRun = success(invoke(join(fixtures, 'kiln'), 'plan', ['--explain']));
   const native = success(invoke(join(fixtures, 'sundial'), 'plan', ['--explain']));
   for (const result of [defaultRun, native]) {
     assert.equal(result.version, 1);
-    for (const workload of result.inventory.workloads) {
-      assert.ok(workload.location.line > 0);
+    for (const workload of present(result.inventory).workloads) {
+      assert.ok(present(workload.location.line) > 0);
       assert.equal(workload.role, 'long-running');
-      for (const key of ['dependencies', 'environment', 'environmentFiles', 'ports', 'storage']) {
+      for (const key of ['dependencies', 'environment', 'environmentFiles', 'ports', 'storage'] as const) {
         assert.ok(Array.isArray(workload[key]), key);
       }
       assert.ok(workload.environment.every((row) => row.workload === workload.id && row.origin));
@@ -72,16 +91,17 @@ test('default Compose and manifest-only native fixtures use the same inventory c
   assert.equal(defaultRun.overlay, null);
   assert.deepEqual(defaultRun.workloads.map(({ run }) => run), ['container', 'container']);
   const [kiln, glaze] = defaultRun.workloads;
+  assert.ok(kiln && glaze);
   assert.deepEqual(kiln.environment.map(({ key, action }) => [key, action]), [
     ['CACHE_HOST', 'keep'], ['BATCH_SIZE', 'keep'], ['METRICS', 'keep'],
   ]);
-  assert.equal(kiln.dependencies[0].condition, 'healthy');
-  assert.equal(kiln.ports[0].bind, '127.0.0.1');
-  assert.equal(kiln.ports[0].published, 'auto');
-  assert.equal(glaze.storage[0].lifetime, 'run');
-  assert.equal(defaultRun.capabilities.network.kind, 'private');
+  assert.equal(present(kiln.dependencies[0]).condition, 'healthy');
+  assert.equal(present(kiln.ports[0]).bind, '127.0.0.1');
+  assert.equal(present(kiln.ports[0]).published, 'auto');
+  assert.equal(present(glaze.storage[0]).lifetime, 'run');
+  assert.equal(defaultRun.capabilities.network?.kind, 'private');
   assert.deepEqual(native.workloads.map(({ run }) => run), ['native', 'native']);
-  assert.equal(native.workloads[1].environment[0].value.type, 'number');
+  assert.equal(native.workloads[1]?.environment[0]?.value?.type, 'number');
   for (const marker of ['synthetic-env-marker', 'synthetic-input-marker', 'synthetic-command-marker']) {
     assert.ok(!JSON.stringify(native).includes(marker));
   }
@@ -90,7 +110,7 @@ test('default Compose and manifest-only native fixtures use the same inventory c
   assert.deepEqual(validated.workloads, native.workloads);
 });
 
-test('reports missing services and unknown active, inactive, inherited, and excluded environment rows together', async (t) => {
+void test('reports missing services and unknown active, inactive, inherited, and excluded environment rows together', async (t) => {
   const tree = await temporary(t, `x-env: &shared
   FROM_ANCHOR: synthetic-inherited-marker
 services:
@@ -111,20 +131,20 @@ services:
   for (const command of ['plan', 'validate']) {
     const result = invoke(tree, command);
     const error = failure(result, 'UNCOVERED', 'compose.yaml');
-    assert.deepEqual(error.issues.filter(({ code }) => code === 'UNCOVERED_WORKLOAD').map(({ workload }) => workload), ['live', 'replay']);
-    const rows = error.issues.filter(({ code }) => code === 'UNCOVERED_ENVIRONMENT');
-    assert.deepEqual(rows.map(({ workload, key, active }) => [workload, key, active]), [
+    assert.deepEqual(listField(error, 'issues').filter(issue => field(issue, 'code') === 'UNCOVERED_WORKLOAD').map(issue => field(issue, 'workload')), ['live', 'replay']);
+    const rows = listField(error, 'issues').filter(issue => field(issue, 'code') === 'UNCOVERED_ENVIRONMENT');
+    assert.deepEqual(rows.map(row => [field(row, 'workload'), field(row, 'key'), field(row, 'active')]), [
       ['live', 'FROM_ANCHOR', true], ['live', 'NOVEL', true], ['replay', 'LATENT', false], ['old', 'OBSOLETE', false],
     ]);
-    assert.equal(rows[0].location.line, 2);
-    assert.equal(rows[0].origin.kind, 'inherited');
-    assert.ok(rows[0].origin.via.length);
+    assert.equal(field(present(rows[0]), 'location', 'line'), 2);
+    assert.equal(field(present(rows[0]), 'origin', 'kind'), 'inherited');
+    assert.ok(listField(present(rows[0]), 'origin', 'via').length);
     assert.ok(!result.stderr.includes('synthetic-'));
   }
   assert.deepEqual((await readdir(tree)).sort(), ['compose.yaml', 'sandbox.yaml']);
 });
 
-test('checks selector staleness and equal-priority conflicts and shows exact precedence', async (t) => {
+void test('checks selector staleness and equal-priority conflicts and shows exact precedence', async (t) => {
   const tree = await temporary(t, smallCompose);
   const group = { group: 'processors', workloads: ['kiln', 'glaze'] };
   const rule = { services: group, keep: ['RATE'] };
@@ -136,14 +156,14 @@ test('checks selector staleness and equal-priority conflicts and shows exact pre
   failure(invoke(tree), 'RULE_CONFLICT');
   await writeOverlay(tree, overlay({ environment: [rule, { services: 'kiln', drop: ['RATE'] }] }));
   const report = success(invoke(tree, 'plan', ['--explain']));
-  const [decision] = report.workloads[0].environment;
-  assert.equal(decision.action, 'drop');
-  assert.equal(decision.rule.priority, 'exact');
+  const [decision] = present(report.workloads[0]).environment;
+  assert.equal(present(decision).action, 'drop');
+  assert.equal(decision?.rule?.priority, 'exact');
 });
 
-test('rejects dangling, mistyped and cyclic references with source locations', async (t) => {
+void test('rejects dangling, mistyped and cyclic references with source locations', async (t) => {
   const tree = await temporary(t, smallCompose);
-  const bind = (value) => ({ environment: [{ services: 'kiln', bind: { RATE: value } }] });
+  const bind = (value: string) => ({ environment: [{ services: 'kiln', bind: { RATE: value } }] });
   await writeOverlay(tree, overlay(bind('${services.missing.hostPort}')));
   failure(invoke(tree), 'INVALID_REFERENCE');
   await writeOverlay(tree, overlay(bind('${services.glaze.hostPort}')));
@@ -172,21 +192,21 @@ test('rejects dangling, mistyped and cyclic references with source locations', a
   failure(invoke(tree), 'INVALID_OVERLAY');
 });
 
-test('rejects unsafe attachments before any process, allocation, or write', async (t) => {
+void test('rejects unsafe attachments before any process, allocation, or write', async (t) => {
   const tree = await temporary(t);
   for (const [fields, code] of [
     ['volumes: [./outside:/data]', 'UNSUPPORTED_COMPOSE'],
     ["ports: ['0.0.0.0:8081:8080']", 'UNSAFE_ATTACHMENT'],
     ['privileged: true', 'UNSUPPORTED_COMPOSE'],
     ['volumes: [unlisted:/data]', 'INVALID_ATTACHMENT'],
-  ]) {
+  ] as const) {
     await writeFile(join(tree, 'compose.yaml'), `services:\n  glaze:\n    image: redis:alpine\n    ${fields}\n`);
     for (const command of ['validate', 'plan']) failure(invoke(tree, command), code, 'compose.yaml');
     assert.deepEqual(await readdir(tree), ['compose.yaml']);
   }
 });
 
-test('env_file key declarations participate in coverage without opening the files', async (t) => {
+void test('env_file key declarations participate in coverage without opening the files', async (t) => {
   const tree = await temporary(t, `services:
   kiln:
     image: example.invalid/kiln:1
@@ -203,35 +223,35 @@ test('env_file key declarations participate in coverage without opening the file
   });
   await writeOverlay(tree, manifest);
   const report = success(invoke(tree, 'plan', ['--explain']));
-  assert.deepEqual(report.workloads[0].environment.map(({ key, action }) => [key, action]), [['TOKEN', 'bind'], ['RATE', 'keep']]);
-  assert.deepEqual(report.inventory.workloads[0].environmentFiles.map(({ coverage }) => coverage), ['keys', 'replaced']);
+  assert.deepEqual(present(report.workloads[0]).environment.map(({ key, action }) => [key, action]), [['TOKEN', 'bind'], ['RATE', 'keep']]);
+  assert.deepEqual(report.inventory?.workloads[0]?.environmentFiles.map(({ coverage }) => coverage), ['keys', 'replaced']);
   assert.ok(!JSON.stringify(report).includes('synthetic-binding-marker'));
-  manifest.services.kiln.envFiles['stale.txt'] = { replace: true };
+  Object.assign(manifest.services.kiln.envFiles, { 'stale.txt': { replace: true } });
   await writeOverlay(tree, manifest);
   failure(invoke(tree), 'STALE_SELECTOR');
 });
 
-test('checks schema versions, unknown fields, and explicit config selection', async (t) => {
+void test('checks schema versions, unknown fields, and explicit config selection', async (t) => {
   const tree = await temporary(t, smallCompose);
   await writeOverlay(tree, { apiVersion: 'sandbox/v2' });
   failure(invoke(tree), 'UNSUPPORTED_VERSION');
   await writeOverlay(tree, overlay({ services: { kiln: { arbitrary: 'synthetic-schema-marker' } } }));
   const invalid = invoke(tree);
   const error = failure(invalid, 'INVALID_OVERLAY');
-  assert.equal(error.location.line, 5);
+  assert.equal(field(error, 'location', 'line'), 5);
   assert.ok(!invalid.stderr.includes('synthetic-schema-marker'));
   await writeFile(join(tree, 'selected.json'), JSON.stringify(overlay({ source: { kind: 'compose', path: 'compose.yaml' } })));
   const report = success(invoke(tree, 'plan', ['--config', 'selected.json']));
   assert.equal(report.overlay, 'selected.json');
 });
 
-test('init reports gaps, writes a data-only draft on request, and never overwrites it', async (t) => {
+void test('init reports gaps, writes a data-only draft on request, and never overwrites it', async (t) => {
   const tree = await temporary(t, smallCompose.replace('RATE: 4', 'LABEL: synthetic-draft-marker'));
-  const draft = success(invoke(tree, 'init'));
-  assert.equal(draft.overlay.apiVersion, apiVersion);
-  assert.equal(draft.unresolved[0].key, 'LABEL');
+  const draft = output(invoke(tree, 'init'));
+  assert.equal(field(draft, 'overlay', 'apiVersion'), apiVersion);
+  assert.equal(field(draft, 'unresolved', 0, 'key'), 'LABEL');
   assert.deepEqual(await readdir(tree), ['compose.yaml']);
-  success(invoke(tree, 'init', ['--write'], true));
+  output(invoke(tree, 'init', ['--write'], true));
   const saved = await readFile(join(tree, 'sandbox.yaml'), 'utf8');
   assert.match(saved, /apiVersion: sandbox\/v1alpha1/);
   assert.ok(!saved.includes('synthetic-draft-marker'));
@@ -239,7 +259,7 @@ test('init reports gaps, writes a data-only draft on request, and never overwrit
   assert.equal(await readFile(join(tree, 'sandbox.yaml'), 'utf8'), saved);
 });
 
-test('an inactive profile is validated and a fake routes references to its replacement', async (t) => {
+void test('an inactive profile is validated and a fake routes references to its replacement', async (t) => {
   const tree = await temporary(t, `services:
   kiln:
     image: example.invalid/kiln:1
@@ -259,18 +279,20 @@ test('an inactive profile is validated and a fake routes references to its repla
   });
   await writeOverlay(tree, manifest);
   failure(invoke(tree), 'INVALID_DEPENDENCY');
-  delete manifest.services.replay;
-  manifest.environment = [{ services: 'kiln', bind: { CACHE_HOST: '${services.glaze.host}' } }];
+  Reflect.deleteProperty(manifest.services, 'replay');
+  Object.assign(manifest, { environment: [{ services: 'kiln', bind: { CACHE_HOST: '${services.glaze.host}' } }] });
   await writeOverlay(tree, manifest);
   const plan = success(invoke(tree, 'plan', ['--profile', 'replay']));
   const kiln = plan.workloads.find(({ id }) => id === 'kiln');
   const replacement = plan.workloads.find(({ id }) => id === 'glaze-fixture');
-  assert.equal(kiln.environment[0].value.target, 'glaze-fixture');
-  assert.deepEqual(replacement.networkAliases, ['glaze']);
-  assert.equal(plan.workloads.find(({ id }) => id === 'replay').active, true);
+  const value = kiln?.environment[0]?.value;
+  assert.ok(value?.kind === 'reference');
+  assert.equal(value.target, 'glaze-fixture');
+  assert.deepEqual(present(replacement).networkAliases, ['glaze']);
+  assert.equal(present(plan.workloads.find(({ id }) => id === 'replay')).active, true);
 });
 
-test('files, network, and runtime effects stay behind the plan boundary', async (t) => {
+void test('files, network, and runtime effects stay behind the plan boundary', async (t) => {
   const tree = await temporary(t, `services:
   batch:
     image: postgres:alpine
@@ -304,12 +326,12 @@ syncBuiltinESMExports();
   ], { cwd: tree, encoding: 'utf8', env: {}, timeout: 10_000 });
   assert.ifError(result.error);
   const report = success(result);
-  assert.equal(report.workloads[0].environment[0].action, 'generate');
-  assert.equal(report.workloads[0].environment[0].value.kind, 'generated');
+  assert.equal(report.workloads[0]?.environment[0]?.action, 'generate');
+  assert.equal(report.workloads[0]?.environment[0]?.value?.kind, 'generated');
   assert.deepEqual((await readdir(tree)).sort(), ['compose.yaml', 'guard.mjs', 'sandbox.yaml']);
 });
 
-test('rejects same-workload output cycles and container-to-native endpoint bindings', async (t) => {
+void test('rejects same-workload output cycles and container-to-native endpoint bindings', async (t) => {
   const tree = await temporary(t);
   const manifest = overlay({
     source: { kind: 'overlay' },
@@ -326,11 +348,11 @@ test('rejects same-workload output cycles and container-to-native endpoint bindi
   });
   await writeOverlay(tree, manifest);
   failure(invoke(tree), 'DEPENDENCY_CYCLE');
-  delete manifest.services.clock.addEnv;
-  delete manifest.services.clock.outputs;
-  manifest.services.reader = {
+  Reflect.deleteProperty(manifest.services.clock, 'addEnv');
+  Reflect.deleteProperty(manifest.services.clock, 'outputs');
+  Object.assign(manifest.services, { reader: {
     workload: { image: 'redis:alpine' }, run: 'container', addEnv: { PORT: '${services.clock.port}' },
-  };
+  } });
   await writeOverlay(tree, manifest);
   failure(invoke(tree), 'INVALID_REFERENCE');
 });

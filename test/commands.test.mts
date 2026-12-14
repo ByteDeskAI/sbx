@@ -1,3 +1,7 @@
+import type { CommandInput, Commands } from '../src/commands/dispatch.ts';
+import { field, json, present, textField, objectField } from './json.mts';
+interface Greeting { greeting: string; times: number }
+interface Early { early: boolean }
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -64,16 +68,16 @@ Pass --acp [--harness <name> | --harness-or-first-available <list>] --prompt <te
 Command results use versioned JSON. Errors and progress go to stderr.`;
 
 // Runs a command line in-process and collects what the dispatcher would print.
-async function run(registry, ...argv) {
-  const stdout = [];
-  const stderr = [];
+async function run<P, R extends object | undefined>(registry: Commands<P, R>, ...argv: string[]) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
   const exitCode = await dispatch(registry, argv, {
     launcher: bin, out: (line) => stdout.push(line), err: (line) => stderr.push(line),
   });
-  return { exitCode, stdout, error: stderr.length ? JSON.parse(stderr[0]).error : undefined };
+  return { exitCode, stdout, error: stderr.length ? field(json(present(stderr[0])), 'error') : undefined };
 }
 
-test('the registry lists the built-in commands, each with its own flags, usage and execution', () => {
+void test('the registry lists the built-in commands, each with its own flags, usage and execution', () => {
   assert.deepEqual(commands.list().map(({ type }) => type), names);
   assert.deepEqual(commands.types(), [...names].sort());
   assert.equal(builtinCommands.length, 21);
@@ -84,10 +88,10 @@ test('the registry lists the built-in commands, each with its own flags, usage a
     assert.ok(command.usage.length && command.usage.every((line) => line.startsWith(command.type + ' ')), command.type);
     for (const [name, kind] of Object.entries(command.options)) assert.match(kind.type, /^(?:string|boolean)$/, name);
     assert.equal(typeof command.execute, 'function', command.type);
-    for (const member of ['validate', 'exitCode']) assert.match(typeof command[member], /^(?:function|undefined)$/, member);
-    assert.ok(fallbacks.includes(command.failure), command.type);
+    for (const member of ['validate', 'exitCode'] as const) assert.match(typeof command[member], /^(?:function|undefined)$/, member);
+    assert.ok(fallbacks.some(item => item === command.failure), command.type);
   }
-  const fallback = (type) => commands.get(type).failure.code;
+  const fallback = (type: string) => commands.get(type).failure?.code;
   for (const type of ['inventory', 'detect']) assert.equal(fallback(type), 'DISCOVERY_FAILED');
   assert.equal(fallback('trust'), 'TRUST_FAILED');
   assert.equal(fallback('plugin'), 'PLUGIN_FAILED');
@@ -101,7 +105,7 @@ test('the registry lists the built-in commands, each with its own flags, usage a
   assert.deepEqual(commands.get('trust').actions, ['review', 'enroll', 'check', 'revoke']);
 });
 
-test('a command needs a name, usage lines, an options table and an execute function', () => {
+void test('a command needs a name, usage lines, an options table and an execute function', () => {
   const registry = createCommandRegistry();
   const command = { type: 'echo', usage: ['echo'], options: {}, execute() {} };
   for (const lacking of ['type', 'usage', 'options', 'execute']) {
@@ -111,21 +115,21 @@ test('a command needs a name, usage lines, an options table and an execute funct
   assert.throws(() => registry.register(command), { code: 'PROVIDER_CONFLICT' });
 });
 
-test('help is assembled from the commands and printed without a command or with --help', async () => {
+void test('help is assembled from the commands and printed without a command or with --help', async () => {
   assert.equal(usageText(commands), help);
   for (const argv of [[], ['--help'], ['-h'], ['plan', '--help'], ['bogus', '--apply', '-h']]) {
     assert.deepEqual(await run(commands, ...argv), { exitCode: 0, stdout: [help], error: undefined });
   }
   const { stdout: [line] } = await run(commands, '--json', '--help');
-  assert.deepEqual(JSON.parse(line), { version: 1, usage: help });
+  assert.deepEqual(json(present(line)), { version: 1, usage: help });
   const versionText = await run(commands, '--version');
   assert.equal(versionText.exitCode, 0);
-  assert.match(versionText.stdout[0], /^sbx \d+\.\d+\.\d+/);
+  assert.match(present(versionText.stdout[0]), /^sbx \d+\.\d+\.\d+/);
   assert.deepEqual(await run(commands, '-v'), versionText);
   const versionJson = await run(commands, '--version', '--json');
   assert.equal(versionJson.exitCode, 0);
-  assert.equal(JSON.parse(versionJson.stdout[0]).version, 1);
-  assert.match(JSON.parse(versionJson.stdout[0]).packageVersion, /^\d+\.\d+\.\d+/);
+  assert.equal(field(json(present(versionJson.stdout[0])), 'version'), 1);
+  assert.match(textField(json(present(versionJson.stdout[0])), 'packageVersion'), /^\d+\.\d+\.\d+/);
   const invalidVersion = await run(commands, 'plan', '--version');
   assert.equal(invalidVersion.exitCode, 2);
   const invalid = await run(commands, '--json');
@@ -133,7 +137,7 @@ test('help is assembled from the commands and printed without a command or with 
   assert.deepEqual(invalid.error, { code: 'INVALID_ARGUMENT', message: help });
 });
 
-test('each command rejects flags, positionals and values outside its own rules before it runs', async () => {
+void test('each command rejects flags, positionals and values outside its own rules before it runs', async () => {
   const rejected = [
     ['bogus'], ['plan', '--bogus'], ['plan', 'extra'], ['plan', '--tree', ''], ['plan', '--write'], ['plan', '--run-store', 'runs'],
     ['init', '--explain'], ['inventory', '--config', 'sandbox.yaml'], ['inventory', '--profile', 'dev'],
@@ -164,36 +168,37 @@ test('each command rejects flags, positionals and values outside its own rules b
   }
 });
 
-test('the executable accepts each command with the flags its rules allow', async (t) => {
+void test('the executable accepts each command with the flags its rules allow', async (t) => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'sbx-test-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const [home, tree, runs, grants] = ['home', 'tree', 'runs', 'grants'].map((name) => join(directory, name));
+  const home = join(directory, 'home'), tree = join(directory, 'tree');
+  const runs = join(directory, 'runs'), grants = join(directory, 'grants');
   await cp(join(project, 'test', 'fixtures', 'kiln'), tree, { recursive: true });
   for (const path of [home, runs, grants]) await mkdir(path, { mode: 0o700 });
-  const invoke = (...args) => {
+  const invoke = (...args: string[]) => {
     const result = spawnSync(process.execPath, [bin, ...args], {
-      cwd: tree, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home }, timeout: 20_000,
+      cwd: tree, encoding: 'utf8', env: { PATH: process.env['PATH'], HOME: home }, timeout: 20_000,
     });
     assert.ifError(result.error);
     return result;
   };
-  const accepted = (args, status, code) => {
+  const accepted = (args: string[], status: number, code?: string) => {
     const result = invoke(...args);
     assert.equal(result.status, status, args.join(' ') + '\n' + result.stderr);
-    const data = JSON.parse(code ? result.stderr : result.stdout);
-    assert.equal(data.version, 1);
-    assert.equal(data.error?.code, code, args.join(' '));
+    const data = json(code ? result.stderr : result.stdout);
+    assert.equal(field(data, 'version'), 1);
+    assert.equal(Object.hasOwn(objectField(data), 'error') ? field(data, 'error', 'code') : undefined, code, args.join(' '));
     return data;
   };
-  assert.equal(accepted(['inventory', '--compose', 'compose.yaml', '--json'], 0).tree.root, tree);
-  assert.equal(accepted(['--tree', tree, 'plan', '--explain', '--compose', join(tree, 'compose.yaml')], 0).inventory.tree.root, tree);
+  assert.equal(field(accepted(['inventory', '--compose', 'compose.yaml', '--json'], 0), 'tree', 'root'), tree);
+  assert.equal(field(accepted(['--tree', tree, 'plan', '--explain', '--compose', join(tree, 'compose.yaml')], 0), 'inventory', 'tree', 'root'), tree);
   accepted(['validate', '--json'], 0);
   accepted(['init', '--tree', tree], 0);
   accepted(['recipes', '--tree', tree, '--json'], 0);
   accepted(['spi', 'status', '--tree', tree, '--json'], 0);
-  assert.deepEqual(accepted(['ls', '--all', '--run-store', runs], 0).runs, []);
-  assert.deepEqual(accepted(['ls'], 0).runs, []);
-  assert.deepEqual(accepted(['gc', '--apply', '--docker-socket', join(directory, 'none.sock')], 0).candidates, []);
+  assert.deepEqual(field(accepted(['ls', '--all', '--run-store', runs], 0), 'runs'), []);
+  assert.deepEqual(field(accepted(['ls'], 0), 'runs'), []);
+  assert.deepEqual(field(accepted(['gc', '--apply', '--docker-socket', join(directory, 'none.sock')], 0), 'candidates'), []);
   accepted(['check'], 2, 'RUN_NOT_FOUND');
   accepted(['status'], 2, 'RUN_NOT_FOUND');
   accepted(['status', 'a'.repeat(8), '--watch', '--tree', tree], 2, 'RUN_NOT_FOUND');
@@ -207,28 +212,28 @@ test('the executable accepts each command with the flags its rules allow', async
   accepted(['plan', '--profile', 'absent'], 2, 'INVALID_PROFILE');
   const unknown = invoke('plan', '--frobnicate');
   assert.deepEqual([unknown.status, unknown.stdout], [2, '']);
-  assert.deepEqual(JSON.parse(unknown.stderr), { version: 1, error: { code: 'INVALID_ARGUMENT', message: help } });
+  assert.deepEqual(json(unknown.stderr), { version: 1, error: { code: 'INVALID_ARGUMENT', message: help } });
   assert.equal(invoke().stdout, help + '\n');
 });
 
-test('a command registered in a fresh registry is dispatched without changing the dispatcher', async () => {
-  const registry = createCommandRegistry();
-  const seen = [];
+void test('a command registered in a fresh registry is dispatched without changing the dispatcher', async () => {
+  const registry = createCommandRegistry<CommandInput<Early>, Greeting | undefined>();
+  const seen: (string | undefined)[] = [];
   registry.register({
     type: 'greet',
     usage: ['greet <name> [--loud] [--times <number>]'],
     options: { loud: flag, times: text },
     positionals: { min: 1 },
-    validate: ({ times }) => times === undefined || /^\d+$/.test(times),
+    validate: ({ times }) => times === undefined || typeof times === 'string' && /^\d+$/.test(times),
     execute({ values, positionals: [name], launcher, print }) {
       seen.push(launcher);
       if (name === 'nobody') throw new DiscoveryError('NOBODY', 'There is nobody to greet.');
       if (name === 'crash') throw new Error('private detail');
       if (name === 'stall') throw new RunError('STALLED', 'The greeting stalled.', { step: 'wave' });
-      if (name === 'early') return void print({ early: true });
-      return { greeting: (values.loud ? 'HELLO ' : 'hello ') + name, times: Number(values.times ?? 1) };
+      if (name === 'early') { print({ early: true }); return undefined; }
+      return { greeting: (values['loud'] ? 'HELLO ' : 'hello ') + name, times: Number(values['times'] ?? 1) };
     },
-    exitCode: (result) => (result?.times > 2 ? 1 : 0),
+    exitCode: (result) => ((result?.times ?? 0) > 2 ? 1 : 0),
     failure: { code: 'GREET_FAILED', message: 'Could not greet.' },
   });
   registry.register({ type: 'shrug', usage: ['shrug'], options: {}, execute() { throw new Error('private detail'); } });
