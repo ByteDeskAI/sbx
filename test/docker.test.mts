@@ -1,4 +1,4 @@
-import { marks } from '../src/run/store.js';
+import { marks } from '../src/run/store.ts';
 import type { Marks, Observation, ResourceKind } from '../src/run/docker-contracts.ts';
 interface Endpoint { host: string; port: number }
 interface Ready { id: string; status: string; endpoints: Endpoint[] }
