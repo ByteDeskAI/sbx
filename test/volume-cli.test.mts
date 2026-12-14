@@ -21,7 +21,10 @@ void test('only a matching inactive volume can be removed with its exact confirm
   const socket = join(base, 's');
   await mkdir(tree);
   await mkdir(path, { mode: 0o700 });
+  const options = { tree, 'run-store': path, 'docker-socket': socket };
+  await assert.rejects(manageVolumes({ values: options, positionals: ['rm', 'data'] }), { code: 'VOLUME_UNKNOWN' });
   const store = await openRunStore(path, { initialize: true });
+  await assert.rejects(manageVolumes({ values: options, positionals: ['inspect'] }), { code: 'VOLUME_UNKNOWN' });
   const storeId: unknown = store.id;
   assert.ok(typeof storeId === 'string');
   const entry: VolumeRecord = {
@@ -33,17 +36,23 @@ void test('only a matching inactive volume can be removed with its exact confirm
   await store.withVolume(key, (journal) => journal.save(entry));
   let foreign = false;
   let deleted = false;
+  let engineId = 'fixture';
+  let acknowledgeOnly = false;
+  let inspections = 0;
+  let deletes = 0;
   const server = createServer((request, reply) => {
     reply.setHeader('Content-Type', 'application/json');
     if (request.url === '/v1.48/info') return void reply.end(JSON.stringify({
-      OSType: 'linux', OperatingSystem: 'Docker Desktop', ServerVersion: '28.0.0', ID: 'fixture',
+      OSType: 'linux', OperatingSystem: 'Docker Desktop', ServerVersion: '28.0.0', ID: engineId,
     }));
     assert.equal(request.url, '/v1.48/volumes/' + name);
     if (request.method === 'DELETE') {
-      deleted = true;
+      deletes++;
+      deleted = !acknowledgeOnly;
       reply.writeHead(204);
       return void reply.end();
     }
+    inspections++;
     if (deleted) {
       reply.writeHead(404);
       return void reply.end();
@@ -52,11 +61,23 @@ void test('only a matching inactive volume can be removed with its exact confirm
   });
   await new Promise<void>((resolve) => server.listen(socket, resolve));
   t.after(() => { server.close(); });
-  const values: { tree: string; 'run-store': string; 'docker-socket': string; confirm: string } = { tree, 'run-store': path, 'docker-socket': socket, confirm: entry.id };
+  const values = { ...options, confirm: entry.id };
   const remove = () => manageVolumes({ values, positionals: ['rm', 'data'] });
   assert.equal((await manageVolumes({ values, positionals: ['ls'] })).volumes[0]?.state, 'attached');
   await assert.rejects(remove(), { code: 'VOLUME_BUSY' });
   await store.withVolume(key, (journal) => journal.save({ ...entry, lease: null }));
+  engineId = 'other';
+  await assert.rejects(remove(), { code: 'VOLUME_UNKNOWN' });
+  engineId = 'fixture';
+  await assert.rejects(manageVolumes({ values, positionals: ['rm', 'other'] }), { code: 'VOLUME_UNKNOWN' });
+  const before = inspections;
+  await store.withVolume(key, journal => journal.save({ ...entry, lease: null, stamp: null }));
+  const pending = await manageVolumes({ values, positionals: ['ls'] });
+  assert.equal(pending.volumes[0]?.state, 'pending');
+  await assert.rejects(remove(), { code: 'VOLUME_UNCERTAIN' });
+  assert.equal(inspections, before);
+  assert.equal(deletes, 0);
+  await store.withVolume(key, journal => journal.save({ ...entry, lease: null }));
   const report = await manageVolumes({ values, positionals: ['inspect', 'data'] });
   assert.equal(report.volumes[0]?.id, entry.id);
   values.confirm = randomUUID();
@@ -66,7 +87,16 @@ void test('only a matching inactive volume can be removed with its exact confirm
   await assert.rejects(remove(), { code: 'VOLUME_MISMATCH' });
   assert.equal(deleted, false);
   foreign = false;
+  assert.equal(deletes, 0);
+  acknowledgeOnly = true;
+  await assert.rejects(remove(), { code: 'REMOVE_FAILED' });
+  assert.equal(deletes, 1);
+  assert.deepEqual(await store.volumeKeys(), [key]);
+  assert.deepEqual(await manageVolumes({ values, positionals: ['inspect', 'data'] }), report);
+  assert.equal(deletes, 1);
+  acknowledgeOnly = false;
   assert.equal((await remove()).removed, entry.id);
+  assert.equal(deletes, 2);
   assert.ok(deleted);
   assert.deepEqual(await store.volumeKeys(), []);
 });
