@@ -194,7 +194,7 @@ export async function detect({
   // every detector, so the fact limit drops them first.
   let agent;
   if (suggest === true) {
-    const { suggestFacts } = await import('../agent/suggest.js');
+    const { suggestFacts } = await import('../agent/suggest.ts');
     const suggested = await suggestFacts({
       root: workspace.root, scan, allow: suggestFiles, harness, harnessOrFirstAvailable, machine, limits: agentLimits,
     });

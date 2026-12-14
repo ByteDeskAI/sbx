@@ -3,8 +3,6 @@ scripts/ensure-sbx.mjs
 scripts/local-npm.js
 scripts/package-alpha.js
 scripts/sbx-launch.mjs
-src/agent/enhance.js
-src/agent/suggest.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js
