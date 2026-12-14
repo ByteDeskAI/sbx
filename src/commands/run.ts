@@ -1,4 +1,4 @@
-import { hasStatus, rows, type CommandResult } from './result.ts';
+import type { Result } from '../run/cli.ts';
 import type { Action, CommandInput } from './dispatch.ts';
 import { failures, flag, list, text } from './options.ts';
 
@@ -7,11 +7,14 @@ const store = { 'run-store': text, tree: text };
 const engine = { 'docker-socket': text };
 const runId = { min: 0, max: 1 };
 
-const failed = (result: CommandResult): number => (rows(result, 'issues').length ||
-  rows(result, 'results').some(item => rows(item, 'issues').length) ||
-  rows(result, 'checks').some(item => hasStatus(item, 'failed')) ? 1 : 0);
+function failed(result: Result): number {
+  if (!result) return 0;
+  if ('issues' in result && result.issues.length) return 1;
+  if ('results' in result && result.results.some(item => item.issues.length)) return 1;
+  return 'checks' in result && result.checks.some(item => item.status === 'failed') ? 1 : 0;
+}
 
-async function execute(type: string, { values, positionals: [id], launcher, print, out }: CommandInput): Promise<CommandResult> {
+async function execute(type: string, { values, positionals: [id], launcher, print, out }: CommandInput): Promise<Result> {
   const { runCommand } = await import('../run/cli.ts');
   const { seed, ...options } = values;
   return runCommand(type, seed === undefined ? options : { ...options, seed: Number(seed) }, id, launcher, print, out);
@@ -72,7 +75,6 @@ runCommands.push({
   positionals: { min: 1, max: 2 },
   validate: (values, [action, source]) => (action === 'ls' ? !source && values['docker-socket'] === undefined : Boolean(source)) &&
     (action === 'rm' ? Boolean(values.confirm) : values.confirm === undefined),
-  /** @param {import('../run/volumes.ts').VolumeCommand} command @returns {Promise<import('../run/volumes.ts').VolumeReport>} */
   async execute(command) {
     const [action, source] = command.positionals;
     if (action !== 'ls' && action !== 'inspect' && action !== 'rm') throw new TypeError('Expected a volume action.');
