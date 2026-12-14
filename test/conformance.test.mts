@@ -294,3 +294,31 @@ void test('conformance distinguishes unavailable suites, setup errors and unexpe
     { id: 'coded', status: 'failed', code: 'E', message: 'x'.repeat(300) });
   assert.deepEqual(await runCheck('ok', () => true), { id: 'ok', status: 'passed' });
 });
+
+void test('scoped volumes and stamped identities survive the entire runtime contract', async t => {
+  const { createServer } = await import('node:http');
+  const { openLoopback } = await import('../src/run/gateway.ts');
+  const { runtimeChecks } = await import('../src/conformance/runtime.ts');
+  const listener = await openLoopback(createServer((_, response) => response.end()));
+  t.after(() => listener.close());
+  class StampedEngine extends FakeEngine {
+    override capabilities(): string[] { return [...super.capabilities(), 'scoped-volumes']; }
+    override async create(intent: Parameters<FakeEngine['create']>[0]): ReturnType<FakeEngine['create']> {
+      const { id } = await super.create(intent);
+      const item = this.objects.get(id);
+      assert.ok(item);
+      item.stamp = 'created-' + id;
+      return { id, stamp: item.stamp };
+    }
+    override async start(...args: Parameters<FakeEngine['start']>): ReturnType<FakeEngine['start']> {
+      const ports = await super.start(...args);
+      return ports.map(binding => ({ ...binding, port: listener.port }));
+    }
+  }
+  const provider = new StampedEngine();
+  const suite = runtimeChecks('stamped', { open: () => engine(provider), listener: { command: ['serve'], port: 8093 } });
+  const results = await runSuite(suite);
+  assert.ok(results.length > 5);
+  assert.deepEqual(results.filter(result => result.status !== 'passed'), []);
+  assert.equal(provider.objects.size, 0);
+});

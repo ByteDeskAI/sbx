@@ -346,6 +346,7 @@ async function responseFixture(t: TestContext) {
     const path = url.pathname.slice('/v1.48'.length);
     calls.push(path);
     if (request.method === 'DELETE') deletes.push(path);
+    if (disappear.has(path)) routes.set('/containers/json', { status: 200, value: [] });
     const reply = routes.get(path);
     request.resume();
     if (!reply) { response.writeHead(404).end(); return; }
@@ -356,6 +357,7 @@ async function responseFixture(t: TestContext) {
   const id = hex('owned');
   const execId = hex('command');
   const expected = { id, labels: { owner: 'test' } };
+  const disappear = new Set<string>();
   const stream = { bytes: Buffer.alloc(0), status: 101 };
   server.on('upgrade', (request, peer) => {
     if (request.url !== '/v1.48/exec/' + execId + '/start') { peer.destroy(); return; }
@@ -363,6 +365,9 @@ async function responseFixture(t: TestContext) {
       peer.end('HTTP/1.1 ' + stream.status + ' Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
+    peer.on('error', error => {
+      assert.ok('code' in error && (error.code === 'EPIPE' || error.code === 'ECONNRESET'));
+    });
     peer.end(Buffer.concat([Buffer.from('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n'), stream.bytes]));
   });
   await new Promise<void>(resolve => server.listen(socket, resolve));
@@ -375,7 +380,7 @@ async function responseFixture(t: TestContext) {
   });
   const respond = (path: string, value: EngineReply['value'], status = 200) => { routes.set(path, { value, status }); };
   respond('/containers/json', [{ Id: id, State: 'running', Labels: expected.labels, Ports: null }]);
-  return { api, calls, deletes, respond, id, expected, execId, stream, connections: () => connections };
+  return { api, calls, deletes, respond, id, expected, execId, stream, disappear, connections: () => connections };
 }
 
 function frame(channel: number, text: string): Buffer {
@@ -510,6 +515,46 @@ void test('a removed volume that reappears without its marks cannot be deleted b
   for (const change of [{ Name: '' }, { CreatedAt: '' }, { CreatedAt: 1 }]) {
     respond(path, { ...volume, ...change });
     await assert.rejects(api.remove('volume', id, expected), { code: 'ENGINE_RESPONSE' });
+  }
+  assert.deepEqual(deletes, []);
+});
+
+void test('Docker rejects ambiguous local volume creation and invalid daemon replies', async t => {
+  const { api, respond, id, expected, deletes } = await responseFixture(t);
+  const name = 'workbench-run-' + 'a'.repeat(36) + '-' + 'b'.repeat(36);
+  const [intent] = await api.plan([{ kind: 'volume', name, marks: expected.labels }]);
+  assert.ok(intent);
+  for (const patch of [{ Name: 'another' }, { Driver: 'other' }, { CreatedAt: null }, { CreatedAt: '' }]) {
+    respond('/volumes/create', { Name: name, Driver: 'local', CreatedAt: 'today', ...patch }, 201);
+    await assert.rejects(api.create(intent), { code: 'ENGINE_RESPONSE' });
+  }
+  respond('/containers/json', {});
+  await assert.rejects(api.inspect('container', id), { code: 'ENGINE_RESPONSE' });
+  const privatePort = { PrivatePort: 80, Type: 'tcp' };
+  respond('/containers/' + id + '/start', '', 204);
+  for (const ports of [[privatePort], [{ ...privatePort, PublicPort: 7777 }]]) {
+    respond('/containers/json', [{ Id: id, State: 'running', Labels: expected.labels, Ports: ports }]);
+    if ('PublicPort' in (ports[0] ?? {})) await assert.rejects(api.start(id, expected), { code: 'ENGINE_RESPONSE' });
+    else assert.deepEqual(await api.start(id, expected), []);
+  }
+  assert.deepEqual(deletes, []);
+});
+
+void test('Docker reconfirms a container after start and stop and refuses oversized exec output', async t => {
+  const { api, calls, deletes, respond, id, expected, execId, stream, disappear } = await responseFixture(t);
+  const prefix = '/containers/' + id;
+  respond(prefix + '/exec', { Id: execId }, 201);
+  stream.bytes = Buffer.alloc(2 * 1024 * 1024 + 1);
+  await assert.rejects(api.exec(id, expected, ['true']), { code: 'ENGINE_RESPONSE' });
+  assert.equal(calls.includes('/exec/' + execId + '/json'), false);
+  for (const action of ['start', 'stop']) {
+    respond('/containers/json', [{ Id: id, State: 'running', Labels: expected.labels, Ports: [] }]);
+    const path = prefix + '/' + action;
+    respond(path, '', 204);
+    disappear.add(path);
+    if (action === 'start') await assert.rejects(api.start(id, expected), { code: 'ENGINE_RESPONSE' });
+    else await api.remove('container', id, expected);
+    assert.deepEqual(calls.slice(-3), ['/containers/json', path, '/containers/json']);
   }
   assert.deepEqual(deletes, []);
 });

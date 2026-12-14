@@ -151,3 +151,34 @@ void test('optional voice and notification providers handle absent and malformed
   await register('messaging', { send: {} });
   assert.deepEqual(await notify('failed'), { sent: false, provider: 'fixture' });
 });
+
+void test('detected harnesses prefer absolute verified commands and otherwise use available invocation targets', async t => {
+  const { resolveHarnessChain, agentGateways } = await import('../src/agent/index.ts');
+  const { machine, register } = await setup(t, {});
+  const targets = [{ id: 'remote', harness: 'fallback', status: 'ready' }];
+  await register('invocation', { 'list-targets': { targets, defaultTarget: 'remote' },
+    'invoke-turn': { ok: true, target: 'remote', output: 'fixture' } });
+  const chain = await resolveHarnessChain(undefined, machine);
+  const first = chain.candidates[0];
+  assert.ok(first?.available);
+  assert.equal(first.id, 'remote');
+  assert.equal((await first.gateway.ask({ ...first, prompt: 'test' })).text, 'fixture');
+  await assert.rejects(agentGateways.get('spi').ask({ machine, prompt: 'test' }), { code: 'AGENT_RESPONSE' });
+  await register('discovery', { detect: { detectedIds: ['local', 'fallback', 'bad', 'relative'], harnesses: {
+    local: { metadata: { acpCommand: [process.execPath] } },
+    fallback: { metadata: { acpCommand: [join(tmpdir(), 'sbx-nonexistent-fixture')] } },
+    bad: { metadata: { acpCommand: [false] } }, relative: { metadata: { acpCommand: ['relative'] } },
+  } } });
+  const selected = await resolveHarnessChain(undefined, machine);
+  assert.deepEqual(selected.candidates.map(item => item.available ? item.gateway.type : item.code),
+    ['acp', 'spi', 'AGENT_NONE', 'AGENT_NONE']);
+});
+
+void test('an empty resolve request needs no provider and duplicate names are resolved once', async t => {
+  const { resolveRunSecrets } = await import('../src/spi/contracts.ts');
+  const { machine, register } = await setup(t, { secrets: true });
+  assert.deepEqual(await resolveRunSecrets([]), new Map());
+  await assert.rejects(resolveRunSecrets(['DEMO'], { machine }), { code: 'SECRET_UNAVAILABLE' });
+  await register('secrets', { 'resolve-env': { backend: 'fixture', resolvedNames: ['DEMO'], env: { DEMO: 'synthetic' } } });
+  assert.deepEqual(await resolveRunSecrets(['DEMO', 'DEMO'], { machine }), new Map([['DEMO', 'synthetic']]));
+});

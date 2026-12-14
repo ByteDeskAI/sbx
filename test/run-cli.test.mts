@@ -107,3 +107,45 @@ void test('a trusted one-shot run opens the default store and releases CLI signa
   assert.match(events.join(' '), /stopped/);
   assert.deepEqual(process.listeners('SIGINT'), interrupts);
 });
+
+void test('legacy journal selection keeps missing and malformed identities distinct and scopes cleanup', async t => {
+  const tree = await isolated(t);
+  const { newIdentity } = await import('../src/domain/identity.ts');
+  const { listRuns, publicRun } = await import('../src/run/query.ts');
+  const { manageVolumes } = await import('../src/run/volumes.ts');
+  const store = await openRunStore(defaultRunStore(), { initialize: true, create: true });
+  assert.ok(store.id);
+  const id = newIdentity('run');
+  const record: import('../src/run/journal.ts').RunRecord = {
+    version: 1, id, storeId: store.id, generation: newIdentity('generation'), tree, status: 'ready',
+    engine: null, managed: true, processes: [], resources: [], createdAt: 1, expiresAt: null,
+  };
+  await store.lock(id, () => store.save(record), true);
+  await mkdir(store.workPath(id), { mode: 0o700 });
+  await assert.rejects(invoke('logins', { tree }, id), { code: 'RUN_LOGINS_UNAVAILABLE' });
+  const identities = { guest: { username: 'fixture' } };
+  await store.saveIdentities(id, identities);
+  assert.deepEqual(await invoke('logins', { tree }, id), { version: 1, id, identities });
+  await writeFile(join(store.workPath(id), 'identities.json'), '[]');
+  await assert.rejects(invoke('logins', { tree }, id), { code: 'RUN_RECORD_INVALID' });
+  for (const summary of [{}, { evidence: null }, { evidence: { validUntil: 2 } }]) {
+    assert.equal(publicRun({ ...record, summary }, 2).status, 'unknown');
+  }
+  const ids = [id, newIdentity('run')].sort();
+  const second = ids.find(other => other !== id);
+  assert.ok(second);
+  await store.lock(second, () => store.save({ ...record, id: second, status: 'stopping' }), true);
+  const third = newIdentity('run');
+  await store.lock(third, () => store.save({ ...record, id: third, createdAt: 2, tree: dirname(tree) }), true);
+  const all = await listRuns({ tree, all: true, store: defaultRunStore() });
+  assert.deepEqual(all.runs.map(row => row.id), [third, ...ids]);
+  assert.deepEqual(all.pending, [second]);
+  await assert.rejects(manageVolumes({ values: { tree, profile: 'local' }, positionals: ['inspect', 'data'] }),
+    { code: 'ENGINE_SOCKET_REQUIRED' });
+  const values = { tree, 'docker-socket': join(tree, 'absent') };
+  const cleanup = await invoke('down', values, id);
+  assert.ok(cleanup && 'issues' in cleanup);
+  assert.deepEqual(cleanup.issues, []);
+  assert.equal((await store.read(id)).status, 'stopped');
+  assert.equal((await store.read(third)).status, 'ready');
+});

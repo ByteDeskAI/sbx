@@ -3,8 +3,14 @@
   "private": true,
   "type": "module",
   "devDependencies": {
+    "@bcoe/v8-coverage": "0.2.3",
+    "@types/istanbul-lib-coverage": "2.0.6",
     "@types/node": "24.19.5",
+    "acorn": "8.19.2",
+    "ajv": "8.20.0",
+    "ast-v8-to-istanbul": "1.1.1",
     "eslint": "10.17.0",
+    "istanbul-lib-coverage": "3.2.2",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0"
   }

@@ -148,3 +148,20 @@ void test('exec transport bounds size and duration and reports unsuccessful chil
   const result = await invoke('process.stdin.once("data", data=>{const {spi,id,op}=JSON.parse(data);console.log(JSON.stringify({spi,id,provider:"fixture",ok:true,result:{op}}))})');
   assert.deepEqual(result,{ok:true,provider:'fixture',transport:'exec',result:{op:'detect'}});
 });
+
+void test('discovery ignores invalid cached detail and falls through incomplete descriptors', async t => {
+  const root = await directory(t);
+  const registryFile = join(root, 'registry.json');
+  await writeFile(registryFile, JSON.stringify({ detectedIds: ['one', 2], harnesses: { one: { detected: true } } }));
+  await writeFile(join(root, 'one.json'), '[]');
+  const provider = record({ ...base, state: { registryFile, harnessesDir: root } });
+  assert.deepEqual(await invokeProviderRecord(provider, 'detect'), { ok: true, provider: 'fixture', transport: 'state',
+    result: { detectedIds: ['one'], harnesses: { one: { detected: true } }, updatedAt: null } });
+  error(await invokeProviderRecord(record(base), 'detect'), 'UNAVAILABLE');
+  error(await invokeProviderRecord(record({ ...base, transport: 'state' }), 'detect'), 'UNSUPPORTED_OP');
+  const exec = { command: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'], timeoutMs: 0 };
+  const controller = new AbortController();
+  const outcome = invokeExecTransport({ ...base, exec }, 'detect', {}, { signal: controller.signal });
+  controller.abort();
+  error(await outcome, 'ABORTED');
+});

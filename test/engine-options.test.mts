@@ -299,3 +299,23 @@ void test('a workload gets only the options of the engine that runs it', async (
   assert.deepEqual(failure.issues, []);
   assert.equal(engine.objects.size, 0);
 });
+
+void test('Docker intent planning rejects incomplete requests and repeated publications before any daemon call', () => {
+  const base = request();
+  const bad = { code: 'ENGINE_REQUEST' };
+  for (const patch of [{ name: undefined }, { image: null }, { network: {} }, { network: { id: base.network.id, aliases: [0] } },
+    { argv: [null] }, { env: [] }, { mounts: [{ target: '/data' }] }, { endpoints: [...(base.endpoints ?? []), ...(base.endpoints ?? [])] },
+    { health: { argv: 'not-an-array' } }]) assert.throws(() => planIntent(request(patch)), bad);
+  const minimal = planned(request({ network: { id: base.network.id } }));
+  assert.deepEqual(minimal.body.NetworkingConfig.EndpointsConfig[base.network.id]?.Aliases, []);
+  for (const path of ['NetworkingConfig', 'ExposedPorts', 'HostConfig']) {
+    const copy = structuredClone(minimal);
+    Reflect.deleteProperty(copy.body, path);
+    assert.throws(() => checkIntent(copy), bad, path);
+  }
+  for (const field of ['Mounts', 'NetworkMode']) {
+    const copy = structuredClone(minimal);
+    Reflect.deleteProperty(copy.body.HostConfig, field);
+    assert.throws(() => checkIntent(copy), bad, field);
+  }
+});

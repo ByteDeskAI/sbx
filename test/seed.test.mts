@@ -716,3 +716,50 @@ void test('nullable cycles and overlapping references respect match and uniquene
   assert.throws(() => generateRows(twin, 1, 3, [[[7]], [[8]]]), { code: 'SEED_UNIQUE_LIMIT' });
   assert.throws(() => generateRows(twin, 2, 3, [[[7]], [[7]]]), { code: 'SEED_UNIQUE_LIMIT' });
 });
+
+void test('seed policy applies catalog, partition and aggregate limits before inserting', async () => {
+  const { seedWith, maxTables } = await import('../src/seed/steps.ts');
+  const { maxTotalRows, maxTableRows } = await import('../src/seed/generate.ts');
+  const model: Table[] = Array.from({ length: maxTables + 1 }, (_, i) => table(String(i), [column('id', 'int4')]));
+  const writes: string[] = [];
+  const dialect: Seeder<void> = {
+    type: 'memory', label: 'Memory', connect() {}, catalog: async () => model,
+    hasRows: async () => false, readable: () => false, excluded: () => undefined,
+    keys: async () => assert.fail('unreadable keys'),
+    insert: async (_, target, rows) => {
+      writes.push(target.name);
+      return { status: 'seeded', rows: target.name === 'wrong' ? 0 : rows.length };
+    },
+  };
+  const report: Report = { seed: 12, tables: [] };
+  const run = (tables: import('../src/seed/contracts.ts').Settings['tables']) =>
+    seedWith(dialect, { schemas: ['public', 'z'], rows: maxTableRows, tables }, report,
+      () => assert.fail('unexpected execution'), AbortSignal.timeout(5000));
+  await assert.rejects(run({}), { code: 'SEED_CATALOG_LIMIT' });
+  assert.equal(report.tables.length, 0);
+  model.length = maxTotalRows / maxTableRows + 1;
+  model.unshift(table('parent', [], { schema: 'z', oid: 1 }), table('partition', [], { ancestors: [1] }));
+  await assert.rejects(run({ 'public.partition': { skip: 'external' }, 'z.parent': { rows: 1 } }),
+    { code: 'SEED_TABLE_FAILED' });
+  assert.equal(writes.length, 10);
+  assert.equal(report.tables.at(-1)?.reason, 'SEED_PARTITION_POLICY');
+  assert.equal(report.tables.filter(row => row.reason === 'SEED_TOTAL_LIMIT').length, 1);
+  model.splice(0, model.length, table('wrong', [column('id', 'int4')], { foreignKeys: [fk(['id'], 'missing', ['id'])] }));
+  report.tables.length = 0;
+  await assert.rejects(run({}), { code: 'SEED_RESPONSE' });
+  assert.equal(writes.at(-1), 'wrong');
+});
+
+void test('generation orders required cycles and respects unavailable and conflicting keys', async () => {
+  const { generateRows, orderTables } = await import('../src/seed/generate.ts');
+  const cycle = ['b', 'a'].map(name => table(name, [column('id', 'int4')],
+    { foreignKeys: [fk(['id'], name === 'b' ? 'a' : 'b', ['id'])] }));
+  assert.deepEqual(orderTables(cycle).map(row => row.name), ['a', 'b']);
+  const model = table('self', [column('id', 'int4', { identity: true }),
+    column('parent', 'int4', { notNull: false }), column('state', 'enum', { labels: [], notNull: false })],
+  { foreignKeys: [fk(['id'], 'other', ['id']), fk(['parent'], 'self', ['id'])] });
+  assert.deepEqual(generateRows(model, 1, 7), [{ parent: null, state: null }]);
+  const shared = table('refs', [column('key', 'int4', { notNull: false })],
+    { foreignKeys: ['a', 'b'].map(name => fk(['key'], name, ['id'])) });
+  assert.throws(() => generateRows(shared, 1, 7, [[[5]], []]), { code: 'SEED_UNIQUE_LIMIT' });
+});

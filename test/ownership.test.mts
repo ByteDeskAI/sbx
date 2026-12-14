@@ -65,6 +65,37 @@ void test('Linux ownership resolves listener inodes to the guarded group and rec
   const verify = () => linuxOwnership({ guard, monitor, pid }, 53147, AbortSignal.timeout(2_000), candidates, directory);
   assert.equal(await verify(), true);
   assert.deepEqual([...candidates], [child]);
+  assert.equal(await verify(), true);
+  const fs = (await import('node:fs/promises')).default;
+  const { syncBuiltinESMExports } = await import('node:module');
+  const { readlink } = fs;
+  const descriptor = join(directory, String(child), 'fd', '3');
+  let race = '';
+  const mock = t.mock.method(fs, 'readlink', async (path: string) => {
+    if (path === descriptor) {
+      if (race === 'missing') throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+      if (race === 'error') throw new Error('descriptor lost');
+      if (race === 'member') await task(child, 1, 999);
+      if (race === 'guard') await task(guard, 1, guard);
+    }
+    return readlink(path);
+  });
+  syncBuiltinESMExports();
+  try {
+    race = 'missing';
+    assert.equal(await verify(), false);
+    race = 'error';
+    await assert.rejects(verify, /descriptor lost/);
+    race = 'member';
+    assert.equal(await verify(), false);
+    await task(child, pid, guard);
+    race = 'guard';
+    await assert.rejects(verify, /Incomplete/);
+    await task(guard, monitor, guard);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
   await writeFile(tcp4, header + row(address, 10) + row(address, 11));
   assert.equal(await verify(), false);
   await writeFile(tcp4, header + row(address, 10));

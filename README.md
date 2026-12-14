@@ -3091,6 +3091,16 @@ plugins, agents and evaluators and need no external network access. The
 gateway tests run `/usr/bin/openssl` to make a temporary CA and key, and pass
 the CA explicitly to test clients. CI also runs separate engine and frontend jobs.
 
+Run `npm run coverage` after installing the root and tools dependencies to run
+the same suite with coverage. The preload records Node children that inherit
+the test environment. Explicitly isolated child environments stay clean.
+The inventory includes executable JavaScript and TypeScript in `src`, `bin`,
+`plugins`, `scripts` and `examples`, with zero hits for unexecuted files.
+CI requires more than 95% each for lines, statements, functions and branches
+using raw counts. A failed suite or an unmeasured metric also fails the job.
+See `dist/coverage/summary.json` for file totals and
+`dist/coverage/coverage-final.json` for Istanbul locations.
+
 ### Plugin Forge checks
 
 Plugin Forge 0.14.0 checks the root Claude, Codex, Antigravity and Cursor

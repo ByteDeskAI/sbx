@@ -122,3 +122,51 @@ void test('only writers selected in the same profile compete for a template volu
   assert.equal(plan.capabilities.containers[0]?.storage[0]?.lifetime, 'persistent');
   await assert.rejects(profilePlan('both'), { code: 'INVALID_ATTACHMENT' });
 });
+
+void test('volume authorization requires the planned writer, pinned store and verified attachment', async t => {
+  const { coordinateLeases } = await import('../src/run/leases.ts');
+  const { openRunStore } = await import('../src/run/store.ts');
+  const { newIdentity } = await import('../src/domain/identity.ts');
+  const plan = await planFor(t, { writer: { ...service, storage: [persistent] } });
+  const path = await mkdtemp(join(tmpdir(), 'sbx-leases-'));
+  t.after(() => rm(path, { recursive: true, force: true }));
+  const store = await openRunStore(path, { initialize: true });
+  assert.ok(store.id);
+  const record: import('../src/run/journal.ts').RunRecord = {
+    version: 1, id: newIdentity('run'), storeId: store.id, generation: newIdentity('generation'),
+    tree: plan.inventory.tree.root, status: 'starting', createdAt: 0, expiresAt: null, engine: null, resources: [], processes: [],
+  };
+  const pin = async () => {};
+  const absent = coordinateLeases(store, record, plan, undefined, pin);
+  const refusal = { code: 'TRUST_PERSISTENT_VOLUME' };
+  await assert.rejects(absent.attachVolume('other', 'state', '/data', false), refusal);
+  await assert.rejects(absent.attachVolume('writer', 'state', '/data', true), refusal);
+  await assert.rejects(absent.attachVolume('writer', 'state', '/data', false), { code: 'PROVIDER_CAPABILITY' });
+  let missing = true;
+  let labels: Record<string, string> = {};
+  const engine: import('../src/run/controller.ts').CreationEngine<import('../src/run/providers.ts').ResourceRequest> = {
+    type: 'docker', capabilities: () => ['persistent-volumes'], identify: async () => 'docker:fixture',
+    inspect: async (_, id) => ({ id, stamp: 'one', labels }),
+    plan: async requests => missing ? [] : requests,
+    create: async intent => { labels = intent.marks; return { id: intent.name, stamp: 'one' }; },
+    start: async () => assert.fail('no container creation'),
+  };
+  const leases = coordinateLeases(store, record, plan, engine, pin);
+  const attach = () => leases.attachVolume('writer', 'state', '/data', false);
+  await assert.rejects(attach(), { code: 'ENGINE_UNAVAILABLE' });
+  record.engine = await engine.identify();
+  await store.lock(record.id, async () => {
+    await assert.rejects(attach(), { code: 'ENGINE_RESPONSE' });
+    assert.equal(record.volumeKeys?.length, 1);
+    missing = false;
+    record.engine = 'docker:second';
+    const name = await attach();
+    assert.deepEqual([...leases.names()], [name]);
+    assert.ok(await leases.verify(name));
+    leases.authorize('writer', name, '/data', false, true);
+    assert.throws(() => leases.authorize('writer', name, '/data', false, false), refusal);
+    assert.throws(() => leases.authorize('missing', name, '/data', false, true), refusal);
+    assert.throws(() => leases.authorize('writer', name, '/elsewhere', false, true), refusal);
+    assert.throws(() => leases.authorize('writer', name, '/data', true, true), refusal);
+  }, true);
+});

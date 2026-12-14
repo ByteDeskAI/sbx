@@ -4,7 +4,7 @@
 // `hang: <verb>` never answers that verb, and `swapBeforeDelete: true` replaces an object just before its delete.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 interface Manifest {
@@ -62,6 +62,19 @@ function fail(reason: string | undefined, message: string): never {
   process.stderr.write(reason ? `Error from server (${reason}): ${message}\n` : `error: ${message}\n`);
   process.exit(1);
 }
+const scenario = existsSync(file + '.scenario') ? readFileSync(file + '.scenario', 'utf8') : '';
+if (scenario === 'bad-view' && verb === 'config') fail(undefined, 'context absent');
+if (scenario === 'bad-json' && verb === 'config') { reply('{'); process.exit(0); }
+if (scenario === 'overflow' && verb === 'config') process.stdout.write('x'.repeat(9 * 1024 * 1024));
+if (scenario === 'log-error' && verb === 'logs') fail('Forbidden', 'no access');
+if (verb === 'replace' && scenario === 'conflict') fail('Conflict', 'concurrent change');
+if (verb === 'delete' && scenario === 'gone') fail('NotFound', 'already gone');
+if (verb === 'delete' && scenario === 'retained') { reply({}); process.exit(0); }
+if (verb === 'get' && scenario === 'offline') fail(undefined, 'offline');
+if (verb === 'get' && scenario === 'malformed') { reply({}); process.exit(0); }
+if (verb === 'get' && scenario === 'bad-response') { reply('{'); process.exit(0); }
+if (verb === 'create' && scenario && rest.some(arg => arg.endsWith('/' + scenario))) fail('Forbidden', 'refused');
+
 const running = (pod: Manifest) => {
   pod.status = { phase: 'Running', containerStatuses: [{ name: 'workload', ready: true, state: { running: {} } }] };
 };
@@ -75,6 +88,14 @@ function raw(): void {
   const selector = new URLSearchParams(decodeURIComponent(query.replace('labelSelector=', '')).replaceAll(',', '&'));
   const matches = (object: Manifest) => [...selector].every(([key, value]) => object.metadata.labels?.[key] === value);
   if (verb === 'get') {
+    if (path.includes('/pods/') && scenario === 'bad-gate') {
+      return reply({ ...state.objects[path], spec: { schedulingGates: 'invalid' } });
+    }
+    if (path.includes('/pods/') && scenario.startsWith('vanish-')) {
+      const remaining = Number(scenario.slice('vanish-'.length));
+      if (remaining === 1) fail('NotFound', 'pod disappeared');
+      writeFileSync(file + '.scenario', 'vanish-' + (remaining - 1));
+    }
     if (path === '/api/v1/namespaces/kube-system') return reply({ metadata: { name: 'kube-system', uid: state.clusterUid } });
     if (path === '/api/v1/nodes') return reply({ items: state.nodes });
     const all = /^\/api\/v1\/(pods|persistentvolumeclaims)$/.exec(path)?.[1];

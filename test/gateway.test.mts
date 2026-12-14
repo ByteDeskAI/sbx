@@ -603,3 +603,62 @@ void test('TLS options pin the loopback port and use the managed host for certif
   assert.equal(plain.servername, undefined);
   assert.equal(plain.ca, undefined);
 });
+
+void test('in-process TLS gateway validates its name and streams HTTP/2 bodies to loopback', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sbx-gateway-identity-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ca = (await tlsFiles(root, root)).toString();
+  const material = { ca, cert: await readFile(join(root, 'cert.pem'), 'utf8'), key: await readFile(join(root, 'key.pem'), 'utf8') };
+  const signal = AbortSignal.timeout(12000);
+  await assert.rejects(startGateway({ ...listener, hostLabel: 'wrong' }, [], identity, material, () => undefined, signal),
+    { code: 'TLS_IDENTITY' });
+  const upstream = await openLoopback(createServer((req, res) => req.pipe(res)));
+  t.after(() => upstream.close());
+  const gateway = await startGateway(listener, [{ listener: 'ui', target: 'test', match: { kind: 'prefix', path: '/' } }],
+    identity, material, () => ({ port: upstream.port, current: () => true, failure: () => undefined }), signal);
+  const client = connect(gateway.origin, { ca });
+  t.after(async () => { client.destroy(); await gateway.close(); });
+  const { httpAssertion } = await import('../src/run/checks.ts');
+  const check: import('../src/checks/contracts.ts').HttpCheck = {
+    id: 'secure', location: listener.location, environment: {}, references: [], argv: undefined,
+    url: { kind: 'reference', phase: 'listener', target: 'ui', namespace: 'listeners',
+      field: 'origin', path: 'listeners.ui.origin', type: 'string', domain: 'string' },
+  };
+  assert.deepEqual(await httpAssertion(check, { value: () => gateway.origin, argv: () => [] },
+    () => gateway, signal, identity), { actualStatus: 200, expectedStatus: 200 });
+  const stream = client.request({ ':method': 'POST', ':path': '/body' }, { signal });
+  stream.end('echoed payload');
+  let body = '';
+  stream.setEncoding('utf8');
+  for await (const chunk of stream) body += chunk;
+  assert.equal(body, 'echoed payload');
+  const wrong = client.request({ ':authority': 'wrong.invalid' }, { signal });
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    wrong.once('response', headers => resolve(headers[':status'])).once('error', reject);
+    wrong.end();
+  });
+  wrong.resume();
+  assert.equal(status, 421);
+});
+
+void test('a secure upstream never falls back to plaintext and binding failures are distinguished from TLS failures', async t => {
+  const { Server } = await import('node:net');
+  const signal = AbortSignal.timeout(5000);
+  const bind = t.mock.method(Server.prototype, 'listen', function (this: InstanceType<typeof Server>) {
+    queueMicrotask(() => this.emit('error', new Error('unavailable')));
+    return this;
+  });
+  await assert.rejects(startGateway(listener, [], identity, undefined, () => undefined, signal),
+    { code: 'LISTENER_BIND' });
+  bind.mock.restore();
+  let requests = 0;
+  const plain = await openLoopback(createServer((_, response) => { requests++; response.end(); }));
+  t.after(() => plain.close());
+  const gateway = await startGateway(listener,
+    [{ listener: 'ui', target: 'app', match: { kind: 'prefix', path: '/' } }], identity, undefined,
+    () => ({ origin: 'https://127.0.0.1:' + plain.port, port: plain.port, current: () => true,
+      failure: () => undefined }), signal);
+  t.after(() => gateway.close());
+  assert.equal((await reply(gateway.origin)).status, 502);
+  assert.equal(requests, 0);
+});

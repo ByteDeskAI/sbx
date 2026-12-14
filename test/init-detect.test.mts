@@ -710,3 +710,51 @@ void test('init keeps its earlier behavior, and the detection flags belong to --
   assert.match(await readFile(join(plain, 'sandbox.yaml'), 'utf8'), /^apiVersion: sandbox\/v1alpha1\n/);
   await chmod(join(plain, 'sandbox.yaml'), 0o644);
 });
+
+void test('an inventory-only runtime can omit image listing and supply additional probe details', async t => {
+  const { testProviders } = await import('../src/wiring/report.ts');
+  const tree = await worked(t);
+  const configHome = join(dirname(tree), 'config');
+  await mkdir(join(configHome, 'sbx'), { recursive: true });
+  await writeFile(join(configHome, 'sbx/config.yaml'), 'apiVersion: sbx.config/v1alpha1\nproviders:\n  desk: {type: fake}\nbindings:\n  runtime: desk\n');
+  const registry = createRegistry<RuntimeFactory>('runtime', ['open']);
+  const unexpected = (): never => assert.fail('unexpected runtime operation');
+  let broken = false;
+  const runtime = { type: 'fake', capabilities: () => ['containers'], async identify() {
+    if (broken) throw new TypeError('broken provider');
+    return 'fixture';
+  }, describe: async () => ({ version: 'local' }), close() {}, image: unexpected, plan: unexpected, create: unexpected,
+  inspect: unexpected, find: unexpected, start: unexpected, state: unexpected, exec: unexpected, logs: unexpected, remove: unexpected };
+  registry.register({ type: 'fake', workloads: 'container', capabilities: ['containers'], open: () => runtime });
+  registry.register(runtimeProviders.get('native'));
+  const wiring = { tree, configHome, registry };
+  const env = { PATH: configHome };
+  await writeFile(join(configHome, 'node'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  const result = await scanMachine({ tree, env, wiring });
+  assert.deepEqual(result.images, []);
+  assert.deepEqual(result.runtimes, {});
+  assert.deepEqual((await testProviders(wiring, 'desk')).results[0]?.details, { version: 'local' });
+  broken = true;
+  await assert.rejects(scanMachine({ tree, env, wiring }), /broken provider/);
+  await assert.rejects(testProviders(wiring, 'desk'), /broken provider/);
+});
+
+void test('proposal limits and explicit harness selection apply to suggestion-only evidence', async t => {
+  const tree = await treeOf(t, {});
+  const configHome = join(dirname(tree), 'config');
+  await mkdir(join(configHome, 'sbx'), { recursive: true });
+  const script = join(import.meta.dirname, 'fixtures/agents/decisions.mts');
+  const facts = [{ kind: 'start-command', workload: 'web', command: 'node ' + 'page '.repeat(46),
+    source: { file: 'README.md', line: 1 } }];
+  const command = [process.execPath, script, 'reply', JSON.stringify({ facts })];
+  await writeFile(join(configHome, 'sbx/config.yaml'), JSON.stringify({
+    apiVersion: 'sbx.config/v1alpha1', ai: { harnesses: { helper: { type: 'acp', command } } },
+  }));
+  await writeFile(join(tree, 'README.md'), 'sample');
+  await writeFile(join(tree, '.devcontainer.json'), '{"image":"node:22"}');
+  const proposal = await propose(tree, {}, { suggest: true, harness: 'helper', agentSettings: { configHome },
+    agentLimits: { files: 2 }, limits: { maxDepth: 5 } });
+  assert.ok(proposal.calls[0]?.repositories?.includes('node'));
+  assert.ok(proposal.decisions.some(row => row.code === 'DETECT_SUGGESTED' && row.message.includes('...')));
+  assert.doesNotMatch(proposal.draft, /(page ){46}/);
+});

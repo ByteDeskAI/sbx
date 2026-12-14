@@ -26,6 +26,7 @@
   "scripts": {
     "lint": "node tools/node_modules/eslint/bin/eslint.js --flag unstable_native_nodejs_ts_config --config tools/eslint.config.mts --no-error-on-unmatched-pattern \"{src,bin,test,tools,scripts,plugins,examples}/**/*.{mts,ts}\"",
     "build": "node tools/build.mts",
+    "coverage": "node tools/coverage.mts",
     "typecheck": "node tools/node_modules/typescript/bin/tsc --noEmit && node tools/node_modules/typescript/bin/tsc -p tools/tsconfig.json",
     "test": "node --test --test-concurrency=4 test/*.test.mts"
   },
