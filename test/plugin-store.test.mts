@@ -68,6 +68,23 @@ void test('invalid records cannot be mistaken for valid installations or silentl
   assert.deepEqual(await installedPlugin(store, pin.name), { ...pin, kind: 'reader', source: undefined, directory: join(store, pin.name) });
 });
 
+void test('an orphaned plugin directory blocks replacement until explicit removal', async t => {
+  const store = await directory(t);
+  const plugin = await addPlugin(store, fixture);
+  const duplicate = { code: 'PLUGIN_EXISTS' };
+  const missing = { code: 'PLUGIN_NOT_INSTALLED' };
+  await assert.rejects(addPlugin(store, fixture), duplicate);
+  assert.deepEqual(await listPlugins(store), [plugin]);
+  await rm(join(store, plugin.name + '.json'));
+  assert.deepEqual(await listPlugins(store), []);
+  await assert.rejects(installedPlugin(store, plugin.name), missing);
+  await assert.rejects(addPlugin(store, fixture), duplicate);
+  assert.equal((await readManifest(plugin.directory)).name, plugin.name);
+  assert.deepEqual(await removePlugin(store, plugin.name), { name: plugin.name });
+  await assert.rejects(removePlugin(store, plugin.name), missing);
+  assert.deepEqual(await addPlugin(store, fixture), plugin);
+});
+
 void test('conformance expires on each identity change and does not survive reinstallation', async t => {
   const store = await directory(t);
   const plugin = await addPlugin(store, fixture);
