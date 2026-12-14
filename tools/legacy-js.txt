@@ -12,7 +12,6 @@ src/run/cli.js
 src/run/containers.js
 src/run/control.js
 src/run/doctor.js
-src/run/events.js
 src/run/exports.js
 src/run/logins.js
 src/run/logs.js
@@ -29,14 +28,10 @@ src/run/stages/lifecycle.js
 src/run/stages/listeners.js
 src/run/stages/readiness.js
 src/run/stages/start.js
-src/run/state.js
 src/run/status.js
-src/run/store.js
 src/run/supervisor.js
 src/run/values.js
 src/secrets/index.js
-src/store/index.js
-src/stores.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js
@@ -58,13 +53,11 @@ test/package.test.js
 test/plan-schema.test.js
 test/plan.test.js
 test/plugin-kinds.test.js
-test/plugins.test.js
 test/ports.test.js
 test/positive-profiles.test.js
 test/providers.test.js
 test/recipes.test.js
 test/runtime.test.js
-test/sample-evidence.test.js
 test/settings-upgrade.test.js
 test/sources.test.js
 test/spi.test.js

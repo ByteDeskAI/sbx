@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openDocker, startFixture, stopFixture } from './fixtures/docker-run.ts';
-import { marks } from '../src/run/store.js';
+import { marks } from '../src/run/store.ts';
 import { collectRuns, startDockerRun } from '../src/run/supervisor.js';
 import { manageVolumes } from '../src/run/volumes.ts';
 

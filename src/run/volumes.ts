@@ -1,10 +1,10 @@
 import { lstat } from 'node:fs/promises';
-import { defaultRunStore } from '../stores.js';
-import { openRunStore } from '../store/index.js';
+import { defaultRunStore } from '../stores.ts';
+import { openRunStore } from '../store/index.ts';
 import { engineFlags, resolveProviders } from '../wiring/index.ts';
 import { readOverlay } from '../plan/config.ts';
 import { RunError } from './errors.ts';
-import { scopedTree } from './store.js';
+import { scopedTree } from './store.ts';
 import { volumeIntent, verifyVolume, volumeKey, type VolumeIdentity, type VolumeJournal,
   type VolumeReader, type VolumeRecord } from './volume-registry.ts';
 import type { VolumeFiles } from './volume-journal.ts';
@@ -36,10 +36,6 @@ export interface VolumeReport {
   readonly removed?: string;
 }
 
-interface VolumeStore extends VolumeFiles {
-  readonly id?: string | undefined;
-}
-
 interface VerifiedVolume extends VolumeRecord {
   readonly stamp: string;
 }
@@ -55,13 +51,6 @@ interface VolumeEngine extends VolumeInspector {
 }
 
 // Narrow the legacy JS providers at the boundary. Inventory requires no engine.
-function isVolumeStore(value: unknown): value is VolumeStore {
-  return typeof value === 'object' && value !== null &&
-    (!('id' in value) || value.id === undefined || typeof value.id === 'string') &&
-    'volumeKeys' in value && typeof value.volumeKeys === 'function' &&
-    'withVolume' in value && typeof value.withVolume === 'function';
-}
-
 function isEngine(value: unknown): value is VolumeEngine {
   return typeof value === 'object' && value !== null &&
     'identify' in value && typeof value.identify === 'function' &&
@@ -126,8 +115,7 @@ export async function manageVolumes({ values, positionals: [action, source] }: V
       throw error;
     }
   }
-  const store: unknown = await openRunStore(path, { roots: [tree] });
-  if (!isVolumeStore(store)) throw new RunError('RUN_STORE', 'The run store cannot read persistent volumes.');
+  const store = await openRunStore(path, { roots: [tree] });
   if (action === 'ls') return list(store, tree, values.profile);
   if (!store.id) throw new RunError('VOLUME_UNKNOWN', 'No volume has been recorded.');
   if (!source) throw new RunError('VOLUME_UNKNOWN', 'Name one volume.');

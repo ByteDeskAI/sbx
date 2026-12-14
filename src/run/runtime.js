@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { publishRunNotification, resolveRunSecrets } from '../spi/contracts.ts';
 import { openControl } from './control.js';
 import { RunError } from './errors.ts';
-import { createEvents } from './events.js';
+import { createEvents } from './events.ts';
 import { listenerVerifier, ownershipCode } from './ownership.js';
 import { prepareRuntime } from './preflight.js';
 import { runtimeProviders } from './providers.js';
@@ -14,7 +14,7 @@ import { startControl } from './stages/lifecycle.js';
 import { launchListeners } from './stages/listeners.js';
 import { awaitReadiness, checkDependencies, health } from './stages/readiness.js';
 import { start } from './stages/start.js';
-import { runVersion } from './store.js';
+import { runVersion } from './store.ts';
 import { superviseRun } from './supervisor.js';
 
 export { publicRun, listRuns } from './query.ts';

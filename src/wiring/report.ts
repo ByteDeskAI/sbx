@@ -11,7 +11,7 @@ import { evidenceSources } from '../run/ownership.js';
 import { secretSources } from '../secrets/index.js';
 import { seeders } from '../seed/index.ts';
 import { sourceReaders } from '../sources/index.ts';
-import { stores } from '../store/index.js';
+import { stores } from '../store/index.ts';
 import { evidencePort, isLocated, layerOrder, loadWiring, openInstance, ports, resolveEvidence, resolvePort } from './index.ts';
 
 export const wiringVersion = 1;

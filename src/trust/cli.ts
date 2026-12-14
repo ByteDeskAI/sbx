@@ -3,7 +3,7 @@ import type { Authority, Review, Enrollment, Revocation, Approval } from './cont
 type Action = 'review' | 'revoke' | 'enroll' | 'check';
 type Result = Review | Enrollment | Revocation | Approval;
 import { createInterface } from 'node:readline';
-import { defaultGrantStore } from '../stores.js';
+import { defaultGrantStore } from '../stores.ts';
 import { resolveProviders } from '../wiring/index.ts';
 import { checkTrust, enrollTrust, reviewTrust, revokeTrust } from './index.ts';
 import { deny } from './identity.ts';

@@ -1,4 +1,4 @@
-import { marks } from '../src/run/store.js';
+import { marks } from '../src/run/store.ts';
 import type { Marks, Observation, ResourceKind } from '../src/run/docker-contracts.ts';
 interface Endpoint { host: string; port: number }
 interface Ready { id: string; status: string; endpoints: Endpoint[] }
@@ -40,7 +40,7 @@ void test('local Docker publishes on loopback and leaves a foreign sentinel runn
   const { dockerBackend } = await import('../src/run/docker.ts');
   const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
-  const { openRunStore } = await import('../src/run/store.js');
+  const { openRunStore } = await import('../src/run/store.ts');
   const { downRun } = await import('../src/run/supervisor.js');
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-docker-')));
   const authority = {
