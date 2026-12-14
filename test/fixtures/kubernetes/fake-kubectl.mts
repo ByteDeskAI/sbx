@@ -136,6 +136,12 @@ if (state.hang === verb) {
   raw();
 } else if (verb === 'exec') {
   const command = rest.slice(rest.indexOf('--') + 1);
+  if (command[0] === 'fixture-missing') fail('NotFound', 'pod gone');
+  if (command[0] === 'fixture-failure') fail(undefined, 'transport failure');
+  if (command[0] === 'fixture-exit') {
+    process.stderr.write('command terminated with exit code 4\n');
+    process.exit(4);
+  }
   if (command[0] === 'echo') reply(command.slice(1).join(' ') + '\n');
   else if (command[0] !== 'true') {
     process.stderr.write('oops\ncommand terminated with exit code 7\n');
