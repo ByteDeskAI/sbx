@@ -6,17 +6,17 @@ when its suite passes.
 
 | Port | Suite | Registry |
 | --- | --- | --- |
-| Runtime | `runtime.js` | `runtimeProviders` in `src/run/providers.js` |
-| Processes | `runtime.js`, with `workloads: 'native'` | `runtimeProviders` in `src/run/providers.js` |
-| Source reader | `source.js` | `sourceReaders` in `src/sources/index.js` |
-| Recipes | `recipes.js` | `recipeProviders` in `src/recipes/index.js` |
-| Seeder | `seeder.js` | `seeders` in `src/seed/index.ts` |
-| Evidence | `evidence.js` | `evidenceSources` in `src/run/ownership.js` |
-| Images | `images.js` | `imageSources` in `src/images/index.ts` |
-| Secrets | `secrets.js` | `secretSources` in `src/secrets/index.js` |
-| Checks | `checks.js` | `checkRunners` in `src/checks/index.ts` |
-| Store | `store.js` | `stores` in `src/store/index.js` |
-| Agent | None. `test/agent.test.mts` covers it. | `agentGateways` in `src/agent/index.js` |
+| Runtime | `runtime.ts` | `runtimeProviders` in `src/run/providers.ts` |
+| Processes | `runtime.ts`, with `workloads: 'native'` | `runtimeProviders` in `src/run/providers.ts` |
+| Source reader | `source.ts` | `sourceReaders` in `src/sources/index.ts` |
+| Recipes | `recipes.ts` | `recipeProviders` in `src/recipes/index.ts` |
+| Seeder | `seeder.ts` | `seeders` in `src/seed/index.ts` |
+| Evidence | `evidence.ts` | `evidenceSources` in `src/run/ownership.ts` |
+| Images | `images.ts` | `imageSources` in `src/images/index.ts` |
+| Secrets | `secrets.ts` | `secretSources` in `src/secrets/index.ts` |
+| Checks | `checks.ts` | `checkRunners` in `src/checks/index.ts` |
+| Store | `store.ts` | `stores` in `src/store/index.ts` |
+| Agent | None. `test/agent.test.mts` covers it. | `agentGateways` in `src/agent/index.ts` |
 
 The checks of the first five ports live in `src/conformance/`, which ships in the package and does not import
 `node:test`. `sbx plugin test` runs them from there. The files here wrap them for `node:test`.
@@ -102,7 +102,7 @@ seederConformance('mysql', { seeder: seeders.get('mysql'), dialect: mysqlDialect
 
 The suite owns the schema and a scripted `execute`. A dialect fixture holds only what differs:
 how to tell the dialect's commands apart, how its client prints an answer, and how it quotes.
-Copy `postgresDialect` in `seeder.js` and change those answers.
+Copy `postgresDialect` in `seeder.ts` and change those answers.
 
 ## Evidence
 
@@ -141,7 +141,7 @@ checkConformance('browser', { runner: checkRunners.get('browser'), cases: browse
 ```
 
 `cases` returns the checks to run, each with the `host` it needs and the result to expect. Copy
-`httpCases` or `commandCases` in `checks.js`. Include a case that only the deadline or a size limit
+`httpCases` or `commandCases` in `checks.ts`. Include a case that only the deadline or a size limit
 can end, and a case with `seen()` so the suite can read what the target received.
 
 ## Store
