@@ -1,20 +1,27 @@
-import type { ResourceKind } from '../src/run/docker-contracts.ts';
+import { marks } from '../src/run/store.js';
+import type { Marks, Observation, ResourceKind } from '../src/run/docker-contracts.ts';
 interface Endpoint { host: string; port: number }
 interface Ready { id: string; status: string; endpoints: Endpoint[] }
 interface Fixture {
   store: string; tree: string; stop?: AbortController; running?: Promise<unknown>;
   id?: string; removedId?: string; ports?: Endpoint[];
 }
-interface Resource { id: string; kind: ResourceKind; name: string }
+interface Resource { id: string; kind: ResourceKind; name: string; stamp: string | undefined; labels: Marks }
 function resources(record: unknown): Resource[] {
   assert.ok(record && typeof record === 'object' && 'resources' in record && Array.isArray(record.resources));
+  assert.ok('id' in record && typeof record.id === 'string' && 'storeId' in record && typeof record.storeId === 'string' &&
+    'generation' in record && typeof record.generation === 'string');
+  const run = { id: record.id, storeId: record.storeId, generation: record.generation };
   const entries: unknown[] = record.resources;
   return entries.map((entry): Resource => {
     assert.ok(entry && typeof entry === 'object' && 'kind' in entry && 'id' in entry && 'name' in entry);
     const { kind, id, name } = entry;
     assert.ok(typeof id === 'string' && typeof name === 'string' &&
       (kind === 'container' || kind === 'network' || kind === 'volume'));
-    return { kind, id, name };
+    assert.ok('token' in entry && typeof entry.token === 'string');
+    const stamp = 'stamp' in entry ? entry.stamp : undefined;
+    assert.ok(stamp === undefined || typeof stamp === 'string');
+    return { kind, id, name, stamp, labels: marks(run, { token: entry.token }) };
   });
 }
 import assert from 'node:assert/strict';
@@ -24,7 +31,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 void test('local Docker publishes on loopback and leaves a foreign sentinel running', {
   skip: process.env['SBX_TEST_DOCKER'] !== '1',
@@ -43,6 +50,7 @@ void test('local Docker publishes on loopback and leaves a foreign sentinel runn
   const tree = join(base, 'tree');
   const socket = process.env['SBX_TEST_DOCKER_SOCKET'];
   const runs: Fixture[] = [];
+  const original: unknown[] = [];
   try {
     await mkdir(authority.grantStore, { mode: 0o700 });
     await mkdir(tree);
@@ -138,11 +146,14 @@ checks:
     assert.equal(alive.status, 404);
     await alive.body?.cancel();
     assert.ok((await checkRun(sentinel)).checks.every(({ status }) => status === 'passed'));
+  } catch (error) {
+    original.push(error);
+    throw error;
   } finally {
     try {
       const cleaned = await Promise.allSettled(runs.toReversed().map(remove));
       const failures = cleaned.filter(item => item.status === 'rejected').map(({ reason }): unknown => reason);
-      if (failures.length) throw new AggregateError(failures, 'Docker cleanup is pending in ' + base);
+      if (failures.length) throw new AggregateError([...original, ...failures], 'Docker cleanup is pending');
     } catch (error) {
       t.diagnostic(error instanceof Error ? error.message : String(error));
       throw error;
@@ -165,7 +176,14 @@ checks:
       await fixture.running?.catch((error: unknown) => {
         if (!(error && typeof error === 'object' && 'runId' in error) || error.runId !== fixture.id) throw error;
       });
-      for (const { kind, id } of removed) assert.equal(await engine.inspect(kind, id), null);
+      for (const resource of removed) {
+        const inspect = () => engine.inspect(resource.kind, resource.id);
+        const actual = await inspect();
+        if (actual === null) continue;
+        // A second observation is diagnostic only. Never accept a failed first check or remove a replacement.
+        const later = await inspect().catch(() => undefined);
+        assert.fail(removalEvidence(resource, actual, later));
+      }
       t.diagnostic('removed ' + JSON.stringify(removed.map(({ kind, id }) => ({ kind, id }))));
       fixture.removedId = fixture.id;
       delete fixture.id;
@@ -173,4 +191,24 @@ checks:
       engine.close();
     }
   }
+});
+
+function removalEvidence(expected: Resource, observed: Observation, later: Observation | null | undefined): string {
+  const compare = (item: Observation) => ({
+    sameId: item.id === expected.id,
+    sameStamp: item.stamp === expected.stamp,
+    sameMarks: Object.entries(expected.labels).every(([key, value]) => item.labels[key] === value),
+  });
+  return JSON.stringify({ kind: expected.kind, first: compare(observed),
+    second: later === undefined ? 'unavailable' : later === null ? 'absent' : compare(later) });
+}
+
+void test('Docker cleanup evidence separates identity and label changes without printing values', () => {
+  const resource: Resource = { kind: 'volume', id: 'local', name: 'private', stamp: 'before', labels: { run: 'fixture' } };
+  const replacement = { ...resource, stamp: 'after', labels: {} };
+  const first = { sameId: true, sameStamp: false, sameMarks: false };
+  assert.equal(removalEvidence(resource, replacement, null), JSON.stringify({ kind: 'volume', first, second: 'absent' }));
+  assert.equal(removalEvidence(resource, replacement, undefined), JSON.stringify({ kind: 'volume', first, second: 'unavailable' }));
+  assert.equal(removalEvidence(resource, replacement, { id: 'different', stamp: 'before', labels: resource.labels }),
+    JSON.stringify({ kind: 'volume', first, second: { sameId: false, sameStamp: true, sameMarks: true } }));
 });

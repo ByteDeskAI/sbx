@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { isWithin } from '../files.ts';
 import { projectPath } from '../plan/config.ts';
-import { ownedDirectory } from '../trust/identity.js';
+import { ownedDirectory } from '../trust/identity.ts';
 import { RunError } from './errors.ts';
 
 const absent = (error) => ['ENOENT', 'ENOTDIR'].includes(error.code);

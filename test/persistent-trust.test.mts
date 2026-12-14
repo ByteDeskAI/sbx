@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { builtinProviders } from '../src/wiring/index.ts';
 
 void test('retention has a separate grant scoped to one project, profile and runtime binding', async (t) => {

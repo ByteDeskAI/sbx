@@ -175,6 +175,6 @@ export interface Compiled extends Draft {
   jobs: PlannedJob[];
   identities?: string[];
   warnings?: Warning[];
-  plugins?: import('../plugins/store.ts').Pin[];
+  plugins?: (import('../plugins/store.ts').Pin & {kind?: string})[];
 }
 export interface Plan extends Compiled { capabilities: Capabilities }

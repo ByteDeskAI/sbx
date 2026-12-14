@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { collectRuns, downRun, startDockerRun } from '../src/run/supervisor.js';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
 void test('verified Docker storage survives down and expired GC, refuses concurrent use and missing data', async (t) => {

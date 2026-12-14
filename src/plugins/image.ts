@@ -32,8 +32,8 @@ import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
 import { snapshotContext } from '../images/context.ts';
 import { RunError } from '../run/errors.ts';
-import { imageSourceRow } from '../trust/capabilities.js';
-import { deny, digest } from '../trust/identity.js';
+import { imageSourceRow } from '../trust/capabilities.ts';
+import { deny, digest } from '../trust/identity.ts';
 import { selectPlugin } from './provider.ts';
 
 // A pull or a build is slow work, so these calls wait far longer than a plug-in's other answers.

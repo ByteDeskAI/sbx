@@ -32,7 +32,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { digest } from '../../src/trust/identity.js';
+import { digest } from '../../src/trust/identity.ts';
 
 /** Every method of the store contract in src/store/index.js. */
 export const storeMethods = Object.freeze(['openRuns', 'openGrants', 'readGrant', 'saveGrant', 'removeGrant'] as const);

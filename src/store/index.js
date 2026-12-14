@@ -1,6 +1,6 @@
 import { createRegistry } from '../providers/registry.ts';
 import { openRunStore as openLocalRuns } from '../run/store.js';
-import * as grants from '../trust/store.js';
+import * as grants from '../trust/store.ts';
 
 /**
  * The store port. A store keeps what sbx must remember between commands: run records with their
@@ -55,7 +55,11 @@ stores.register({
 const store = () => stores.get('local-files');
 
 export const openRunStore = (path, options) => store().openRuns(path, options);
+/** @type {typeof grants.openStore} */
 export const openGrantStore = (path, roots) => store().openGrants(path, roots);
+/** @type {typeof grants.readGrant} */
 export const readGrant = (handle, family) => store().readGrant(handle, family);
+/** @type {typeof grants.saveGrant} */
 export const saveGrant = (handle, policy, grantId) => store().saveGrant(handle, policy, grantId);
+/** @type {typeof grants.removeGrant} */
 export const removeGrant = (handle, family) => store().removeGrant(handle, family);

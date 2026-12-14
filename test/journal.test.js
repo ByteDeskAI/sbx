@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
 import { marks, objectName } from '../src/run/store.js';
-import { ownedDirectory } from '../src/trust/identity.js';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { ownedDirectory } from '../src/trust/identity.ts';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
