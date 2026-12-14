@@ -1,1 +1,0 @@
-test/wiring.test.js
