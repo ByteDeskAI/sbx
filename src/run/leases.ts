@@ -2,7 +2,7 @@ import type { Plan } from '../plan/contracts.ts';
 import type { CreationEngine, Run } from './controller.ts';
 import type { RunRecord, RunStore } from './journal.ts';
 import { RunError } from './errors.ts';
-import { supports } from './providers.js';
+import { supports } from './providers.ts';
 import { acquireVolume, verifyVolume, volumeIntent, volumeKey, type VolumeRecord } from './volume-registry.ts';
 
 interface Leases extends Pick<Run, 'attachVolume'> {
@@ -40,7 +40,7 @@ export function coordinateLeases<T extends object>(store: Pick<RunStore, 'id' | 
         throw new RunError('TRUST_PERSISTENT_VOLUME', 'The plan does not grant this attachment.');
       }
       const engine = backend;
-      if (engine?.type !== 'docker' || !supports(engine, 'persistent-volumes')) {
+      if (!engine || !supports(engine, 'persistent-volumes')) {
         throw new RunError('PROVIDER_CAPABILITY', 'The runtime cannot provide persistent-volumes.');
       }
       await pinEngine();

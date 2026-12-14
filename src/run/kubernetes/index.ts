@@ -1,4 +1,4 @@
-import type { Expected } from '../providers.js';
+import type { Expected } from '../providers.ts';
 import type { Cluster, Kubernetes, Observation } from './contracts.ts';
 import type { Kind, Marks, Reference } from './intents.ts';
 import type { Settings, Limits, Pin } from './kubectl.ts';

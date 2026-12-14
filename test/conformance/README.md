@@ -1,7 +1,7 @@
 # Conformance suites
 
 sbx has eleven ports. Ten of them have a suite here, in nine files: the `processes` port shares the
-runtime suite. The agent port has no suite, and `test/agent.test.js` covers it. A provider is ready
+runtime suite. The agent port has no suite, and `test/agent.test.mts` covers it. A provider is ready
 when its suite passes.
 
 | Port | Suite | Registry |
@@ -16,7 +16,7 @@ when its suite passes.
 | Secrets | `secrets.js` | `secretSources` in `src/secrets/index.js` |
 | Checks | `checks.js` | `checkRunners` in `src/checks/index.ts` |
 | Store | `store.js` | `stores` in `src/store/index.js` |
-| Agent | None. `test/agent.test.js` covers it. | `agentGateways` in `src/agent/index.js` |
+| Agent | None. `test/agent.test.mts` covers it. | `agentGateways` in `src/agent/index.js` |
 
 The checks of the first five ports live in `src/conformance/`, which ships in the package and does not import
 `node:test`. `sbx plugin test` runs them from there. The files here wrap them for `node:test`.

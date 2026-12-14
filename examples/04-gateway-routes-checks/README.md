@@ -14,10 +14,10 @@ refused by the gateway, and four bounded checks run on demand: three HTTP checks
 These need no engine.
 
 ```sh
-./bin/sbx.js validate --tree examples/04-gateway-routes-checks
-./bin/sbx.js plan --explain --tree examples/04-gateway-routes-checks
+./bin/sbx.ts validate --tree examples/04-gateway-routes-checks
+./bin/sbx.ts plan --explain --tree examples/04-gateway-routes-checks
 mkdir -m 700 /tmp/sbx-grants
-./bin/sbx.js trust review --tree examples/04-gateway-routes-checks --grant-store /tmp/sbx-grants \
+./bin/sbx.ts trust review --tree examples/04-gateway-routes-checks --grant-store /tmp/sbx-grants \
   --exec-dir "$(dirname "$(command -v node)")"
 ```
 
@@ -44,7 +44,7 @@ this tree. `up` reports the listener:
 In a second terminal:
 
 ```sh
-./bin/sbx.js check --tree examples/04-gateway-routes-checks
+./bin/sbx.ts check --tree examples/04-gateway-routes-checks
 curl -i http://127.0.0.1:52032/docs/anything     # use the origin `up` printed
 ```
 

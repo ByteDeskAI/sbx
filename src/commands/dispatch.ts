@@ -1,6 +1,6 @@
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import packageManifest from '../../package.json' with { type: 'json' };
-import { enhanceCommandOutput } from '../agent/enhance.js';
+import { enhanceCommandOutput } from '../agent/enhance.ts';
 import { commandName } from '../branding.ts';
 import { DiscoveryError, type SourceLocation } from '../errors.ts';
 import { inventoryVersion } from '../inventory.ts';

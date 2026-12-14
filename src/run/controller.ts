@@ -3,7 +3,7 @@ import type { Data, DataObject } from '../compose/yaml.ts';
 import { isData } from '../data.ts';
 import { newIdentity } from '../domain/identity.ts';
 import type { Plan } from '../plan/contracts.ts';
-import type { Expected, ResourceRequest, WorkloadRequest } from './providers.js';
+import type { Expected, ResourceRequest, WorkloadRequest } from './providers.ts';
 import type { Created, Observation, Publication, ResourceKind } from './docker-contracts.ts';
 import type { Logins, ProcessIdentity, ResourceRecord, RunRecord, RunStatus, RunStore } from './journal.ts';
 import type { Emit } from './events.ts';
@@ -39,7 +39,8 @@ export interface Run extends Pick<RunRecord, 'id' | 'generation' | 'expiresAt'> 
   saveIdentities(identities: Logins): Promise<void>;
   stopRequested(): Promise<boolean>;
   update(status: RunStatus, summary: DataObject): Promise<void>;
-  inspectResource<T>(kind: ResourceKind, id: string, read?: Read<T>): Promise<T | Observation | null>;
+  inspectResource(kind: ResourceKind, id: string): Promise<Observation | null>;
+  inspectResource<T>(kind: ResourceKind, id: string, read: Read<T>): Promise<T | null>;
   resources(): ResourceRef[];
   pinEngine(): Promise<void>;
   attachVolume(workload: string, source: string, target: string, readOnly: boolean): Promise<string>;

@@ -10,7 +10,7 @@ import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { proposeOverlay } from '../src/detect/propose.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const launcher = join(project, 'bin', 'sbx.js');
+const launcher = join(project, 'bin', 'sbx.ts');
 const examples = join(project, 'examples');
 const names = (await readdir(examples, { withFileTypes: true })).filter((entry) => entry.isDirectory())
   .map(({ name }) => name).sort();

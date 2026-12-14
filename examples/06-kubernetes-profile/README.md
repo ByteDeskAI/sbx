@@ -32,12 +32,12 @@ hash the `kubectl` file, so its path must exist. They never start it. `plan` onl
 resolves no provider, so `plan --profile k8s` succeeds even when the `kubectl` path does not exist.
 
 ```sh
-./bin/sbx.js validate --tree examples/06-kubernetes-profile
-./bin/sbx.js validate --tree examples/06-kubernetes-profile --profile k8s
-./bin/sbx.js plan --tree examples/06-kubernetes-profile --profile k8s
-./bin/sbx.js providers ls --tree examples/06-kubernetes-profile --profile k8s
-./bin/sbx.js config explain bindings.runtime --tree examples/06-kubernetes-profile --profile k8s
-./bin/sbx.js providers test kind-dev --tree examples/06-kubernetes-profile     # this one calls kubectl
+./bin/sbx.ts validate --tree examples/06-kubernetes-profile
+./bin/sbx.ts validate --tree examples/06-kubernetes-profile --profile k8s
+./bin/sbx.ts plan --tree examples/06-kubernetes-profile --profile k8s
+./bin/sbx.ts providers ls --tree examples/06-kubernetes-profile --profile k8s
+./bin/sbx.ts config explain bindings.runtime --tree examples/06-kubernetes-profile --profile k8s
+./bin/sbx.ts providers test kind-dev --tree examples/06-kubernetes-profile     # this one calls kubectl
 ```
 
 `validate` exits 0 for both. The plan keeps the options of every engine type and redacts the values:
@@ -60,9 +60,9 @@ Errors you may meet:
 ## Running it
 
 ```sh
-./bin/sbx.js trust review --tree examples/06-kubernetes-profile --profile k8s
-./bin/sbx.js trust enroll --tree examples/06-kubernetes-profile --profile k8s
-./bin/sbx.js up --tree examples/06-kubernetes-profile --profile k8s
+./bin/sbx.ts trust review --tree examples/06-kubernetes-profile --profile k8s
+./bin/sbx.ts trust enroll --tree examples/06-kubernetes-profile --profile k8s
+./bin/sbx.ts up --tree examples/06-kubernetes-profile --profile k8s
 ```
 
 On Docker, `busybox:1.37` and `redis:7` must be pulled and the profile is left out. On the cluster a workload

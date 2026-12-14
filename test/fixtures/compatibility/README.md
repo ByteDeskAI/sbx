@@ -15,7 +15,7 @@ Review intentional contract changes against SPEC.md before updating fixtures.
 The following existing tests cover the other migration boundaries.
 
 - `test/package.test.js` checks the installed archive, offline launch and identity.
-- `test/settings-upgrade.test.js` compares packaged settings and optionally
+- `test/settings-upgrade.test.mts` compares packaged settings and optionally
   exercises the historical alpha.0 to alpha.1 upgrade using SBX_TEST_RELEASE_DIR.
 - `test/plugins.test.mts` checks the reader transcript and faulty provider responses.
 - `test/persistent-trust.test.mts` checks approval across binding and profile changes.

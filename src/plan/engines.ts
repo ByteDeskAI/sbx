@@ -16,7 +16,7 @@ export async function compileEngineOptions(plans: ReadonlyMap<string, Work>, con
   if (!declared.length) return warnings;
   // Loaded only for a plan that names engine options, so every other plan compiles as before.
   const [{ engineOptionErrors, runtimeProviders }, { schemaLocation }] =
-    await Promise.all([import('../run/providers.js'), import('../wiring/settings.ts')]);
+    await Promise.all([import('../run/providers.ts'), import('../wiring/settings.ts')]);
   const providers = runtimeProviders.snapshot();
   for (const [plan, options] of declared) {
     if (!options) continue;

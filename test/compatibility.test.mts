@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const cli = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const cli = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const fixture = (name: string): URL => new URL('./fixtures/compatibility/' + name, import.meta.url);
 const store = '11111111-1111-4111-8111-111111111111';
 const run = '22222222-2222-4222-8222-222222222222';

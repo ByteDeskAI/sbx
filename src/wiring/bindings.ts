@@ -57,11 +57,17 @@ export interface RuntimeRecord { instance: string; type: string; version: string
 export type Records = Record<Port, RuntimeRecord>;
 export type Bindings = Record<Port, BoundPort>;
 export type Opened = ReturnType<RuntimeFactory['open']> | undefined;
+export type Engine = Exclude<Opened, import('../run/runtime-contracts.ts').ProcessRuntime>;
+export type Processes = import('../run/runtime-contracts.ts').ProcessRuntime | undefined;
+export type Listener = ReturnType<EvidenceFactory['open']>;
 export interface Bound extends Bindings {
   evidence: Evidence;
   wiring: Wiring;
   plugins: (Pin & { port: Slot })[];
   records: Records;
+  open(port: 'runtime'): Engine;
+  open(port: 'processes'): Processes;
+  open(port: 'evidence'): Listener;
   open(port: Slot): Opened | ReturnType<EvidenceFactory['open']>;
 }
 interface Workload { id: string; location?: SourceLocation }
