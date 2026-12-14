@@ -78,3 +78,39 @@ void test('tree scan handles changes between listing and reading and rejects inc
   await mkdir(join(f.root, ...Array<string>(defaultLimits.maxDepth + 2).fill('deep')), { recursive: true });
   await assert.rejects(snapshotContext(f.root), { code: 'IMAGE_CONTEXT_LIMIT' });
 });
+
+void test('document selection excludes empty and vanished inputs and retains citation accounting', async t => {
+  const { allowedFiles, readReply, suggestLimits } = await import('../src/agent/suggest.ts');
+  const { root, file } = await fixture(t);
+  await writeFile(file, '');
+  const path = join(root, 'README.md');
+  await writeFile(path, 'gone');
+  const scan = await scanTree(root, defaultLimits);
+  await rm(path);
+  assert.deepEqual((await allowedFiles(scan, ['/input', '/README.md'], suggestLimits)).files, []);
+  const fact = { kind: 'port', workload: 'web', port: 1234 };
+  const facts = [1, 'a'].map(name => ({ ...fact, source: { file: name, line: 1 } }));
+  const result = readReply(JSON.stringify({ facts }), [{ path: 'a', text: '   ' }]);
+  assert.equal(result?.facts.length, 1);
+  assert.equal(result?.uncited, 1);
+});
+
+void test('a disappeared checkout and dangling machine settings are distinct wiring conditions', async t => {
+  const { loadWiring } = await import('../src/wiring/index.ts');
+  const { readSettings, schemaLocation } = await import('../src/wiring/settings.ts');
+  const { root, scratch } = await fixture(t);
+  const tree = join(root, 'gone');
+  assert.equal((await loadWiring({ tree, configHome: scratch, repo: false })).root, tree);
+  await mkdir(join(scratch, 'sbx'));
+  const config = join(scratch, 'sbx/config.yaml');
+  await symlink(config, config);
+  await assert.rejects(readSettings({ root, configHome: scratch }), { code: 'INVALID_FILE' });
+  await rm(config);
+  await writeFile(config, 'apiVersion: sbx.config/v1alpha1\nai:\n  agent:\n    type: acp\n    command: [/sample, run]\n');
+  const settings = await readSettings({ root, configHome: scratch });
+  assert.ok(settings.global);
+  const at = settings.global.at;
+  assert.equal(at('ai', 'agent', 'command', '1', 'detail').line, 5);
+  assert.equal(at('ai', 'missing').line, at('ai').line);
+  assert.deepEqual(schemaLocation(null, at), at());
+});
