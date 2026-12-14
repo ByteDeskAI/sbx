@@ -14,7 +14,7 @@ import { checkIntent, kubernetesEngineOptions, parseId } from '../src/run/kubern
 import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
 } from '../src/run/providers.js';
-import { kinds, marks as marksOf, objectName } from '../src/run/store.js';
+import { kinds, marks as marksOf, objectName } from '../src/run/store.ts';
 import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { checkCapabilities, resolveProviders } from '../src/wiring/index.ts';

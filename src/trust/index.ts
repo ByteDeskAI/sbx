@@ -23,7 +23,7 @@ import {
   sameIdentity, verifyLocation,
 } from './identity.ts';
 import { packageHash } from './package.ts';
-import { openGrantStore as openStore, readGrant, removeGrant, saveGrant } from '../store/index.js';
+import { openGrantStore as openStore, readGrant, removeGrant, saveGrant } from '../store/index.ts';
 
 const version = 1;
 const entry = fileURLToPath(new URL(`../../bin/${commandName}.js`, import.meta.url));

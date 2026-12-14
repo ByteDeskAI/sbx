@@ -14,7 +14,7 @@ import { startControl } from './stages/lifecycle.js';
 import { launchListeners } from './stages/listeners.js';
 import { awaitReadiness, checkDependencies, health } from './stages/readiness.js';
 import { start } from './stages/start.js';
-import { runVersion } from './store.js';
+import { runVersion } from './store.ts';
 import { superviseRun } from './supervisor.js';
 
 export { publicRun, listRuns } from './query.ts';

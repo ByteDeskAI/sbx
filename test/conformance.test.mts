@@ -11,7 +11,7 @@ import { evidenceSources } from '../src/run/ownership.js';
 import { runtimeProviders } from '../src/run/providers.js';
 import { secretSources } from '../src/secrets/index.js';
 import { seeders } from '../src/seed/index.ts';
-import { stores } from '../src/store/index.js';
+import { stores } from '../src/store/index.ts';
 import { checkConformance, commandCases, httpCases } from './conformance/checks.ts';
 import { evidenceConformance } from './conformance/evidence.ts';
 import { FakeEngine } from './conformance/fakes.ts';

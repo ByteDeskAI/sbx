@@ -12,7 +12,7 @@ import { containerLauncher } from '../src/run/containers.js';
 import { prepareRuntime } from '../src/run/preflight.js';
 import { runtimeValues } from '../src/run/values.js';
 import { secretSources } from '../src/secrets/index.js';
-import { openRunStore, stores } from '../src/store/index.js';
+import { openRunStore, stores } from '../src/store/index.ts';
 import { reviewTrust } from '../src/trust/index.ts';
 import { imageEngine } from './conformance/images.ts';
 import { entropy } from './conformance/secrets.ts';
@@ -113,7 +113,7 @@ test('run values come from the secret source: new by default, and repeatable fro
 test('the run and grant stores are opened through the store port', async (t) => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-ports-')));
   t.after(() => rm(base, { recursive: true, force: true }));
-  const direct = await import('../src/run/store.js');
+  const direct = await import('../src/run/store.ts');
   const viaPort = await openRunStore(base, { initialize: true });
   assert.equal((await direct.openRunStore(base)).id, viaPort.id);
   assert.equal(stores.get('local-files').openRuns, direct.openRunStore);

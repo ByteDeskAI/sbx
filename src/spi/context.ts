@@ -1,7 +1,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { listRuns, type RunQuery, type PublicRun } from '../run/query.ts';
-import { defaultRunStore } from '../stores.js';
+import { defaultRunStore } from '../stores.ts';
 
 interface ContextItem {
   readonly id: 'sbx-active-runs';
