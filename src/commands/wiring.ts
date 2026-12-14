@@ -1,4 +1,4 @@
-import { hasStatus, rows } from './result.ts';
+import { reporting } from './result.ts';
 import type { Action, Values } from './dispatch.ts';
 import { failures, text } from './options.ts';
 
@@ -12,7 +12,7 @@ async function wiring(values: Values) {
 }
 
 export const wiringCommands: Action[] = [
-  {
+  reporting({
     type: 'providers',
     usage: [`providers ls ${scope}`, `providers test [<instance>] ${scope}`],
     options,
@@ -23,9 +23,9 @@ export const wiringCommands: Action[] = [
       const { report, layers } = await wiring(values);
       return action === 'ls' ? report.listProviders(layers) : report.testProviders(layers, instance);
     },
-    exitCode: (result) => (rows(result, 'results').some(item => hasStatus(item, 'missing')) ? 1 : 0),
+    exitCode: result => 'results' in result && result.results.some(item => item.status === 'missing') ? 1 : 0,
     failure: failures.plan,
-  },
+  }),
   {
     type: 'config',
     usage: [`config explain [<setting>] ${scope}`, 'config render [--tree <directory>] [--config <file>]'],
