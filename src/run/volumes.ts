@@ -1,3 +1,4 @@
+import type { IdentityRead } from './docker-contracts.ts';
 import { permitsCapability } from './capabilities.ts';
 import { lstat } from 'node:fs/promises';
 import { defaultRunStore } from '../stores.ts';
@@ -42,7 +43,7 @@ interface VerifiedVolume extends VolumeRecord {
 }
 
 interface VolumeInspector {
-  identify(): Promise<unknown>;
+  identify(read?: IdentityRead): Promise<unknown>;
   inspect(kind: 'volume', name: string): Promise<unknown>;
 }
 
@@ -133,7 +134,7 @@ export async function manageVolumes({ values, positionals: [action, source] }: V
         throw new RunError('VOLUME_CONFIRM', 'Confirm the exact volume ID returned by inspect.');
       }
       if (record.lease) throw new RunError('VOLUME_BUSY', 'A run still holds this volume.');
-      if (await engine.identify() !== identity) throw new RunError('ENGINE_CHANGED', 'The volume engine changed.');
+      if (await engine.identify('fresh') !== identity) throw new RunError('ENGINE_CHANGED', 'The volume engine changed.');
       const { name, marks } = volumeIntent(record);
       await engine.remove('volume', name, { id: name, labels: marks, stamp: record.stamp });
       if (await engine.inspect('volume', name) !== null) throw new RunError('REMOVE_FAILED', 'Volume removal is unconfirmed.');

@@ -205,6 +205,7 @@ void test('Podman is recognised by its version and its own info endpoint, and na
   // A newer Podman on the same storage is the same engine.
   d.service.version = '7.0.3';
   assert.equal(await identityOf(d.socket), identity);
+  assert.equal(await engine.identify('fresh'), identity);
   // Another host, another storage root or the other mode is another engine.
   const seen = new Set([identity]);
   for (const change of [{ hostname: 'lathe' }, { root: '/var/lib/containers/storage' }, { rootless: false }]) {
@@ -212,6 +213,8 @@ void test('Podman is recognised by its version and its own info endpoint, and na
     Object.assign(d.service, change);
     const other = await identityOf(d.socket);
     assert.match(other, change.rootless === false ? /^podman:rootful:[a-f0-9]{64}$/ : /^podman:rootless:[a-f0-9]{64}$/);
+    assert.equal(await engine.identify('fresh'), other);
+    assert.equal(await engine.identify(), identity);
     seen.add(other);
     Object.assign(d.service, before);
   }
