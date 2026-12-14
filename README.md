@@ -222,6 +222,8 @@ examples are in the repo and not in the npm package.
 
 ### Ports and providers
 
+See the [extension guide](EXTENDING.md) for implementation paths, protocol boundaries and recovery guarantees.
+
 A **port** is one job that sbx hands to a replaceable part. A **provider** is one
 implementation of a port, named by its `type`. Each port has a registry, a
 written contract beside the registry and one conformance suite. A provider is
