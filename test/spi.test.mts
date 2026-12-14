@@ -1,3 +1,15 @@
+import type { TestContext } from 'node:test';
+import { field, json, textField } from './json.mts';
+import type { Machine } from '../src/wiring/contracts.ts';
+
+interface SpiFixture {
+  base: string; configHome: string; spiHome: string; tree: string; runs: string; grants: string; binDir: string;
+  machine: Machine;
+  writeSettings(yaml: string): Promise<void>;
+  registerProvider(contract: string, id: string, descriptor: object): Promise<void>;
+  writeExecScript(name: string, body: string): Promise<string>;
+}
+interface Started { id: string; status: string }
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -26,7 +38,7 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.ts');
 const settingsHead = 'apiVersion: sbx.config/v1alpha1\n';
 
-async function makeSpiFixture(t) {
+async function makeSpiFixture(t: TestContext): Promise<SpiFixture> {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-spi-test-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const configHome = join(base, 'config');
@@ -38,13 +50,13 @@ async function makeSpiFixture(t) {
   for (const dir of [join(configHome, 'sbx'), spiHome, tree, runs, grants, binDir]) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
   }
-  const writeSettings = (yaml) => writeFile(join(configHome, 'sbx', 'config.yaml'), settingsHead + yaml);
-  const registerProvider = async (contract, id, descriptor) => {
+  const writeSettings = (yaml: string) => writeFile(join(configHome, 'sbx', 'config.yaml'), settingsHead + yaml);
+  const registerProvider = async (contract: string, id: string, descriptor: object) => {
     const dir = join(spiHome, 'contracts', contract, 'providers');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, `${id}.json`), JSON.stringify({ id, contract, ...descriptor }, null, 2));
   };
-  const writeExecScript = async (name, body) => {
+  const writeExecScript = async (name: string, body: string) => {
     const scriptPath = join(binDir, name);
     await writeFile(scriptPath, `#!${process.execPath}\n${body}\n`, { mode: 0o755 });
     await chmod(scriptPath, 0o755);
@@ -65,7 +77,7 @@ async function makeSpiFixture(t) {
   };
 }
 
-test('SPI container resolves SemVer epochs, HARNESS_SPI_BIND_* overrides, bindings.json, and priority', async (t) => {
+void test('SPI container resolves SemVer epochs, HARNESS_SPI_BIND_* overrides, bindings.json, and priority', async (t) => {
   assert.deepEqual(parseSemver('1.2.3'), { major: 1, minor: 2, patch: 3, pre: [] });
   assert.equal(satisfiesSemver('1.4.0', '^1.0.0'), true);
   assert.equal(satisfiesSemver('2.0.0', '^1.0.0'), false);
@@ -95,7 +107,7 @@ test('SPI container resolves SemVer epochs, HARNESS_SPI_BIND_* overrides, bindin
     requiredFeatures: ['detect'],
   });
   assert.equal(auto.tier, 'auto-priority');
-  assert.equal(auto.provider.descriptor.id, 'high');
+  assert.equal(auto.provider?.descriptor.id, 'high');
 
   // bindings.json selects `low`
   await writeFile(join(f.spiHome, 'bindings.json'), JSON.stringify({
@@ -107,7 +119,7 @@ test('SPI container resolves SemVer epochs, HARNESS_SPI_BIND_* overrides, bindin
     requiredFeatures: ['detect'],
   });
   assert.equal(bound.tier, 'user-binding');
-  assert.equal(bound.provider.descriptor.id, 'low');
+  assert.equal(bound.provider?.descriptor.id, 'low');
 
   // HARNESS_SPI_BIND_* overrides bindings.json and supports `off`
   const envOff = await resolveSingletonProvider(f.spiHome, 'harness-discovery@1', {
@@ -126,7 +138,7 @@ test('SPI container resolves SemVer epochs, HARNESS_SPI_BIND_* overrides, bindin
   );
 });
 
-test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 resolve and invoke harnesses', async (t) => {
+void test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 resolve and invoke harnesses', async (t) => {
   const f = await makeSpiFixture(t);
 
   // Zero-provider fallback is fail-open
@@ -185,8 +197,8 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
   assert.equal(discovered.catalogDefinitions.length, 1);
   assert.equal(discovered.provider, 'harness-detection');
   assert.deepEqual(discovered.detectedIds, ['claude', 'codex']);
-  assert.equal(discovered.harnesses.claude.displayName, 'Claude Code');
-  assert.equal(discovered.harnesses.antigravity.displayName, 'Google Antigravity');
+  assert.equal(discovered.harnesses['claude']?.['displayName'], 'Claude Code');
+  assert.equal(discovered.harnesses['antigravity']?.['displayName'], 'Google Antigravity');
 
   // Register an NDJSON `agent-invocation@0.1` exec provider
   const routerBin = await f.writeExecScript('fake-router.js', `
@@ -218,8 +230,8 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
 
   const chain = await resolveHarnessChain(f.tree, f.machine, { harnessOrFirstAvailable: 'missing,codex' });
   assert.equal(chain.candidates.length, 2);
-  assert.equal(chain.candidates[0].available, false);
-  assert.equal(chain.candidates[1].available, true);
+  assert.equal(chain.candidates[0]?.available, false);
+  assert.ok(chain.candidates[1]?.available);
   assert.equal(chain.candidates[1].gateway.type, 'spi');
 
   const reply = await invokeSpiAgent({ target: 'codex', prompt: 'hello', root: f.tree, machine: f.machine });
@@ -245,7 +257,7 @@ test('1 & 2: harness-discovery@1, harness-catalog@1, and agent-invocation@0.1 re
   );
 });
 
-test('3: dlp-sanitizer@0.1 enforces built-in scrubbing and fail-closed egress DLP pipelines', async (t) => {
+void test('3: dlp-sanitizer@0.1 enforces built-in scrubbing and fail-closed egress DLP pipelines', async (t) => {
   const f = await makeSpiFixture(t);
 
   // Built-in baseline always scrubs inventory literals and sensitive keys even when spi.dlp is false
@@ -253,8 +265,8 @@ test('3: dlp-sanitizer@0.1 enforces built-in scrubbing and fail-closed egress DL
     apiToken: 'super-secret-token',
     workloads: [{ id: 'api', environment: [{ key: 'DB_URL', value: 'postgres://user:pw@db/app' }] }],
   }, { root: f.tree, machine: f.machine, scrubInventoryEnv: true });
-  assert.equal(scrubbed.apiToken, '[redacted]');
-  assert.equal(scrubbed.workloads[0].environment[0].value, '[redacted]');
+  assert.equal(field(scrubbed,'apiToken'), '[redacted]');
+  assert.equal(field(scrubbed,'workloads',0,'environment',0,'value'), '[redacted]');
 
   // When spi.dlp: true with zero providers -> fail-closed DLP_UNAVAILABLE
   await f.writeSettings('spi:\n  dlp: true\n');
@@ -295,10 +307,10 @@ test('3: dlp-sanitizer@0.1 enforces built-in scrubbing and fail-closed egress DL
   );
 
   const allowed = await sanitizeForAi({ note: 'hello CUSTOM_PII world' }, { root: f.tree, machine: f.machine });
-  assert.equal(allowed.note, 'hello [corp-redacted] world');
+  assert.equal(field(allowed,'note'), 'hello [corp-redacted] world');
 });
 
-test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and context-provider@1 work end-to-end', async (t) => {
+void test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and context-provider@1 work end-to-end', async (t) => {
   const f = await makeSpiFixture(t);
   const secretLiteral = 'live-vault-secret-998877';
   const msgLog = join(f.base, 'messages.jsonl');
@@ -346,7 +358,7 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
   const report = planReport(compiled, true);
   assert.equal(JSON.stringify(report).includes(secretLiteral), false);
   assert.deepEqual(
-    compiled.workloads[0].environment.find((e) => e.key === 'VAULT_KEY').value,
+    compiled.workloads[0]?.environment.find((e) => e.key === 'VAULT_KEY')?.value,
     {
       kind: 'reference',
       path: 'secrets.VAULT_KEY',
@@ -362,11 +374,11 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
   // Trust review pins the exact secret name; adding an unapproved secret name fails with TRUST_SECRET
   const authority = { launcher, grantStore: f.grants, executableDirs: [dirname(process.execPath)] };
   const review = await reviewTrust({ tree: f.tree }, authority);
-  assert.ok(review.capabilities.some((c) => c.kind === 'secret' && c.id === 'app' && c.scope.name === 'VAULT_KEY'));
+  assert.ok(review.capabilities.some((c) => c.kind === 'secret' && c.id === 'app' && c.scope['name'] === 'VAULT_KEY'));
   await enrollTrust({ tree: f.tree }, authority, review.reviewId);
 
   const unapprovedOverlay = structuredClone(overlay);
-  unapprovedOverlay.services.app.addEnv.EXTRA_KEY = '${secrets.UNAPPROVED_KEY}';
+  Object.assign(unapprovedOverlay.services.app.addEnv, {EXTRA_KEY: '${secrets.UNAPPROVED_KEY}'});
   await writeFile(join(f.tree, 'sandbox.yaml'), JSON.stringify(unapprovedOverlay, null, 2));
   await assert.rejects(checkTrust({ tree: f.tree }, authority), { code: 'TRUST_SECRET' });
   await writeFile(join(f.tree, 'sandbox.yaml'), JSON.stringify(overlay, null, 2));
@@ -453,7 +465,7 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
   // Allow command, deny network -> run reaches ready, HTTP check reports POLICY_DENIED, context-provider lists active run!
   await writeFile(policyFlagFile, 'deny-net');
   const stop = new AbortController();
-  const ready = Promise.withResolvers();
+  const ready = Promise.withResolvers<Started>();
   const running = runWorkloads(
     { tree: f.tree, machine: f.machine },
     authority,
@@ -481,7 +493,9 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
       { store: f.runs },
     );
     assert.equal(ctxReply.ok, true);
+    assert.ok('items' in ctxReply.result);
     assert.equal(ctxReply.result.items.length, 1);
+    assert.ok(ctxReply.result.items[0]);
     assert.equal(ctxReply.result.items[0].id, 'sbx-active-runs');
     assert.match(ctxReply.result.items[0].markdown, new RegExp(started.id));
 
@@ -499,23 +513,23 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
       {
         input: JSON.stringify({ spi: '0.2', id: 'cli-1', contract: 'context-provider@1', op: 'collect', params: { workspaceRoot: f.tree } }) + '\n',
         encoding: 'utf8',
-        env: { PATH: process.env.PATH, HARNESS_SPI_HOME: f.spiHome },
+        env: { PATH: process.env['PATH'], HARNESS_SPI_HOME: f.spiHome },
       },
     );
     assert.equal(cliCtx.status, 0, cliCtx.stderr);
-    const parsedCliCtx = JSON.parse(cliCtx.stdout.trim());
-    assert.equal(parsedCliCtx.ok, true);
-    assert.match(parsedCliCtx.result.items[0].markdown, new RegExp(started.id));
+    const parsedCliCtx = json(cliCtx.stdout.trim());
+    assert.equal(field(parsedCliCtx,'ok'), true);
+    assert.match(textField(parsedCliCtx,'result','items',0,'markdown'), new RegExp(started.id));
 
     // Check fails with POLICY_DENIED when network guard denies
     const deniedChecks = await checkRun({ store: f.runs, tree: f.tree, id: started.id });
-    assert.equal(deniedChecks.checks[0].status, 'failed');
-    assert.equal(deniedChecks.checks[0].code, 'POLICY_DENIED');
+    assert.equal(deniedChecks.checks[0]?.status, 'failed');
+    assert.equal(deniedChecks.checks[0]?.code, 'POLICY_DENIED');
 
     // Flip network guard to allow -> check passes, proving the workload received VAULT_KEY in memory!
     await writeFile(policyFlagFile, 'allow');
     const passedChecks = await checkRun({ store: f.runs, tree: f.tree, id: started.id });
-    assert.equal(passedChecks.checks[0].status, 'passed');
+    assert.equal(passedChecks.checks[0]?.status, 'passed');
   } finally {
     stop.abort();
     await running.catch(() => {});
@@ -523,15 +537,16 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
   }
 
   // Verify agent-messaging@1 received notifications without any secret values
+  const event = { type: 'status', run: 'test-run', generation: 2, to: 'ready', reason: secretLiteral } as const;
   await publishRunNotification({
-    event: { type: 'status', run: 'test-run', generation: 2, to: 'ready', reason: secretLiteral },
+    event,
     root: f.tree,
     machine: f.machine,
   });
   const sentMessages = await readFile(msgLog, 'utf8');
   assert.match(sentMessages, /room:\/\/sandbox-watch/);
   assert.equal(sentMessages.includes(secretLiteral), false);
-  assert.deepEqual(sentMessages.trim().split('\n').map(line => JSON.parse(line)).find(item => item.correlationId === 'test-run:2'), {
+  assert.deepEqual(sentMessages.trim().split('\n').map(line => json(line)).find(item => field(item, 'correlationId') === 'test-run:2'), {
     to: 'room://sandbox-watch', body: 'Sandbox run test-run moved to ready.', correlationId: 'test-run:2',
   });
   await f.registerProvider('agent-messaging@1', 'fake-bus', {
@@ -559,9 +574,9 @@ test('4 & 5 & 6: secret-provider@0.1, policy-guard@1, agent-messaging@1, and con
   assert.ok(status.contracts.some((c) => c.contract === 'context-provider@1' && c.role === 'provider'));
 });
 
-test('enabled policy requires applicable coverage and canonical decisions', async (t) => {
+void test('enabled policy requires applicable coverage and canonical decisions', async (t) => {
   const f = await makeSpiFixture(t);
-  const options = { root: f.tree, machine: f.machine, executable: '/bin/echo', url: 'http://127.0.0.1:8181' };
+  const options = { root: f.tree, machine: f.machine, step: 'fixture', executable: '/bin/echo', url: 'http://127.0.0.1:8181' };
   await f.writeSettings('spi:\n  policyGuard: true\n');
   await assert.rejects(enforceNetworkPolicy(options), { code: 'POLICY_UNAVAILABLE' });
   await f.registerProvider('policy-guard@1', 'command', {
@@ -575,7 +590,7 @@ test('enabled policy requires applicable coverage and canonical decisions', asyn
   await assert.rejects(enforceNetworkPolicy(options), { code: 'POLICY_DENIED' });
 });
 
-test('incomplete scan, redaction and secret results stop enabled operations', async (t) => {
+void test('incomplete scan, redaction and secret results stop enabled operations', async (t) => {
   const f = await makeSpiFixture(t);
   const options = { root: f.tree, machine: f.machine };
   await f.writeSettings('spi:\n  dlp: true\n  secrets: true\n');
