@@ -1,12 +1,16 @@
+import type { Endpoint } from './contracts.ts';
+interface Target extends Endpoint { current(): boolean; failure(): string | undefined }
+import type { Context } from './contracts.ts';
+import { compiled } from '../probes.ts';
 import { RunError } from '../errors.ts';
 import { listenerTLS, privateOutput } from '../exports.ts';
 import { startGateway } from '../gateway.ts';
-import { startProcess, waitCommand } from './commands.js';
-import { inspectPublication, nativeOwnershipFailure } from './readiness.js';
+import { startProcess, waitCommand } from './commands.ts';
+import { inspectPublication, nativeOwnershipFailure } from './readiness.ts';
 
 const forwardAge = 2_000;
 
-export async function endpointFor(ctx, id, maxAge = forwardAge) {
+export async function endpointFor(ctx: Context, id: string, maxAge = forwardAge): Promise<Target | undefined> {
   const { live, endpoints, signal } = ctx;
   const current = live.get(id);
   const endpoint = endpoints.get(id)?.find(({ protocol }) => protocol === 'tcp');
@@ -27,13 +31,14 @@ export async function endpointFor(ctx, id, maxAge = forwardAge) {
   return { ...endpoint, current: stillCurrent, failure: () => current.ownershipFailure?.code };
 }
 
-export async function launchListeners(ctx) {
+export async function launchListeners(ctx: Context): Promise<void> {
   const { plan, signal, tmp, values, root, listeners, run, routeTargets } = ctx;
   for (const listener of plan.instance.listeners) {
     signal.throwIfAborted();
     const { id, tls, location } = listener;
     let output;
-    if (tls.provider) {
+    if (tls !== 'off' && tls.provider) {
+      if (!compiled(tls.provider.argv)) throw new RunError('TLS_PROVIDER', 'Missing compiled certificate provider.');
       output = await privateOutput(tmp, 'tls');
       const provider = { id, location, cwd: '.', environment: [] };
       const handle = await startProcess(ctx, provider, 'certificateProvider', values.argv(tls.provider.argv, provider),
@@ -44,6 +49,6 @@ export async function launchListeners(ctx) {
     }
     const material = await listenerTLS(listener, root, output);
     listeners.set(id, await startGateway(listener, plan.routes, run, material,
-      (target) => endpointFor(ctx, routeTargets.get(target)), signal));
+      (target) => endpointFor(ctx, routeTargets.get(target) ?? target), signal));
   }
 }

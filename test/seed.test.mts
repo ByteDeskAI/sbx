@@ -1,3 +1,4 @@
+import type { Attempt, Publication } from '../src/run/docker-contracts.ts';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { checkRun } from '../src/run/checks.ts';
 import { readRunLog } from '../src/run/logs.ts';
-import { runWorkloads } from '../src/run/runtime.js';
+import { runWorkloads } from '../src/run/runtime.ts';
 import type { TestContext } from 'node:test';
 import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
 import type { Report } from '../src/seed/contracts.ts';
@@ -187,6 +188,9 @@ function fakeEngine() {
   Object.assign(model[5], { kind: 'p', foreignDescendant: true });
   model[7].foreignKeys = [fk(['token'], 'filled', ['token'])];
   const engine = {
+    type: 'fake',
+    logs: async () => '',
+    state: async () => ({running:true, exitCode:0}),
     identify: async () => 'fake:owned',
     image: async () => ({ id: 'image', volumes: [] }),
     plan: async (requests: SeedRequest[]) => requests.map((request) => ({ ...request, sealed: ['argv', 'env', 'health'] })),
@@ -196,9 +200,9 @@ function fakeEngine() {
       return { id };
     },
     inspect: async (_kind: string, id: string) => objects.get(id) ?? null,
-    start: async (_id: string): Promise<object[]> => [],
+    start: async (_id: string): Promise<Publication[]> => [],
     remove: async (_kind: string, id: string) => { objects.delete(id); },
-    async exec(id: string, expected: { id: string; labels: object }, argv: string[], _command: Parameters<Execute>[1]): Promise<ExecutionOutput> {
+    async exec(id: string, expected: { id: string; labels: object }, argv: string[], _command?: Attempt): Promise<ExecutionOutput> {
       const object = objects.get(id);
       assert.ok(object?.request.env);
       assert.equal(object.id, expected.id);
@@ -371,7 +375,9 @@ async function heldSeed(t: TestContext) {
   const reached = Promise.withResolvers<void>();
   const answer = Promise.withResolvers<void>();
   let calls = 0;
-  engine.exec = async (_id, _expected, _argv, { signal }) => {
+  engine.exec = async (_id, _expected, _argv, options) => {
+    const signal = options?.signal;
+    assert.ok(signal);
     const reply = (data: object | boolean) => ({ code: 0, stdout: JSON.stringify(data), stderr: '' });
     if (calls++ === 0) return reply([table('stones', [column('token', 'int4')], { oid: 40, kind: 'r' })]);
     const aborted = Promise.withResolvers<never>();

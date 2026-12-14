@@ -103,7 +103,7 @@ export interface Observation extends Created {
 export interface Execution { stdout: string; stderr: string }
 export interface Exit extends Execution { code: number }
 export interface Attempt { timeoutMs?: number; signal?: AbortSignal }
-export interface State { running: boolean; exitCode: number; health: string | undefined }
+export interface State { running: boolean; exitCode: number; health?: string | undefined }
 export interface DockerApi {
   type: EngineName;
   close(): void;

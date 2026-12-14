@@ -9,16 +9,6 @@ src/agent/index.js
 src/agent/suggest.js
 src/run/cli.js
 src/run/doctor.js
-src/run/runtime.js
-src/run/stages/builds.js
-src/run/stages/checks.js
-src/run/stages/commands.js
-src/run/stages/context.js
-src/run/stages/jobs.js
-src/run/stages/lifecycle.js
-src/run/stages/listeners.js
-src/run/stages/readiness.js
-src/run/stages/start.js
 test/acp-enhance.test.js
 test/agent.test.js
 test/commands.test.js
