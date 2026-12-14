@@ -485,6 +485,7 @@ void test('a runtime plug-in is selected through settings, and plugin test runs 
   assert.deepEqual(review.providers?.runtime, { type: 'sample-runtime', version: '0.1.0', instance: 'sample-runtime' });
   await enrollTrust({ tree: box.tree }, authority, review.reviewId);
   assert.equal(approved(await checkTrust({ tree: box.tree }, authority)).approved, true);
+  assert.ok(bound.plugins[0]);
   await assert.rejects(checkTrust({ tree: box.tree }, { ...authority, plugins: [{ ...bound.plugins[0], sha256: '0'.repeat(64) }] }),
     { code: 'TRUST_PLUGIN' });
 });
