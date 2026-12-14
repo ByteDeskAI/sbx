@@ -168,4 +168,4 @@ jobs:
             echo "SBX_TEST_JSONNET=$tools/jsonnet/jsonnet"
             echo "SBX_TEST_PKL=$tools/pkl/pkl"
           } >> "$GITHUB_ENV"
-      - run: node --test test/frontends.test.js test/examples.test.js
+      - run: node --test test/frontends.test.mts test/examples.test.js

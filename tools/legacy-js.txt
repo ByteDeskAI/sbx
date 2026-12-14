@@ -2,14 +2,12 @@ test/control.test.js
 test/engine-options.test.js
 test/examples.test.js
 test/fixtures/procfile-app/server.js
-test/frontends.test.js
 test/init-detect.test.js
 test/journal.test.js
 test/mount.test.js
 test/ownership.test.js
 test/package.test.js
 test/ports.test.js
-test/recipes.test.js
 test/runtime.test.js
 test/state.test.js
 test/trust.test.js

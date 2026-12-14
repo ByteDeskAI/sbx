@@ -3121,7 +3121,7 @@ systemd, because Podman runs health checks from systemd timers. The
 | `SBX_TEST_DOCKER=1` | `SBX_TEST_DOCKER_SOCKET`, default `/var/run/docker.sock` | `test/docker.test.mts`, `test/conformance.test.mts`, `test/seed.test.mts`, `test/seeders.test.mts` | Docker Engine 28+, or Docker Desktop with Engine 28+. `busybox:1.37`. For the seeders: `mysql:8.4`, `mariadb:11.8` and `keinos/sqlite3:latest`, or the images named by `SBX_TEST_MYSQL_IMAGE`, `SBX_TEST_MARIADB_IMAGE` and `SBX_TEST_SQLITE_IMAGE`. |
 | `SBX_TEST_PODMAN=1` | `SBX_TEST_PODMAN_SOCKET`, required | `test/conformance.test.mts`, `test/podman.test.mts` | Linux, beside a Podman 6.2+ service. `busybox:1.37`. |
 | `SBX_TEST_KUBERNETES=1` | `SBX_TEST_KUBECTL` and `SBX_TEST_KUBE_CONTEXT`, required. `SBX_TEST_KUBECONFIG`, optional. | `test/kubernetes.test.mts`, `test/conformance.test.mts` | A local cluster with `busybox:1.37` on its nodes. |
-| `SBX_TEST_CUE`, `SBX_TEST_JSONNET`, `SBX_TEST_PKL` | Each is the absolute path of that evaluator. | The real-evaluator cases of `test/frontends.test.js` | CUE v0.18.0, go-jsonnet v0.22.0 or Pkl 0.33.1 are the tested versions. |
+| `SBX_TEST_CUE`, `SBX_TEST_JSONNET`, `SBX_TEST_PKL` | Each is the absolute path of that evaluator. | The real-evaluator cases of `test/frontends.test.mts` | CUE v0.18.0, go-jsonnet v0.22.0 or Pkl 0.33.1 are the tested versions. |
 
 ```sh
 SBX_TEST_DOCKER=1 node --test test/docker.test.mts
@@ -3139,7 +3139,7 @@ SBX_TEST_KUBERNETES=1 SBX_TEST_KUBECTL=/usr/local/bin/kubectl SBX_TEST_KUBE_CONT
 # SBX_TEST_KUBECONFIG=/abs/kubeconfig selects a kubeconfig other than ~/.kube/config
 
 SBX_TEST_CUE=/opt/homebrew/bin/cue SBX_TEST_JSONNET=/opt/homebrew/bin/jsonnet \
-  SBX_TEST_PKL=/opt/homebrew/bin/pkl node --test test/frontends.test.js
+  SBX_TEST_PKL=/opt/homebrew/bin/pkl node --test test/frontends.test.mts
 ```
 
 The Docker test uses the preloaded image, checks the gateway and the direct
