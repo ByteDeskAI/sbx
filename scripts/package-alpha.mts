@@ -22,7 +22,7 @@ async function build(directory: string): Promise<void> {
     const { filename, version } = archiveMetadata(packed.stdout);
     const tarball = join(scratch, filename);
     const sha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
-    const command = ['--test', 'test/package.test.js'];
+    const command = ['--test', 'test/package.test.mts'];
     const verification = spawnSync(process.execPath, command, {
       cwd: root,
       env: { ...localEnv(scratch), SBX_TEST_TARBALL: tarball },

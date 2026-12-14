@@ -7,14 +7,14 @@ import {
   darwinListenerPids, evidenceSource, evidenceSources, linuxListenerInodes, linuxOwnership, listenerVerifier,
 } from '../src/run/ownership.ts';
 
-test('Linux listener tables retain all loopback, wildcard and mapped sockets', () => {
+void test('Linux listener tables retain all loopback, wildcard and mapped sockets', () => {
   const port = 53147;
-  const endpoint = (address, number) => {
+  const endpoint = (address: string, number: number) => {
     const bytes = Buffer.from(address, 'hex');
     if (endianness() === 'LE') bytes.swap32();
     return bytes.toString('hex') + ':' + number.toString(16).toUpperCase().padStart(4, '0');
   };
-  const table = (rows) => [
+  const table = (rows: [string,string,number?,string?][]) => [
     '  sl  local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode',
     ...rows.map(([address, inode, number = port, state = '0A'], i) =>
       `${i}: ${endpoint(address, number)} ${'0'.repeat(address.length)}:0000 ${state} 0:0 0:0 0 1000 0 ${inode}`),
@@ -34,7 +34,7 @@ test('Linux listener tables retain all loopback, wildcard and mapped sockets', (
   assert.throws(() => linuxListenerInodes('', port, false));
 });
 
-test('Linux ownership resolves listener inodes to the guarded group and rechecks every socket', async (t) => {
+void test('Linux ownership resolves listener inodes to the guarded group and rechecks every socket', async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'workbench-proc-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const guard = 100;
@@ -43,8 +43,8 @@ test('Linux ownership resolves listener inodes to the guarded group and rechecks
   const child = 102;
   const address = endianness() === 'LE' ? '0100007F' : '7F000001';
   const header = '  sl  local_address rem_address st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n';
-  const row = (address, inode) => `0: ${address}:CF9B ${'0'.repeat(address.length)}:0000 0A 0:0 0:0 0 1000 0 ${inode}\n`;
-  async function task(id, parent, group) {
+  const row = (address: string, inode: number) => `0: ${address}:CF9B ${'0'.repeat(address.length)}:0000 0A 0:0 0:0 0 1000 0 ${inode}\n`;
+  async function task(id: number, parent: number, group: number): Promise<void> {
     await mkdir(join(directory, String(id), 'fd'), { recursive: true });
     await writeFile(join(directory, String(id), 'stat'),
       `${id} (node ) worker) S ${parent} ${group} ${group} ${'0 '.repeat(15)}1234 0\n`);
@@ -61,7 +61,7 @@ test('Linux ownership resolves listener inodes to the guarded group and rechecks
   await symlink('socket:[10]', join(directory, String(child), 'fd', '3'));
   await symlink('socket:[11]', join(directory, '105', 'fd', '3'));
 
-  const candidates = new Set();
+  const candidates = new Set<number>();
   const verify = () => linuxOwnership({ guard, monitor, pid }, 53147, AbortSignal.timeout(2_000), candidates, directory);
   assert.equal(await verify(), true);
   assert.deepEqual([...candidates], [child]);
@@ -70,11 +70,27 @@ test('Linux ownership resolves listener inodes to the guarded group and rechecks
   await writeFile(tcp4, header + row(address, 10));
   await writeFile(tcp6, header + row('0'.repeat(32), 11));
   assert.equal(await verify(), false);
+  await writeFile(tcp6, header);
+  await writeFile(tcp4, header);
+  assert.equal(await verify(), false);
+  await writeFile(tcp4, header + row(address, 10));
+  candidates.add(999);
+  await rm(join(directory,String(child),'fd'),{recursive:true});
+  assert.equal(await verify(),false);
+  await task(guard,1,guard);
+  await assert.rejects(verify,/Incomplete/);
+  const stat = join(directory, String(guard), 'stat');
+  await writeFile(stat,'invalid');
+  await assert.rejects(verify,/Incomplete/);
+  await writeFile(stat,'x'.repeat(4097));
+  await assert.rejects(verify,/Incomplete/);
+  await rm(stat);
+  await assert.rejects(verify,/Incomplete/);
   await rm(tcp6);
   await assert.rejects(verify, { code: 'ENOENT' });
 });
 
-test('macOS listener snapshots cover both address families and preserve every eligible socket', () => {
+void test('macOS listener snapshots cover both address families and preserve every eligible socket', () => {
   assert.deepEqual(darwinListenerPids(`,state,
 dial.102,,
 tcp4 127.0.0.1:53147<->*:*,Listen,
@@ -90,14 +106,14 @@ tcp4 127.0.0.1:53147<->127.0.0.1:53149,Established,
   assert.throws(() => darwinListenerPids(',state,\ntcp4 *.53147<->*.*,Listen,', 53147));
 });
 
-test('a successful observation is reused only within the age the caller allows', async () => {
+void test('a successful observation is reused only within the age the caller allows', async () => {
   let reads = 0;
   let owned = true;
   let at = 0;
   const verify = listenerVerifier(async () => { reads++; return owned; }, () => at);
-  const child = { closed: false, guard: 2, pid: 3, identity: { pid: 1 } };
+  const child: Parameters<ReturnType<typeof listenerVerifier>>[0] = { closed: false, guard: 2, pid: 3, identity: { pid: 1 } };
   const signal = AbortSignal.timeout(2_000);
-  const observe = async (port, maxAge) => [await verify(child, port, signal, maxAge), reads];
+  const observe = async (port: number, maxAge?: number) => [await verify(child, port, signal, maxAge), reads];
   assert.deepEqual(await observe(5, 2_000), [true, 1]);
   at = 1_999;
   assert.deepEqual(await observe(5, 2_000), [true, 1]);
@@ -114,7 +130,7 @@ test('a successful observation is reused only within the age the caller allows',
   assert.deepEqual(await observe(6, 2_000), [false, 7]);
 });
 
-test('ownership evidence comes from a registered source for the platform', () => {
+void test('ownership evidence comes from a registered source for the platform', () => {
   assert.deepEqual(evidenceSources.types(), ['darwin', 'linux']);
   assert.equal(evidenceSource('linux'), linuxOwnership);
   assert.notEqual(evidenceSource('darwin'), linuxOwnership);
@@ -122,15 +138,50 @@ test('ownership evidence comes from a registered source for the platform', () =>
   assert.throws(() => evidenceSources.get('windows'), { code: 'PROVIDER_UNKNOWN' });
 });
 
-test('overlapping listener requests share evidence only for the same port', async () => {
-  const reads = [];
+void test('overlapping listener requests share evidence only for the same port', async () => {
+  const reads: number[] = [];
   const verify = listenerVerifier(async (_handle, port) => {
     reads.push(port);
     return port === 1234;
   });
-  const child = { closed: false, guard: 2, pid: 3, identity: { pid: 1 } };
+  const child: Parameters<ReturnType<typeof listenerVerifier>>[0] = { closed: false, guard: 2, pid: 3, identity: { pid: 1 } };
   const signal = AbortSignal.timeout(2000);
   assert.deepEqual(await Promise.all([1234, 1235, 1234].map((port) => verify(child, port, signal))),
     [true, false, true]);
   assert.deepEqual(reads, [1234, 1235]);
+});
+
+void test('listener snapshots reject unparseable rows and excessive evidence', () => {
+  const prefix = ',state,\napp.42,,\n';
+  for (const row of ['bad,Listen,','tcp4 broken,Listen,','tcp6 []:80<->*:*,Listen,',
+    'tcp4 name:80<->*:*,Listen,','tcp4 *:80<->*:*,Listen,\n'.repeat(257)]) {
+    assert.throws(() => darwinListenerPids(prefix+row,80), /Incomplete/);
+  }
+  assert.throws(() => darwinListenerPids('',80), /Incomplete/);
+  assert.deepEqual(darwinListenerPids(prefix+'tcp4 192.0.2.1:80<->*:*,Listen,',80),[]);
+  const header = 'sl local_address remote_address st\n';
+  for (const row of ['0: ABC','0: 00000000:XXXX 0 0A','0: 00000000:0050 0 XX']) {
+    assert.throws(() => linuxListenerInodes(header+row,80,false),/Incomplete/);
+  }
+});
+
+void test('aborted observers and failed evidence refreshes cannot confirm a listener', async () => {
+  const child = {closed:false,guard:2,pid:3,identity:{pid:1}};
+  const signal = AbortSignal.timeout(2000);
+  const controller = new AbortController();
+  let calls = 0;
+  const verify = listenerVerifier(() => {
+    calls++;
+    if (calls === 2) return Promise.reject(new Error('no evidence'));
+    return Promise.resolve(true);
+  }, () => 0);
+  const owner = verify(child,80,signal);
+  const shared = verify(child,80,controller.signal);
+  controller.abort();
+  assert.equal(await owner,true);
+  assert.equal(await shared,false);
+  await assert.rejects(verify(child,80,signal),/no evidence/);
+  assert.equal(await verify(child,80,signal,1000),true);
+  assert.equal(calls,3);
+  assert.equal(await verify(child,80,controller.signal,1000),false);
 });

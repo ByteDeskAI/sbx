@@ -66,16 +66,16 @@ export interface Values {
   tree?: string;
   'harness-or-first-available'?: string[];
 }
-export interface CommandInput {
+export interface CommandInput<Printed = CommandResult> {
   readonly launcher: string | undefined;
   readonly machine: Machine | undefined;
   readonly out: Write;
-  readonly print: (result: CommandResult) => void;
+  readonly print: (result: Printed) => void;
   readonly values: Values;
   readonly positionals: string[];
 }
 export type Action = Command<CommandInput, CommandResult>;
-type Commands = CommandCatalog<Action>;
+export type Commands<Printed, Result> = CommandCatalog<Command<CommandInput<Printed>, Result>>;
 
 function flags(value: Record<string, Parsed>): value is Values {
   return ['help', 'version', 'json', 'detect', 'suggest', 'watch', 'acp', 'write', 'all', 'apply', 'explain', 'env-templates'].every(key =>
@@ -88,7 +88,7 @@ function flags(value: Record<string, Parsed>): value is Values {
     });
 }
 
-export const usageText = (registry: Commands): string => `Usage:
+export const usageText = <Printed, Result>(registry: Commands<Printed, Result>): string => `Usage:
 ${registry.list().flatMap(({ usage }) => usage).map((line) => `  ${commandName} ${line}`).join('\n')}
 
 Grant store defaults to ~/.${commandName}-grants. Run store defaults to ~/.${commandName}-runs.
@@ -110,7 +110,7 @@ const shared: ParseArgsOptionsConfig = {
 const sharedNames = new Set(['json', 'acp', 'harness', 'harness-or-first-available', 'prompt']);
 const acpDisallowedTypes = new Set(['up', 'trust', 'logins']);
 
-function validAcpFlags(command: Action | null, values: Values, positionals: readonly string[]): boolean {
+function validAcpFlags<Printed, Result>(command: Command<CommandInput<Printed>, Result> | null, values: Values, positionals: readonly string[]): boolean {
   const hasAcp = values.acp === true;
   const hasPrompt = values.prompt !== undefined;
   const hasHarness = values.harness !== undefined;
@@ -138,7 +138,7 @@ function validAcpFlags(command: Action | null, values: Values, positionals: read
   return true;
 }
 
-function cleanCommandValues(command: Action, values: Values): Values {
+function cleanCommandValues<Printed, Result>(command: Command<CommandInput<Printed>, Result>, values: Values): Values {
   const copy = { ...values };
   delete copy.acp;
   delete copy.prompt;
@@ -149,7 +149,7 @@ function cleanCommandValues(command: Action, values: Values): Values {
   return copy;
 }
 
-function accepts(command: Action, values: Values, positionals: readonly string[]): boolean {
+function accepts<Printed, Result>(command: Command<CommandInput<Printed>, Result>, values: Values, positionals: readonly string[]): boolean {
   if (!validAcpFlags(command, values, positionals)) return false;
   const { min = 0, max = min } = command.positionals ?? {};
   const commandValues = cleanCommandValues(command, values);
@@ -161,10 +161,10 @@ function accepts(command: Action, values: Values, positionals: readonly string[]
 
 // Runs one command line against the registry and returns the process exit code. A command's
 // positionals are the words after its name. A command that streams writes its own lines with `out`.
-export async function dispatch(registry: Commands, argv: string[],
+export async function dispatch<Printed, Result extends object | undefined>(registry: Commands<Printed, Result>, argv: string[],
   { launcher, machine, out = console.log, err = console.error }: DispatchOptions = {}): Promise<number> {
   const usage = usageText(registry);
-  let command: Action | undefined;
+  let command: Command<CommandInput<Printed>, Result> | undefined;
   try {
     const options: ParseArgsOptionsConfig = {};
     for (const entry of registry.list()) Object.assign(options, entry.options);

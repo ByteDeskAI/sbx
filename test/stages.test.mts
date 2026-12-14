@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 
-const lines = async (url) => (await readFile(url, 'utf8')).trimEnd().split('\n').length;
+const lines = async (url: URL) => (await readFile(url, 'utf8')).trimEnd().split('\n').length;
 
-test('the run runtime stays a short list of steps over small stage modules', async () => {
+void test('the run runtime stays a short list of steps over small stage modules', async () => {
   const runtime = new URL('../src/run/runtime.ts', import.meta.url);
   const stages = new URL('../src/run/stages/', import.meta.url);
   assert.ok(await lines(runtime) < 200, 'src/run/runtime.ts has 200 lines or more');

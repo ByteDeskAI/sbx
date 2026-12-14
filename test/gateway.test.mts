@@ -412,6 +412,20 @@ void test('preflight refuses a build output that contains listener TLS files', a
   assert.deepEqual(await readdir(f.store), []);
 });
 
+// The reader validates the first visible file. Publish only complete JSON.
+function issuerScript(values: { pass: string } | { number: string }): string {
+  return `
+    const { writeFileSync, renameSync } = require('node:fs');
+    const target = process.env.SBX_FIXTURE_EXPORTS;
+    const pending = target + '.pending';
+    const values = ${JSON.stringify(values)};
+    writeFileSync(pending, JSON.stringify(values), { mode: 0o600 });
+    renameSync(pending, target);
+    if (values.pass) console.log(values.pass);
+    setInterval(() => {}, 1_000);
+  `;
+}
+
 void test('bounded checks use owned identities and fixture exports without exposing synthetic credentials', async (t) => {
   const f = await fixture(t, {
     services: {
@@ -431,11 +445,7 @@ void test('bounded checks use owned identities and fixture exports without expos
       timed: { argv: [process.execPath, 'wait.cjs'], timeoutMs: 250 },
     },
   }, {
-    'issuer.cjs': `
-      require('node:fs').writeFileSync(process.env.SBX_FIXTURE_EXPORTS, JSON.stringify({ pass: 'invented-violet-pass' }));
-      console.log('invented-violet-pass');
-      setInterval(() => {}, 1_000);
-    `,
+    'issuer.cjs': issuerScript({ pass: 'invented-violet-pass' }),
     'signed.cjs': `
       fetch(process.env.DIAL_ORIGIN + '/auth', { headers: { authorization: 'Bearer ' + process.env.DIAL_PASS } })
         .then(async (res) => {
@@ -479,10 +489,7 @@ void test('invalid fixture exports stop consumers before launch', async (t) => {
       issuer: { run: 'native', workload: {}, argv: [process.execPath, 'issuer.cjs'],
         outputs: { number: { type: 'number', from: ref('fixture.number') } } },
     },
-  }, { 'issuer.cjs': `
-    require('node:fs').writeFileSync(process.env.SBX_FIXTURE_EXPORTS, '{"number":"wrong"}');
-    setInterval(() => {}, 1_000);
-  ` });
+  }, { 'issuer.cjs': issuerScript({ number: 'wrong' }) });
   const stopped = await f.start().closed;
   assert.equal(stopped.code, 1, stopped.stderr);
   const { error } = failure(JSON.parse(stopped.stderr));
