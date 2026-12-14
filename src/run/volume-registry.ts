@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { identityDecoder, runId, volumeId } from '../domain/identity.ts';
-import { digest } from '../trust/identity.js';
+import { digest } from '../trust/identity.ts';
 import { RunError } from './errors.ts';
 
 export interface VolumeScope {

@@ -11,8 +11,8 @@ import {
 import {
   deny, digest, executableIdentity, identifyCheckout, outsideCheckouts, ownedDirectory, resolveExecutableDirectory,
   sameIdentity, verifyLocation,
-} from './identity.js';
-import { packageHash } from './package.js';
+} from './identity.ts';
+import { packageHash } from './package.ts';
 import { openGrantStore as openStore, readGrant, removeGrant, saveGrant } from '../store/index.js';
 
 const version = 1;

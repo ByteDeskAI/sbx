@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, open, rename, rm, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { readText } from '../files.ts';
-import { deny, digest, operatorId, outsideCheckouts, ownedDirectory, sameIdentity } from './identity.js';
+import { deny, digest, operatorId, outsideCheckouts, ownedDirectory, sameIdentity } from './identity.ts';
 
 export async function openStore(path, roots) {
   const store = await ownedDirectory(path, 'TRUST_STORE');

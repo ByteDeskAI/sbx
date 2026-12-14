@@ -340,11 +340,13 @@ async function responseFixture(t: TestContext) {
   t.after(() => rm(base, { recursive: true, force: true }));
   const socket = join(base, 's');
   const routes = new Map<string, EngineReply>();
+  const deletes: string[] = [];
   const calls: string[] = [];
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://fixture.invalid');
     const path = url.pathname.slice('/v1.48'.length);
     calls.push(path);
+    if (request.method === 'DELETE') deletes.push(path);
     const reply = routes.get(path);
     request.resume();
     if (!reply) { response.writeHead(404).end(); return; }
@@ -372,7 +374,7 @@ async function responseFixture(t: TestContext) {
   });
   const respond = (path: string, value: EngineReply['value'], status = 200) => { routes.set(path, { value, status }); };
   respond('/containers/json', [{ Id: id, State: 'running', Labels: expected.labels, Ports: null }]);
-  return { api, calls, respond, id, expected, execId, stream };
+  return { api, calls, deletes, respond, id, expected, execId, stream };
 }
 
 function frame(channel: number, text: string): Buffer {
@@ -476,4 +478,22 @@ void test('Docker exec validates stream framing, completion identity and cancell
   await assert.rejects(execute(), { code: 'ENGINE_EXEC_START' });
   stream.status = 409;
   await assert.rejects(execute(), { code: 'ENGINE_OPERATION' });
+});
+
+void test('a removed volume that reappears without its marks cannot be deleted by retrying cleanup', async t => {
+  const { api, respond, deletes } = await responseFixture(t);
+  const id = 'workbench-run-' + 'a'.repeat(36) + '-' + 'b'.repeat(36);
+  const path = '/volumes/' + id;
+  const expected = { id, stamp: 'initial', labels: { owner: 'fixture' } };
+  await api.remove('volume', id, expected);
+  const volume = { Name: id, CreatedAt: expected.stamp, Labels: expected.labels };
+  for (const change of [{ Labels: {} }, { Labels: null }, { CreatedAt: 'new' }, { Name: id.replace(/b$/, 'c') }]) {
+    respond(path, { ...volume, ...change });
+    await assert.rejects(api.remove('volume', id, expected), { code: 'OWNERSHIP_MISMATCH' });
+  }
+  for (const change of [{ Name: '' }, { CreatedAt: '' }, { CreatedAt: 1 }]) {
+    respond(path, { ...volume, ...change });
+    await assert.rejects(api.remove('volume', id, expected), { code: 'ENGINE_RESPONSE' });
+  }
+  assert.deepEqual(deletes, []);
 });

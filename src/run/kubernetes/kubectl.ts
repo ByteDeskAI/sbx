@@ -5,7 +5,7 @@ import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { DiscoveryError } from '../../errors.ts';
-import { executableIdentity } from '../../trust/identity.js';
+import { executableIdentity } from '../../trust/identity.ts';
 import { RunError } from '../errors.ts';
 
 export interface Settings { kubectl?: string; context?: string; kubeconfig?: string; namespacePrefix?: string }

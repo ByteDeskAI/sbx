@@ -1,33 +1,39 @@
+import type { BigIntStats } from 'node:fs';
+interface Snapshot { path: string; info: BigIntStats }
+interface Fingerprint extends Snapshot { row: [string, 'file', number, string] | [string, 'link', string] }
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, readlink } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { isWithin } from '../files.ts';
-import { deny } from './identity.js';
+import { deny } from './identity.ts';
 
 const contents = ['README.md', 'LICENSE', 'NOTICE.md', 'package.json', 'capabilities.json', 'bin', 'src', 'schema', 'node_modules'];
-const stable = (a, b) => a.dev === b.dev && a.ino === b.ino && a.ctimeNs === b.ctimeNs;
-const changed = () => deny('TRUST_LAUNCHER', 'The launcher package is incomplete or changed during verification.');
+const stable = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino && a.ctimeNs === b.ctimeNs;
+function changed(): never { return deny('TRUST_LAUNCHER', 'The launcher package is incomplete or changed during verification.'); }
 
-async function fileHash(path, info) {
+async function fileHash(path: string, info: BigIntStats): Promise<string> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = await file.stat({ bigint: true });
     if (!before.isFile() || !stable(info, before)) changed();
     const hash = createHash('sha256');
     if (before.size <= 1024n * 1024n) hash.update(await file.readFile());
-    else for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+    else for await (const chunk of file.createReadStream({ autoClose: false })) {
+      if (!Buffer.isBuffer(chunk)) throw new TypeError('Expected file bytes.');
+      hash.update(chunk);
+    }
     return hash.digest('hex');
   } finally {
     await file.close();
   }
 }
 
-export async function packageHash(root) {
+export async function packageHash(root: string): Promise<string> {
   const hash = createHash('sha256');
-  const files = [];
-  const directories = [];
-  async function scan(path) {
+  const files: string[] = [];
+  const directories: Snapshot[] = [];
+  async function scan(path: string): Promise<void> {
     const info = await lstat(path, { bigint: true });
     if (!info.isDirectory()) {
       files.push(path);
@@ -42,10 +48,10 @@ export async function packageHash(root) {
     }
   }
 
-  async function fingerprint(path) {
+  async function fingerprint(path: string): Promise<Fingerprint> {
     const name = relative(root, path);
     const info = await lstat(path, { bigint: true });
-    let row;
+    let row: Fingerprint['row'];
     if (info.isFile()) {
       row = [name, 'file', Number(info.mode & 0o777n), await fileHash(path, info)];
     } else if (info.isSymbolicLink() && name.startsWith('node_modules/')) {
@@ -77,7 +83,7 @@ export async function packageHash(root) {
     }
     return hash.digest('hex');
   } catch (error) {
-    if (['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP', 'EPERM'].includes(error.code)) changed();
+    if (error instanceof Error && 'code' in error && typeof error.code === 'string' && ['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP', 'EPERM'].includes(error.code)) changed();
     throw error;
   }
 }
