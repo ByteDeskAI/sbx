@@ -344,6 +344,9 @@ void test('a pod manifest never holds a host field or a privilege, for hostile r
   const other = 'ns/kube-system/' + randomUUID();
   const hostile = [
     { privileged: true }, { hostNetwork: true }, { pod: { spec: { hostPID: true } } }, { securityContext: { privileged: true } },
+    { network: { aliases: [] } }, { network: { id, aliases: 1 } }, { name: undefined },
+    { mounts: [{ target: '/data' }] }, { endpoints: [{ target: 80, protocol: 'tcp', host: '127.0.0.1', port: 0 }] },
+    { endpoints: [9999, 9998].map(port => ({ target: 80, protocol: 'tcp', host: '127.0.0.1', port })) },
     { network: { id: 'host', aliases: [] } }, { network: { id: 'kube-system', aliases: [] } }, { network: { id, aliases: ['Bad_Name'] } },
     { network: { id, aliases: ['lamp'], hostNetwork: true } }, { mounts: [{ volume: '/etc', target: '/host' }] },
     { mounts: [{ volume: claim, target: '/data', hostPath: '/' }] }, { mounts: [{ volume: claim, target: 'relative' }] },
@@ -364,7 +367,7 @@ void test('a pod manifest never holds a host field or a privilege, for hostile r
     await assert.rejects(negativeCases(engine).plan([{ ...workload(id), ...extra }]), coded('ENGINE_REQUEST'), JSON.stringify(extra));
   }
   for (const request of [named('network', { hostNetwork: true }), named('volume', { network: { id }, hostPath: '/' }),
-    named('volume'), named('volume', { network: { id: 'host' } }), { ...named('network'), kind: 'node' }]) {
+    named('volume'), named('volume', { network: {} }), named('volume', { network: { id: 'host' } }), { ...named('network'), kind: 'node' }]) {
     await assert.rejects(negativeCases(engine).plan([request]), coded('ENGINE_REQUEST'), JSON.stringify(request));
   }
   // An intent that the plan could not have made is refused before any call. Nothing is created.
@@ -373,6 +376,14 @@ void test('a pod manifest never holds a host field or a privilege, for hostile r
   assert.ok(good?.kind === 'workload' && goodNetwork?.kind === 'network');
   const edit = (change: (intent: Workload) => void) => { const copy = structuredClone(good); change(copy); return copy; };
   const forged = [
+    ...[undefined, '{', '[]', '{"bad":42}'].map(value => edit(intent => {
+      Object.assign(intent.pod.metadata.annotations, { 'io.sandbox/marks': value });
+    })),
+    ...[{ network: undefined }, { claims: [null] }, { services: null }, { services: [null] }, { pod: null },
+      { name: undefined }, { claims: null }].map(fields => ({ ...good, ...fields })),
+    edit(intent => { Object.assign(intent.container, { image: undefined }); }),
+    edit(intent => { Object.assign(intent.pod.metadata.annotations, { 'io.sandbox/marks': '{}' }); }),
+
     edit((intent) => { Object.assign(intent.pod.spec, { hostNetwork: true }); }), edit((intent) => { Object.assign(intent.pod.spec, { hostPID: true }); }),
     edit((intent) => { Object.assign(intent.pod.spec.volumes, { 0: { name: 'v0', hostPath: { path: '/' } } }); }),
     edit((intent) => { assert.ok(intent.pod.spec.volumes[0]); Object.assign(intent.pod.spec.volumes[0].persistentVolumeClaim, { claimName: 'other' }); }),
@@ -756,4 +767,65 @@ void test('pod state distinguishes readiness, terminal states and a disappeared 
   assert.equal(await missing.state(id, own), null);
   assert.equal(await missing.logs(id, own), '');
   await assert.rejects(missing.start(id, own), coded('OWNERSHIP_MISMATCH'));
+});
+
+void test('a missing run namespace or replaced claim blocks creation before any pod or alias write', async t => {
+  const f = await cluster(t);
+  const api = f.open();
+  const network = await make(api, named('network'));
+  const claim = await make(api, named('volume', { network }));
+  const ref = parseId('volume', claim.id);
+  const path = '/api/v1/namespaces/' + ref.namespace;
+  await f.update(state => {
+    lookup(state.objects, path + '/persistentvolumeclaims/' + ref.name).metadata.uid = randomUUID();
+  });
+  const before = (await f.calls('create')).length;
+  const refused = { code: 'OWNERSHIP_MISMATCH', refused: true };
+  await assert.rejects(make(api, workload(network.id, { mounts: [{ volume: claim.id, target: '/data' }] })), refused);
+  await f.update(state => { delete state.objects[path]; });
+  await assert.rejects(make(api, workload(network.id)), refused);
+  await assert.rejects(make(api, named('volume', { network })), refused);
+  assert.equal((await f.calls('create')).length, before);
+});
+
+void test('unusable marks cannot establish ownership and an invalid cluster identity is rejected', async t => {
+  const f = await cluster(t);
+  await f.update(state => { state.clusterUid = 'invalid'; });
+  await assert.rejects(f.open().identify(), coded('ENGINE_RESPONSE'));
+  await f.update(state => { state.clusterUid = randomUUID(); });
+  const api = f.open();
+  const request = named('network');
+  const { id } = await make(api, request);
+  const path = '/api/v1/namespaces/' + parseId('network', id).namespace;
+  for (const annotation of [undefined, 'null', '{', '{"absent":"value"}']) {
+    await f.update(state => {
+      Object.assign(lookup(state.objects, path).metadata, { annotations: { 'io.sandbox/marks': annotation } });
+    });
+    assert.deepEqual((await api.inspect('network', id))?.labels, {});
+    assert.deepEqual(await api.find('network', request.marks), []);
+    await assert.rejects(api.remove('network', id, expected(request, id)), coded('OWNERSHIP_MISMATCH'));
+  }
+  assert.equal((await f.calls('delete')).length, 0);
+});
+
+void test('Kubernetes distinguishes command exit codes from transport failures and a stopped pod', async t => {
+  const f = await cluster(t);
+  const api = f.open();
+  const network = await make(api, named('network'));
+  const request = workload(network.id, { endpoints: [], network: { id: network.id } });
+  const { id } = await make(api, request);
+  const own = expected(request, id);
+  await assert.rejects(api.exec(id, own, ['true']), coded('OWNERSHIP_MISMATCH'));
+  assert.equal((await f.calls('exec')).length, 0);
+  await api.start(id, own);
+  assert.deepEqual(await api.exec(id, own, ['fixture-exit']), { stdout: '', stderr: '', code: 4 });
+  await assert.rejects(api.exec(id, own, ['fixture-missing']), coded('OWNERSHIP_MISMATCH'));
+  await assert.rejects(api.exec(id, own, ['fixture-failure']), coded('ENGINE_OPERATION'));
+  const { namespace, name } = parseId('container', id);
+  await f.update(state => {
+    const pod = lookup(state.objects, '/api/v1/namespaces/' + namespace + '/pods/' + name);
+    Object.assign(pod.metadata, { deletionTimestamp: '2026-01-01T00:00:00Z' });
+  });
+  await assert.rejects(api.exec(id, own, ['true']), coded('OWNERSHIP_MISMATCH'));
+  assert.equal((await f.calls('exec')).length, 3);
 });
