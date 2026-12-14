@@ -663,7 +663,7 @@ void test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (
     [{ environment: [{ services: ['lamp'], bind: { A: ref('generated.Not_A_Name') } }] }, 'INVALID_REFERENCE'],
     [{ services: { lamp: { ...lamp, endpoint: { port: ref('generated.a') } } } }, 'INVALID_REFERENCE'],
     [{ services: { lamp: { ...lamp, mount: { path: '.', target: '/w' } } } }, 'INVALID_RUNNER_FIELD'],
-  ]) {
+  ] as const) {
     await detected(fields);
     await assert.rejects(compilePlan({ tree }), { code }, JSON.stringify(fields));
   }
