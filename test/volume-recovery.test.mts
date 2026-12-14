@@ -1,3 +1,4 @@
+import { newIdentity } from '../src/domain/identity.ts';
 import assert from 'node:assert/strict';
 import { execFile, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -8,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 import { volumeIntent, volumeKey, type VolumeRecord } from '../src/run/volume-registry.ts';
 
-const cli = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const cli = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const overlay = new URL('./fixtures/compatibility/sandbox.yaml', import.meta.url);
 type Interruption = 'lost reply before deletion' | 'lost reply after deletion' | 'crash after acknowledgement';
 interface CommandResult {
@@ -35,7 +36,7 @@ for (const interruption of ['lost reply before deletion', 'lost reply after dele
     await mkdir(runs, { mode: 0o700 });
     await copyFile(overlay, join(tree, 'sandbox.yaml'));
     const store = await openRunStore(runs, { initialize: true });
-    const storeId: unknown = store.id;
+    const storeId = store.id;
     assert.ok(typeof storeId === 'string');
     const volume: VolumeRecord = {
       version: 1, store: storeId, tree, profile: null, engine: 'docker:fixture', source: 'data',
@@ -46,11 +47,11 @@ for (const interruption of ['lost reply before deletion', 'lost reply after dele
     await store.withVolume(key, (journal) => journal.save(volume));
 
     // Both interrupted runs still reference the retained volume, but neither holds its lease.
-    const down = randomUUID();
-    const gc = randomUUID();
+    const down = newIdentity('run');
+    const gc = newIdentity('run');
     for (const id of [down, gc]) {
       await store.lock(id, () => store.save({
-        version: 1, id, storeId, tree, generation: randomUUID(), status: 'stopping', engine: volume.engine,
+        version: 1, id, storeId, tree, generation: newIdentity('generation'), status: 'stopping', engine: volume.engine,
         createdAt: 1, expiresAt: null, resources: [], processes: [], volumeKeys: [key],
       }), true);
     }

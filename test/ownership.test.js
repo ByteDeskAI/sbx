@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import {
   darwinListenerPids, evidenceSource, evidenceSources, linuxListenerInodes, linuxOwnership, listenerVerifier,
-} from '../src/run/ownership.js';
+} from '../src/run/ownership.ts';
 
 test('Linux listener tables retain all loopback, wildcard and mapped sockets', () => {
   const port = 53147;
@@ -120,4 +120,17 @@ test('ownership evidence comes from a registered source for the platform', () =>
   assert.notEqual(evidenceSource('darwin'), linuxOwnership);
   assert.equal(evidenceSource('freebsd'), evidenceSource('darwin'));
   assert.throws(() => evidenceSources.get('windows'), { code: 'PROVIDER_UNKNOWN' });
+});
+
+test('overlapping listener requests share evidence only for the same port', async () => {
+  const reads = [];
+  const verify = listenerVerifier(async (_handle, port) => {
+    reads.push(port);
+    return port === 1234;
+  });
+  const child = { closed: false, guard: 2, pid: 3, identity: { pid: 1 } };
+  const signal = AbortSignal.timeout(2000);
+  assert.deepEqual(await Promise.all([1234, 1235, 1234].map((port) => verify(child, port, signal))),
+    [true, false, true]);
+  assert.deepEqual(reads, [1234, 1235]);
 });

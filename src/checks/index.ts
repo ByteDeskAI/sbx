@@ -29,15 +29,15 @@ export const runnerType = (check: Check): string => check.runner ?? checkType(ch
 checkRunners.register({
   type: 'http',
   async run(check, { values, target, signal, run }) {
-    if (!('url' in check)) throw problem('CHECK_UNAVAILABLE', check.id);
-    return httpAssertion(check, values, target, signal, run);
+    if (!check.url) throw problem('CHECK_UNAVAILABLE', check.id);
+    return httpAssertion({...check, url: check.url}, values, target, signal, run);
   },
 });
 
 checkRunners.register({
   type: 'command',
   async run(check, { values, workloads, endpoint, start, wait }) {
-    if (!('argv' in check)) throw problem('CHECK_UNAVAILABLE', check.id);
+    if (!check.argv) throw problem('CHECK_UNAVAILABLE', check.id);
     const direct = new Set([...check.argv, ...Object.values(check.environment)].flatMap(refs)
       .flatMap(({ phase, target }) => phase === 'hostEndpoint' && target && workloads.get(target)?.run === 'native' ? [target] : []));
     for (const id of direct) {

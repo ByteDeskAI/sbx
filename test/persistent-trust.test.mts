@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { builtinProviders } from '../src/wiring/index.ts';
 
 void test('retention has a separate grant scoped to one project, profile and runtime binding', async (t) => {
@@ -16,7 +16,7 @@ void test('retention has a separate grant scoped to one project, profile and run
   await mkdir(tree);
   await mkdir(grantStore, { mode: 0o700 });
   const authority = {
-    grantStore, providers: builtinProviders(), launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)),
+    grantStore, providers: builtinProviders(), launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)),
   };
   const options = { tree, profile: 'local' };
   const denied = { code: 'TRUST_PERSISTENT_VOLUME' };

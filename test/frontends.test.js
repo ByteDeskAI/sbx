@@ -11,10 +11,10 @@ import { runTool } from '../src/frontends/host.ts';
 import { frontendFor, frontends } from '../src/frontends/index.ts';
 import { renderReport } from '../src/frontends/report.ts';
 import { compilePlan } from '../src/plan/compiler.ts';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const launcher = join(project, 'bin', 'sbx.js');
+const launcher = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'frontends');
 const types = ['cue', 'jsonnet', 'pkl'];
 // Real evaluators are optional. Each is an absolute path, and its cases skip when it is unset.

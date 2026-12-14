@@ -17,9 +17,9 @@ the root password, and names the `mysql` seeder. A seed job then fills the table
 These need no engine.
 
 ```sh
-./bin/sbx.js recipes --tree examples/09-repo-recipe-mysql-seeder
-./bin/sbx.js validate --tree examples/09-repo-recipe-mysql-seeder
-./bin/sbx.js plan --explain --tree examples/09-repo-recipe-mysql-seeder
+./bin/sbx.ts recipes --tree examples/09-repo-recipe-mysql-seeder
+./bin/sbx.ts validate --tree examples/09-repo-recipe-mysql-seeder
+./bin/sbx.ts plan --explain --tree examples/09-repo-recipe-mysql-seeder
 ```
 
 `recipes --tree` lists the repo recipe before the built-in ones and shows the match:

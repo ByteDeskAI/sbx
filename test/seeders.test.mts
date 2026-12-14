@@ -8,21 +8,21 @@ import { Ajv } from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
-import { runWorkloads } from '../src/run/runtime.js';
+import { runWorkloads } from '../src/run/runtime.ts';
 import type { TestContext } from 'node:test';
 import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
 import type { Report } from '../src/seed/contracts.ts';
 import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
 import * as mysql from '../src/seed/mysql.ts';
 import * as sqlite from '../src/seed/sqlite.ts';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import { planData, populateData } from './seed-contracts.ts';
 
 interface Input { database: string; seeder?: string; file?: string; schemas?: readonly string[]; user?: string; name?: string; tables?: object }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 type ExecuteOn = (argv: string[], command: Parameters<Execute>[1], item: Active) => Promise<ExecutionOutput>;
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const hostile = 'é"hi\'`\n\\! inert $$ ; -- /* 表';
 const leaked = 'invented-private-row';
 const reply = (...rows: unknown[]) => ({ code: 0, stdout: rows.map((row) => JSON.stringify(row)).join('\n') + '\n', stderr: '' });
@@ -508,7 +508,7 @@ void test('a run uses the seeder the plan chose, from a repo recipe or the overl
 // database container, found through the exact container ID in the run journal.
 const docker = { skip: process.env['SBX_TEST_DOCKER'] !== '1', timeout: 240_000 };
 const socket = process.env['SBX_TEST_DOCKER_SOCKET'] ?? '/var/run/docker.sock';
-const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
+const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.ts')];
 const migrationJob = (store: string, workload: string, argv: string[]) => `
   import { dockerBackend } from ${JSON.stringify(modules[0])};
   import { marks, openRunStore } from ${JSON.stringify(modules[1])};
@@ -529,7 +529,7 @@ const migrationJob = (store: string, workload: string, argv: string[]) => `
 // Runs the fixture twice on the real engine. Each run returns the seed report and the table contents.
 async function seededTwice(_t: TestContext, f: Fixture, workload: string, dump: string[]) {
   const { dockerBackend } = await import('../src/run/docker.ts');
-  const { marks } = await import('../src/run/store.js');
+  const { marks } = await import('../src/run/store.ts');
   const runs = [];
   for (let iteration = 0; iteration < 2; iteration++) {
     const engine = dockerBackend(socket);

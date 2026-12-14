@@ -13,10 +13,10 @@ import { localServer } from '../src/run/kubernetes/kubectl.ts';
 import { checkIntent, kubernetesEngineOptions, parseId } from '../src/run/kubernetes/manifests.ts';
 import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
-} from '../src/run/providers.js';
-import { kinds, marks as marksOf, objectName } from '../src/run/store.js';
-import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+} from '../src/run/providers.ts';
+import { kinds, marks as marksOf, objectName } from '../src/run/store.ts';
+import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.ts';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { checkCapabilities, resolveProviders } from '../src/wiring/index.ts';
 import { privateSettings } from '../src/wiring/settings.ts';
 
@@ -25,7 +25,7 @@ import type { TestContext } from 'node:test';
 import type { Bindings } from '../src/wiring/bindings.ts';
 import type { Kubernetes } from '../src/run/kubernetes/contracts.ts';
 import type { Workload } from '../src/run/kubernetes/intents.ts';
-import type { ResourceRequest, WorkloadRequest } from '../src/run/providers.js';
+import type { ResourceRequest, WorkloadRequest } from '../src/run/providers.ts';
 import type { Launch } from '../src/run/child-protocol.ts';
 import { engine as checkedEngine, type Context, type Authority, pair, reviewData, reviewProviders, checked,
   failed, stoppedData, collectedData, previewData, stateData, lookup, policyData, podData, serviceData, namespaceData } from './kubernetes-contracts.ts';
@@ -48,7 +48,7 @@ function negativeCases(value: unknown): NegativeCases {
 function acceptsMissing(value: unknown): value is (input: string | undefined) => unknown {
   return typeof value === 'function';
 }
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const template = new URL('./fixtures/kubernetes/fake-kubectl.mts', import.meta.url);
 const provider = runtimeProviders.get('kubernetes');
 const codes = (issues: { code: string }[]) => issues.map(({ code }) => code);
@@ -87,7 +87,7 @@ async function cluster(t: TestContext, limits = { callMs: 20_000, goneMs: 5_000 
     open: (pin?: Parameters<typeof kubernetesBackend>[1], bounds: Parameters<typeof kubernetesBackend>[2] = limits) => ({ capabilities: () => [...kubernetesCapabilities], ...kubernetesBackend(options, pin, bounds) }),
     enroll: async () => enrollTrust({ tree }, f.authority, reviewData(await reviewTrust({ tree }, authority)).reviewId),
     begin: async (engine: Kubernetes, effect: (context: Context) => Promise<object>) => pair(await superviseRun({ tree }, authority,
-      { store, engine, processes: undefined, events: undefined, preflight: undefined }, effect)),
+      { store, engine }, effect)),
   };
   return f;
 }
@@ -456,6 +456,7 @@ void test('a changed cluster identity blocks cleanup, and the journal alone reop
   // What `up` records: the instance, its options and the pinned kubectl.
   f.authority.providers = {
     runtime: { instance: 'kind-dev', type: 'kubernetes', version: builtinVersion, options: f.options, executables: { kubectl: pin } },
+    processes: { instance: 'native', type: 'native', version: builtinVersion, options: {} },
   };
   await f.enroll();
   const launch = async ({ run: journal }: Context) => {

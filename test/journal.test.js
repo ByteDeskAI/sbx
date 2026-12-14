@@ -8,12 +8,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
-import { marks, objectName } from '../src/run/store.js';
+import { marks, objectName } from '../src/run/store.ts';
 import { ownedDirectory } from '../src/trust/identity.ts';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const compose = 'services:\n  lantern:\n    image: busybox:1.37\n';
 const now = Date.UTC(2026, 0, 1);
 
@@ -35,17 +35,17 @@ async function fixture(t, document = compose, enroll = true) {
 }
 
 async function begin(f, effect = ({ run }) => run.create('network', 'bridge')) {
-  const { superviseRun } = await import('../src/run/supervisor.js');
+  const { superviseRun } = await import('../src/run/supervisor.ts');
   return superviseRun({ tree: f.tree }, f.authority, f, effect);
 }
 
 async function down(f, id) {
-  const { downRun } = await import('../src/run/supervisor.js');
+  const { downRun } = await import('../src/run/supervisor.ts');
   return downRun({ ...f, id });
 }
 
 async function gc(f, apply = false) {
-  const { collectRuns } = await import('../src/run/supervisor.js');
+  const { collectRuns } = await import('../src/run/supervisor.ts');
   return collectRuns({ ...f, apply });
 }
 
@@ -149,7 +149,7 @@ test('GC resumes an abrupt supervisor exit using only the exact IDs that reached
   await writeFile(script, `
 import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
-import { superviseRun } from ${JSON.stringify(new URL('../src/run/supervisor.js', import.meta.url).href)};
+import { superviseRun } from ${JSON.stringify(new URL('../src/run/supervisor.ts', import.meta.url).href)};
 const { tree, authority, store, proof, identity } = ${options};
 const objects = [];
 const engine = {
@@ -443,7 +443,7 @@ async function recordedRun(t) {
 
 test('down and gc reopen the recorded provider from the journal alone, with no tree and no settings', async (t) => {
   const { f, record, opened, cleanup } = await recordedRun(t);
-  const { downRun, collectRuns } = await import('../src/run/supervisor.js');
+  const { downRun, collectRuns } = await import('../src/run/supervisor.ts');
   assert.deepEqual((await saved(f, record.id)).providers, f.authority.providers);
   assert.equal(record.engine, 'fake:engine-one');
   const expired = await begin(f);
@@ -464,7 +464,7 @@ test('down and gc reopen the recorded provider from the journal alone, with no t
 
 test('a recorded engine that changed, moved off this machine or lost its type blocks removal and keeps the record', async (t) => {
   const { f, record, opened, cleanup } = await recordedRun(t);
-  const { downRun, collectRuns } = await import('../src/run/supervisor.js');
+  const { downRun, collectRuns } = await import('../src/run/supervisor.ts');
   const [{ id }] = record.resources;
   const kept = async () => {
     assert.deepEqual(removals(f.engine), []);
@@ -514,7 +514,7 @@ test('a recorded engine that changed, moved off this machine or lost its type bl
 
 test('the run store refuses a malformed provider record and still loads a record without one', async (t) => {
   const { f, record } = await recordedRun(t);
-  const { openRunStore } = await import('../src/run/store.js');
+  const { openRunStore } = await import('../src/run/store.ts');
   const store = await openRunStore(f.store);
   const journal = await saved(f, record.id);
   const { providers, ...old } = journal;

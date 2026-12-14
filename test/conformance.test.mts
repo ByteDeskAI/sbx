@@ -7,11 +7,11 @@ import { readFileSync } from 'node:fs';
 import { checkRunners } from '../src/checks/index.ts';
 import { imageSources } from '../src/images/index.ts';
 import { recipeProviders } from '../src/recipes/index.ts';
-import { evidenceSources } from '../src/run/ownership.js';
-import { runtimeProviders } from '../src/run/providers.js';
-import { secretSources } from '../src/secrets/index.js';
+import { evidenceSources } from '../src/run/ownership.ts';
+import { runtimeProviders } from '../src/run/providers.ts';
+import { secretSources } from '../src/secrets/index.ts';
 import { seeders } from '../src/seed/index.ts';
-import { stores } from '../src/store/index.js';
+import { stores } from '../src/store/index.ts';
 import { checkConformance, commandCases, httpCases } from './conformance/checks.ts';
 import { evidenceConformance } from './conformance/evidence.ts';
 import { FakeEngine } from './conformance/fakes.ts';
@@ -68,6 +68,12 @@ function native(): Native {
   return runtime;
 }
 
+function requiredSetting(key: string): string {
+  const value = process.env[key];
+  if (!value) throw new Error('Missing ' + key);
+  return value;
+}
+
 // Runtime port.
 const fake = new FakeEngine();
 runtimeConformance('fake engine', { open: () => engine(fake) });
@@ -75,7 +81,7 @@ runtimeConformance('fake engine', { open: () => engine(fake) });
 // Needs a local Docker engine that holds busybox:1.37. SBX_TEST_DOCKER_SOCKET selects its socket.
 runtimeConformance('docker', {
   skip: process.env['SBX_TEST_DOCKER'] !== '1' && 'set SBX_TEST_DOCKER=1 to use a local Docker engine',
-  open: () => engine(runtimeProviders.get('docker').open({ socket: process.env['SBX_TEST_DOCKER_SOCKET'] })),
+  open: () => engine(runtimeProviders.get('docker').open(process.env['SBX_TEST_DOCKER_SOCKET'] ? { socket: process.env['SBX_TEST_DOCKER_SOCKET'] } : {})),
   image: 'busybox:1.37',
   listener: { command: ['httpd', '-f', '-p', '8093'], port: 8093 },
   engineOptions: { memory: '64m', pidsLimit: 64, tmpfs: { '/scratch-tmp': { size: '1m' } }, stopSignal: 'SIGTERM' },
@@ -89,7 +95,7 @@ runtimeConformance('docker', {
 // Needs a local Podman service, 6.2 or newer, that holds busybox:1.37. Run it on Linux, beside the service.
 runtimeConformance('podman', {
   skip: process.env['SBX_TEST_PODMAN'] !== '1' && 'set SBX_TEST_PODMAN=1 and SBX_TEST_PODMAN_SOCKET to use a local Podman service',
-  open: () => engine(runtimeProviders.get('podman').open({ socket: process.env['SBX_TEST_PODMAN_SOCKET'] })),
+  open: () => engine(runtimeProviders.get('podman').open({ socket: requiredSetting('SBX_TEST_PODMAN_SOCKET') })),
   image: 'busybox:1.37',
   listener: { command: ['httpd', '-f', '-p', '8093'], port: 8093 },
   engineOptions: { memory: '64m', pidsLimit: 64, tmpfs: { '/scratch-tmp': { size: '1m' } }, stopSignal: 'SIGTERM' },
@@ -106,7 +112,7 @@ runtimeConformance('podman', {
 runtimeConformance('kubernetes', {
   skip: process.env['SBX_TEST_KUBERNETES'] !== '1' && 'set SBX_TEST_KUBERNETES=1 to use a local Kubernetes cluster',
   open: () => engine(runtimeProviders.get('kubernetes').open({
-    kubectl: process.env['SBX_TEST_KUBECTL'], context: process.env['SBX_TEST_KUBE_CONTEXT'],
+    kubectl: requiredSetting('SBX_TEST_KUBECTL'), context: requiredSetting('SBX_TEST_KUBE_CONTEXT'),
     ...(process.env['SBX_TEST_KUBECONFIG'] && { kubeconfig: process.env['SBX_TEST_KUBECONFIG'] }),
   })),
   image: 'busybox:1.37',

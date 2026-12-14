@@ -9,7 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import { engine as checkedEngine, recorded, loneRun, startedData, namespaceData, serviceList, podList,
   reviewData, stoppedData, type Context, type Live, type Authority } from './kubernetes-contracts.ts';
@@ -26,12 +26,12 @@ void test('a local cluster runs a workload in its own namespace, reached on 127.
   skip: process.env['SBX_TEST_KUBERNETES'] !== '1' && 'set SBX_TEST_KUBERNETES=1 to use a local Kubernetes cluster',
   timeout: 300_000,
 }, async (t) => {
-  const { builtinVersion, runtimeProviders } = await import('../src/run/providers.js');
+  const { builtinVersion, runtimeProviders } = await import('../src/run/providers.ts');
   const { parseId } = await import('../src/run/kubernetes/manifests.ts');
   const { checkRun } = await import('../src/run/checks.ts');
-  const { runWorkloads } = await import('../src/run/runtime.js');
-  const { openRunStore } = await import('../src/run/store.js');
-  const { downRun, superviseRun } = await import('../src/run/supervisor.js');
+  const { runWorkloads } = await import('../src/run/runtime.ts');
+  const { openRunStore } = await import('../src/run/store.ts');
+  const { downRun, superviseRun } = await import('../src/run/supervisor.ts');
   const binary = process.env['SBX_TEST_KUBECTL'];
   const context = process.env['SBX_TEST_KUBE_CONTEXT'];
   assert.ok(binary && context);
@@ -65,7 +65,7 @@ void test('a local cluster runs a workload in its own namespace, reached on 127.
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-kubernetes-')));
   const [tree, store, grantStore] = ['tree', 'runs', 'grants'].map((part) => join(base, part));
   assert.ok(tree && store && grantStore);
-  const authority: Authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const authority: Authority = { launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)), grantStore };
   const foreign: string[] = [];
   let live: Live | undefined;
   try {
@@ -125,7 +125,7 @@ checks:
 
     const ready = Promise.withResolvers<unknown>();
     const stop = new AbortController();
-    live = { stop, running: runWorkloads({ tree }, authority, { store, tree, engine, signal: stop.signal, onReady: ready.resolve }) };
+    live = { stop, running: runWorkloads({ tree }, authority, { store, engine, signal: stop.signal, onReady: ready.resolve }) };
     const started = startedData(await Promise.race([ready.promise,
       live.running.then(() => { throw new Error('The run stopped before readiness.'); })]));
     live.id = started.id;
@@ -209,7 +209,7 @@ checks:
 
     // A namespace is recreated under the recorded name. It has another UID, so it is not the run's.
     const lone = loneRun(await superviseRun({ tree }, authority, {
-      store, engine, processes: undefined, events: undefined, preflight: undefined,
+      store, engine,
     }, ({ run }: Context) => run.create('network', 'private')));
     const again = parseId('network', lone.result);
     await dropNamespace(again.namespace);

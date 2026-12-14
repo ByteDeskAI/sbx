@@ -5,17 +5,17 @@ import { addAbortListener } from 'node:events';
 import { request } from 'node:http';
 import { request as secureRequest } from 'node:https';
 import { DiscoveryError } from '../errors.ts';
-import { openRunStore } from '../store/index.js';
-import { batchTimeout, callControl, readBody, receive } from './control.js';
+import { openRunStore } from '../store/index.ts';
+import { batchTimeout, callControl, readBody, receive } from './control.ts';
 import { RunError } from './errors.ts';
 import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.ts';
-import { ownershipCode } from './ownership.js';
-import { scopedTree, selectRun } from './store.js';
+import { ownershipCode } from './ownership.ts';
+import { scopedTree, selectRun } from './store.ts';
 import { checkReferences as references } from '../checks/references.ts';
 
 const maxBody = 1024 * 1024;
 
-interface Selection { store?: string; tree?: string; id?: string }
+interface Selection { store: string; tree?: string; id?: string }
 type Judge = (response: { status: number; body: string }) => Promise<string | undefined> | string | undefined;
 
 const schema = new Ajv({ strict: true });
@@ -51,10 +51,8 @@ const controlFailure = (code: keyof typeof failures) => new RunError(code, failu
 
 export async function checkRun({ store: path, tree: input, id: requested }: Selection): Promise<Summary> {
   const tree = await scopedTree(input);
-  const store: unknown = await openRunStore(path, { roots: [tree] });
-  const run: unknown = await selectRun(store, tree, requested);
-  if (!run || typeof run !== 'object' || !('managed' in run) || !('status' in run) ||
-      typeof run.status !== 'string') throw controlFailure('CHECK_UNAVAILABLE');
+  const store = await openRunStore(path, { roots: [tree] });
+  const run = await selectRun(store, tree, requested);
   if (!run.managed || !['ready', 'degraded', 'unknown'].includes(run.status)) throw controlFailure('CHECK_UNAVAILABLE');
   let reply: unknown;
   try {

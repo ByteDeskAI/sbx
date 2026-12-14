@@ -13,8 +13,8 @@ three environment decisions.
 These need no engine.
 
 ```sh
-./bin/sbx.js validate --tree examples/02-overlay-native
-./bin/sbx.js plan --explain --tree examples/02-overlay-native
+./bin/sbx.ts validate --tree examples/02-overlay-native
+./bin/sbx.ts plan --explain --tree examples/02-overlay-native
 ```
 
 Both exit 0 with `"valid": true` and `"defaults": "explicit"`. The plan keeps `LOG_LEVEL`, binds `GREETING` to

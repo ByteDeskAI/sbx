@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 import { volumeIntent, volumeKey } from '../src/run/volume-registry.ts';
 import { manageVolumes } from '../src/run/volumes.ts';
 
@@ -74,7 +74,7 @@ void test('only a matching inactive volume can be removed with its exact confirm
 void test('volume ls before first use is empty and the recipes schema stays independent', async (t) => {
   const home = await mkdtemp(join(tmpdir(), 'sbx-empty-'));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const bin = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+  const bin = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
   const result = spawnSync(process.execPath, [bin, 'volume', 'ls'], {
     cwd: home, env: { HOME: home }, encoding: 'utf8', timeout: 15_000,
   });

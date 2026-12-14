@@ -29,10 +29,10 @@ pulls one. `test/examples.test.js` runs the read-only commands of every example.
 ```sh
 tree=examples/02-overlay-native
 mkdir -m 700 "$HOME/.sbx-grants"
-./bin/sbx.js trust review --tree "$tree" --exec-dir "$(dirname "$(command -v node)")"
-./bin/sbx.js trust enroll --tree "$tree" --exec-dir "$(dirname "$(command -v node)")"   # paste the review ID
-./bin/sbx.js up --tree "$tree"          # stays in the foreground
-./bin/sbx.js down --tree "$tree"        # from a second terminal
+./bin/sbx.ts trust review --tree "$tree" --exec-dir "$(dirname "$(command -v node)")"
+./bin/sbx.ts trust enroll --tree "$tree" --exec-dir "$(dirname "$(command -v node)")"   # paste the review ID
+./bin/sbx.ts up --tree "$tree"          # stays in the foreground
+./bin/sbx.ts down --tree "$tree"        # from a second terminal
 ```
 
 `--exec-dir` names the directory that holds `node`. Only the examples with a native process need it. An example

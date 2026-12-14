@@ -40,7 +40,7 @@ export const planCommands: Action[] = [
       '      [--input <name=value>]... [--docker-socket <path>]'],
     options: { ...plan, 'docker-socket': text },
     async execute({ values }) {
-      const { doctor } = await import('../run/doctor.js');
+      const { doctor } = await import('../run/doctor.ts');
       return doctor(values);
     },
     exitCode: (result) => (rows(result, 'prerequisites').some(item => hasStatus(item, 'missing')) ? 1 : 0),

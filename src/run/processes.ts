@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { childEntry, monitorReply, type Launch, type Result } from './child-protocol.ts';
 import { readText } from '../files.ts';
 import { RunError } from './errors.ts';
-import { validId } from './store.js';
+import { validId } from './store.ts';
 
 export interface ProcessIdentity { pid: number; start: string }
 export interface ProcessHandle {
@@ -39,7 +39,9 @@ const receiptPath = (directory: string, token: string) => join(directory, 'drain
 
 function requestStop(handle: ProcessHandle): void {
   const { child } = handle;
-  if (handle.closed || !child.connected) return;
+  // The guard starts draining when it reports exit. A late stop can race IPC
+  // disconnect and trigger the SIGTERM fallback while the monitor exits.
+  if (handle.closed || !child.connected || (handle.result && 'code' in handle.result)) return;
   child.send({ stop: true }, (error) => {
     if (error && !handle.closed) child.kill('SIGTERM');
   });

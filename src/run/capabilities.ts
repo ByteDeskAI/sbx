@@ -31,3 +31,8 @@ export function requiredCapabilities(plan: CapabilityPlan): Need[] {
 
 /** Whether `has` covers one need, by the capability itself or by one that stands in for it. */
 export const meets = ({ capability, alternatives = [] }: Requirement, has: Available): boolean => [capability, ...alternatives].some(has);
+
+/** The v1 retention journal depends on Docker's exact volume identity and no-copy mounts. */
+export function permitsCapability(type: string | undefined, capabilities: readonly string[], capability: string): boolean {
+  return (capability !== 'persistent-volumes' || type === 'docker') && capabilities.includes(capability);
+}

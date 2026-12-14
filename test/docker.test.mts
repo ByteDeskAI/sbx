@@ -1,4 +1,4 @@
-import { marks } from '../src/run/store.js';
+import { marks } from '../src/run/store.ts';
 import type { Marks, Observation, ResourceKind } from '../src/run/docker-contracts.ts';
 interface Endpoint { host: string; port: number }
 interface Ready { id: string; status: string; endpoints: Endpoint[] }
@@ -31,7 +31,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 void test('local Docker publishes on loopback and leaves a foreign sentinel running', {
   skip: process.env['SBX_TEST_DOCKER'] !== '1',
@@ -39,12 +39,12 @@ void test('local Docker publishes on loopback and leaves a foreign sentinel runn
 }, async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
   const { checkRun } = await import('../src/run/checks.ts');
-  const { runWorkloads } = await import('../src/run/runtime.js');
-  const { openRunStore } = await import('../src/run/store.js');
-  const { downRun } = await import('../src/run/supervisor.js');
+  const { runWorkloads } = await import('../src/run/runtime.ts');
+  const { openRunStore } = await import('../src/run/store.ts');
+  const { downRun } = await import('../src/run/supervisor.ts');
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-docker-')));
   const authority = {
-    launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)),
+    launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)),
     grantStore: join(base, 'grants'),
   };
   const tree = join(base, 'tree');
@@ -137,7 +137,8 @@ checks:
       }
     }
     await remove(subject);
-    const { readRunLog } = await import('../src/run/logs.js');
+    const { readRunLog } = await import('../src/run/logs.ts');
+    assert.ok(subject.removedId);
     const log: unknown = await readRunLog({ ...subject, id: subject.removedId });
     assert.ok(log && typeof log === 'object' && 'text' in log && typeof log.text === 'string');
     assert.match(log.text, /404|connected|url:/i);

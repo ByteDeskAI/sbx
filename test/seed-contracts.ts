@@ -2,7 +2,7 @@ import { Ajv } from 'ajv';
 import assert from 'node:assert/strict';
 import type { ResourceKind } from '../src/run/docker-contracts.ts';
 import type { Report } from '../src/seed/contracts.ts';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 
 const ajv = new Ajv();
 const string = { type: 'string' };
@@ -84,5 +84,5 @@ export const loginData = decoder<{ id: string; identities: { lark: Login } }>(sh
 }));
 export const counts = decoder<{ login: number; keepcase: number; docket: number[] }>(
   shape({ login: number, keepcase: number, docket: list(number) }));
-export interface SeedRequest { marks: object; env?: Record<string, string>; endpoints?: { target: number }[] }
-export interface Active { id: string; labels: object; running: boolean; request: Omit<SeedRequest, 'marks'> }
+export interface SeedRequest { marks: Record<string,string>; env?: Record<string, string>; endpoints?: { target: number }[] }
+export interface Active { id: string; labels: Record<string,string>; running: boolean; request: Omit<SeedRequest, 'marks'> }

@@ -1,6 +1,6 @@
 import type { ProcessAdapter, ProcessHandle } from './processes.ts';
 import type { Launch } from './child-protocol.ts';
-import type { Expected } from './providers.js';
+import type { Expected } from './providers.ts';
 import { RunError } from './errors.ts';
 import { automaticPort } from './probes.ts';
 

@@ -32,7 +32,7 @@ import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
 import { snapshotContext } from '../images/context.ts';
 import { RunError } from '../run/errors.ts';
-import { imageSourceRow } from '../trust/capabilities.js';
+import { imageSourceRow } from '../trust/capabilities.ts';
 import { deny, digest } from '../trust/identity.ts';
 import { selectPlugin } from './provider.ts';
 

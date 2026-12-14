@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import type { ChildProcess } from 'node:child_process';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
@@ -25,7 +25,7 @@ interface Exit { code: number | null; stderr: string; result: unknown }
 interface Reply { status: number | undefined; headers: IncomingHttpHeaders; body: string }
 type Prepare = (base: string, tree: string) => Promise<Buffer | void>;
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name: string) => '${' + name + '}';
 const web = {
   run: 'native', workload: {}, argv: [process.execPath, 'serve.cjs'], endpoint: { port: 'auto' },

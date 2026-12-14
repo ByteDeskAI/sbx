@@ -17,10 +17,10 @@ password for each run. A job receives it, and `sbx logins` shows it.
 These need no engine.
 
 ```sh
-./bin/sbx.js validate --tree examples/03-postgres-seeding
-./bin/sbx.js plan --explain --tree examples/03-postgres-seeding
+./bin/sbx.ts validate --tree examples/03-postgres-seeding
+./bin/sbx.ts plan --explain --tree examples/03-postgres-seeding
 mkdir -m 700 /tmp/sbx-grants
-./bin/sbx.js trust review --tree examples/03-postgres-seeding --grant-store /tmp/sbx-grants \
+./bin/sbx.ts trust review --tree examples/03-postgres-seeding --grant-store /tmp/sbx-grants \
   --exec-dir "$(dirname "$(command -v node)")"
 ```
 
@@ -50,9 +50,9 @@ Needs Node and Docker with `postgres:16` already pulled. Podman and Kubernetes d
 `validate` fails there with `PROVIDER_CAPABILITY`. Review and enroll with `--exec-dir`, then:
 
 ```sh
-./bin/sbx.js up --tree examples/03-postgres-seeding --docker-socket /var/run/docker.sock
-./bin/sbx.js logins --tree examples/03-postgres-seeding     # second terminal
-./bin/sbx.js up --tree examples/03-postgres-seeding --docker-socket /var/run/docker.sock --seed 8   # other rows, same grant
+./bin/sbx.ts up --tree examples/03-postgres-seeding --docker-socket /var/run/docker.sock
+./bin/sbx.ts logins --tree examples/03-postgres-seeding     # second terminal
+./bin/sbx.ts up --tree examples/03-postgres-seeding --docker-socket /var/run/docker.sock --seed 8   # other rows, same grant
 ```
 
 The `seeds` field of the `up` result says what was seeded, skipped or left to the app. `logins` prints:
