@@ -55,6 +55,11 @@ export interface Evidence extends Candidate {
 export type Pins = Record<string, { path: string; sha256: string }>;
 export interface RuntimeRecord { instance: string; type: string; version: string | null; options: Options; executables?: Pins }
 export type Records = Record<Port, RuntimeRecord>;
+interface CapabilityBinding {
+  instance: Pick<Instance, 'name' | 'type'>;
+  capabilities: string[];
+}
+export type CapabilityBindings = Record<Port, CapabilityBinding>;
 export type Bindings = Record<Port, BoundPort>;
 export type Opened = ReturnType<RuntimeFactory['open']> | undefined;
 export type Engine = Exclude<Opened, import('../run/runtime-contracts.ts').ProcessRuntime>;
