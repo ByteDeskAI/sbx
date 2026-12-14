@@ -185,7 +185,7 @@ void test('the overlay asks for one read-only mount of a tree directory, and the
     await assert.rejects(compilePlan({ tree: f.tree }), { code }, JSON.stringify(value));
   }
   await f.overlay({ web: { ...web, image: undefined, build: { context: 'app' } } });
-  await assert.rejects(compilePlan({ tree: f.tree }), (error) => error instanceof DiscoveryError && ['UNSAFE_MOUNT', 'INVALID_OVERLAY'].includes(error.code));
+  await assert.rejects(compilePlan({ tree: f.tree }), (error) => error instanceof DiscoveryError && typeof error.code === 'string' && ['UNSAFE_MOUNT', 'INVALID_OVERLAY'].includes(error.code));
   await f.overlay({ web: { ...web, run: 'native', image: undefined } });
   await assert.rejects(compilePlan({ tree: f.tree }), { code: 'INVALID_RUNNER_FIELD' });
 });
@@ -302,7 +302,7 @@ void test('a mount needs the engine to say it can, and nothing else implies it',
   const bound = (capabilities: string[]) => ({ runtime: { instance, capabilities }, processes: { instance, capabilities: ['processes'] } });
   checkCapabilities(plan, bound(['containers', 'networks', 'images', 'publish', 'state', 'mount']));
   assert.throws(() => checkCapabilities(plan, bound(['containers', 'networks', 'images', 'publish', 'state', 'volumes'])),
-    (error) => error instanceof DiscoveryError && error.code === 'PROVIDER_CAPABILITY' && /"desk" cannot provide "mount", which "web" needs/.test(error.message) &&
+    (error) => error instanceof DiscoveryError && typeof error.code === 'string' && error.code === 'PROVIDER_CAPABILITY' && /"desk" cannot provide "mount", which "web" needs/.test(error.message) &&
       error.location?.file === 'sandbox.yaml');
   // The run checks again with the opened engine, after the grant.
   const granted = [{ id: 'web', source: f.tree, target: '/workspace' }];
@@ -327,10 +327,10 @@ void test('a mount that the grant does not name is refused, at preflight and aga
   await f.enroll();
   assert.deepEqual(await checkTrustMounts(f), []);
   await f.overlay({ web });
-  await assert.rejects(checkTrust({ tree: f.tree }, f.authority), (error) => error instanceof DiscoveryError && /^TRUST_/.test(error.code));
+  await assert.rejects(checkTrust({ tree: f.tree }, f.authority), (error) => error instanceof DiscoveryError && typeof error.code === 'string' && /^TRUST_/.test(error.code));
   let reached = false;
   await assert.rejects(superviseRun({ tree: f.tree }, f.authority, { store: f.store, engine }, async () => { reached = true; }),
-    (error) => error instanceof DiscoveryError && /^TRUST_/.test(error.code));
+    (error) => error instanceof DiscoveryError && typeof error.code === 'string' && /^TRUST_/.test(error.code));
   assert.deepEqual([reached, engine.mutations, engine.objects.size], [false, [], 0]);
 
   // A launcher that was handed no grant sends no host path, whatever the plan says.
@@ -398,6 +398,6 @@ void test('a mounted directory that was replaced after approval is refused at th
   // Reached through a link from the start, it is never planned at all.
   await symlink(join(f.base, 'grants'), join(f.tree, 'linked'));
   await f.overlay({ web: { ...web, mount: { path: 'linked', target: '/workspace' } } });
-  await assert.rejects(compilePlan({ tree: f.tree }), (error) => error instanceof DiscoveryError && ['PATH_OUTSIDE_TREE', 'UNSAFE_MOUNT'].includes(error.code));
-  await assert.rejects(reviewTrust({ tree: f.tree }, f.authority), (error) => error instanceof DiscoveryError && ['PATH_OUTSIDE_TREE', 'UNSAFE_MOUNT'].includes(error.code));
+  await assert.rejects(compilePlan({ tree: f.tree }), (error) => error instanceof DiscoveryError && typeof error.code === 'string' && ['PATH_OUTSIDE_TREE', 'UNSAFE_MOUNT'].includes(error.code));
+  await assert.rejects(reviewTrust({ tree: f.tree }, f.authority), (error) => error instanceof DiscoveryError && typeof error.code === 'string' && ['PATH_OUTSIDE_TREE', 'UNSAFE_MOUNT'].includes(error.code));
 });
