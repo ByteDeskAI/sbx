@@ -125,7 +125,7 @@ checks:
 
     const ready = Promise.withResolvers<unknown>();
     const stop = new AbortController();
-    live = { stop, running: runWorkloads({ tree }, authority, { store, tree, engine, signal: stop.signal, onReady: ready.resolve }) };
+    live = { stop, running: runWorkloads({ tree }, authority, { store, engine, signal: stop.signal, onReady: ready.resolve }) };
     const started = startedData(await Promise.race([ready.promise,
       live.running.then(() => { throw new Error('The run stopped before readiness.'); })]));
     live.id = started.id;
