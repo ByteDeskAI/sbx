@@ -203,14 +203,20 @@ async function makeTree(copy: Copy, linked = false, status = 200) {
   return tree;
 }
 
+interface InstalledTrust {
+  enrollTrust(...args: Parameters<typeof import('../src/trust/index.ts').enrollTrust>): Promise<unknown>;
+}
+function hasEnrollment(value: unknown): value is InstalledTrust {
+  return !!value && typeof value === 'object' && 'enrollTrust' in value && typeof value.enrollTrust === 'function';
+}
+
 async function enroll(copy: Copy, tree: string, grantStore: string | undefined, extra: string[] = []) {
   const executableDir = dirname(await realpath(process.execPath));
   const launcher = await realpath(copy.bin);
   const review = json(copy.command('trust', 'review', '--tree', tree,
     ...extra, '--exec-dir', executableDir, ...(grantStore ? ['--grant-store', grantStore] : [])));
   const installedModule: unknown = await import(pathToFileURL(join(copy.installed, 'src/trust/index.js')).href);
-  assert.ok(installedModule && typeof installedModule === 'object' && 'enrollTrust' in installedModule &&
-    typeof installedModule.enrollTrust === 'function');
+  assert.ok(hasEnrollment(installedModule));
   const result: unknown = await installedModule.enrollTrust({ tree }, {
     grantStore: textField(review, 'grantStore'), launcher, executableDirs: [executableDir],
     linkedRoots: listField(review, 'linkedRoots').map(item => textField(item, 'path')),
