@@ -84,5 +84,5 @@ export const loginData = decoder<{ id: string; identities: { lark: Login } }>(sh
 }));
 export const counts = decoder<{ login: number; keepcase: number; docket: number[] }>(
   shape({ login: number, keepcase: number, docket: list(number) }));
-export interface SeedRequest { marks: object; env?: Record<string, string>; endpoints?: { target: number }[] }
-export interface Active { id: string; labels: object; running: boolean; request: Omit<SeedRequest, 'marks'> }
+export interface SeedRequest { marks: Record<string,string>; env?: Record<string, string>; endpoints?: { target: number }[] }
+export interface Active { id: string; labels: Record<string,string>; running: boolean; request: Omit<SeedRequest, 'marks'> }

@@ -31,7 +31,7 @@ import { checkRegistry, evidenceRegistry, runtimeRegistry } from '../src/plugins
 import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
 import { listRecipes, loadRecipes } from '../src/recipes/index.ts';
-import { listenerVerifier } from '../src/run/ownership.js';
+import { listenerVerifier } from '../src/run/ownership.ts';
 import { marks, objectName } from '../src/run/store.ts';
 import { seedDatabase } from '../src/seed/index.ts';
 import { readSource } from '../src/sources/index.ts';
@@ -671,9 +671,8 @@ void test('an evidence plug-in is bound through settings, and anything but a wel
     t.after(() => hostile.close());
     await assert.rejects(hostile.listenerOwned(mineHere, port(server), AbortSignal.timeout(20_000)), /Incomplete listener ownership/, mode);
     // The verifier that guards every endpoint reads that as not owned.
-    const verify: (child: { guard: number; pid: number; identity: { pid: number } }, port: number, signal: AbortSignal) => Promise<boolean> =
-      listenerVerifier(hostile.listenerOwned);
-    const child = { guard: process.pid, pid: process.pid, identity: { pid: process.ppid } };
+    const verify = listenerVerifier(hostile.listenerOwned);
+    const child = { closed: false, guard: process.pid, pid: process.pid, identity: { pid: process.ppid } };
     assert.notEqual(await verify(child, port(server), AbortSignal.timeout(20_000)).catch(() => false), true, mode);
   }
   await assert.rejects(pluginEvidence(await selectPlugin('evidence', 'sample-evidence', { store: box.store }))
@@ -705,7 +704,12 @@ void test('a check runner judges a response the core fetched, and answers pass o
     // The stage's own path: the check names its runner, and the runner comes from the check registry.
     const runners = await checkRegistry({ store, ...options });
     assert.deepEqual(runners.types(), ['command', 'http', 'sample-check']);
-    const check = { id: 'api', location: { file: 'sandbox.yaml' }, url: { kind: 'reference' as const, phase: 'hostEndpoint', target: 'web', field: 'origin' }, runner: 'sample-check' };
+    const check: import('../src/checks/contracts.ts').HttpCheck = {
+      id: 'api', location: { file: 'sandbox.yaml' }, runner: 'sample-check',
+      argv: undefined, environment: {}, references: [],
+      url: { kind: 'reference', phase: 'hostEndpoint', target: 'web', field: 'origin',
+        namespace: 'services', path: 'services.web.origin', type: 'string', domain: 'string' },
+    };
     return runCheck(check, {
       values: { value: () => origin + path, argv: () => assert.fail('unexpected argv') },
       workloads: new Map(), timeoutMs: 20_000, endpoint: async () => undefined,

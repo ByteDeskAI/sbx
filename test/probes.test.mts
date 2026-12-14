@@ -5,11 +5,16 @@ import { automaticPort, problem, probeEndpoint, untilReady, validateProbe, workl
 
 type Workload = Parameters<typeof validateProbe>[0];
 type Probe = NonNullable<Workload['probe']>;
+const location = {file:'sandbox.yaml',line:7};
+const tcp = {protocol:'tcp',target:8080,published:'auto',bind:'127.0.0.1',location} as const;
+const udp = {...tcp,protocol:'udp'};
 const service: Workload = {
-  id: 'worker', run: 'container', location: { file: 'sandbox.yaml', line: 7 }, ports: [{ protocol: 'tcp' }],
+  origin:'overlay',role:'long-running',rule:undefined,reason:undefined,replacement:undefined,
+  active:true,environment:[],storage:[],dependencies:[],references:[],replaced:[],
+  id: 'worker', run: 'container', location, ports:[tcp],
 };
-const values = { argv: () => ['probe', '--ready'], value: () => 'ready' };
-const origin = { kind: 'reference', phase: 'containerEndpoint', target: service.id } as const;
+const values = { identities:{}, secrets:[],environment:()=>({}),argv: () => ['probe', '--ready'], value: () => 'ready' };
+const origin = { kind: 'reference', phase: 'containerEndpoint', target: service.id, namespace:'services',field:'origin',path:'services.worker.origin',type:'string',domain:'url' } as const;
 const http: Probe = { kind: 'http', url: origin };
 const unsupported = { code: 'RUN_UNSUPPORTED', location: service.location };
 
@@ -20,7 +25,7 @@ void test('Compose health commands retain exact nanoseconds and reject unsupport
     validateProbe({ ...service, probe });
     assert.equal(workloadHealth({ ...service, probe }), undefined);
   }
-  const command: Workload = { ...service, probe: { kind: 'argv', argv: ['probe', '--ready'] } };
+  const command: Workload = { ...service, probe: { kind: 'argv', argv: ['probe','--ready'].map(value => ({kind:'literal' as const, type:'string' as const, value})) } };
   assert.throws(() => workloadHealth(command), unsupported);
   assert.deepEqual(workloadHealth(command, values), { argv: ['probe', '--ready'], interval: 1e9, timeout: 1e9, retries: 3 });
   const argv = ['CMD', 'probe', 'two words'];
@@ -39,19 +44,19 @@ void test('Compose health commands retain exact nanoseconds and reject unsupport
 });
 
 void test('HTTP probes reference their own endpoint and TCP probes require one container TCP port', () => {
-  for (const phase of ['hostEndpoint', 'containerEndpoint']) {
+  for (const phase of ['hostEndpoint', 'containerEndpoint'] as const) {
     validateProbe({ ...service, probe: { kind: 'http', url: { ...origin, phase } } });
   }
-  for (const url of [{ ...origin, target: 'another' }, { ...origin, phase: 'identity' },
-    { kind: 'template', parts: ['http://localhost'] }] satisfies Extract<Probe, { kind: 'http' }>['url'][]) {
+  for (const url of [{ ...origin, target: 'another' }, { ...origin, phase: 'identity' as const },
+    { kind: 'template',type:'string',domain:'url', parts: ['http://localhost'] }] satisfies import('../src/plan/contracts.ts').Value[]) {
     assert.throws(() => validateProbe({ ...service, probe: { kind: 'http', url } }), unsupported);
   }
   const probe = { kind: 'tcp' } as const;
-  for (const ports of [[], [{ protocol: 'udp' }], [...service.ports, ...service.ports]]) {
+  for (const ports of [[], [udp], [...service.ports, ...service.ports]]) {
     assert.throws(() => validateProbe({ ...service, probe, ports }), unsupported);
     validateProbe({ ...service, run: 'native', probe, ports });
   }
-  validateProbe({ ...service, probe, ports: [...service.ports, { protocol: 'udp' }] });
+  validateProbe({ ...service, probe, ports: [...service.ports, udp] });
 });
 
 void test('readiness uses only the assigned loopback origin and accepts 2xx without following redirects', async t => {
@@ -74,7 +79,7 @@ void test('readiness uses only the assigned loopback origin and accepts 2xx with
     assert.equal(await probeEndpoint(page, { endpoint: invalid }, values, signal), 'PROBE_IDENTITY');
   }
   const template: Workload = { ...service, probe: { kind: 'http', url: {
-    kind: 'template', parts: [origin, '/', { phase: 'input', target: 'path' }],
+    kind: 'template',type:'string',domain:'url', parts: [origin, '/', { phase:'input',target:undefined,path:'inputs.path',field:'path',namespace:'inputs',type:'string',domain:'string' }],
   } } };
   assert.equal(await probeEndpoint(service, { endpoint }, values, signal), null);
   assert.equal(await probeEndpoint(page, { endpoint }, values, signal), 'PROBE_FAILED');

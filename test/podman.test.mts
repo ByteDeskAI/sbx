@@ -13,7 +13,7 @@ import { dockerEngineOptions } from '../src/run/docker-intents.ts';
 import { doctor } from '../src/run/doctor.js';
 import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.ts';
 import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.ts';
-import { downRun, superviseRun } from '../src/run/supervisor.js';
+import { downRun, superviseRun } from '../src/run/supervisor.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { engineFlags, resolveProviders } from '../src/wiring/index.ts';
 import { testProviders } from '../src/wiring/report.ts';
@@ -596,7 +596,7 @@ void test('a run on Podman records its provider in the grant and the journal, an
     const engine = providers.open('runtime');
     assert.ok(isEngine(engine));
     try {
-      return supervised(await superviseRun({ tree: m.tree }, authority, { store: m.store, engine, processes: undefined, preflight: undefined, events: undefined }, async ({ run }: Supervisor) => {
+      return supervised(await superviseRun({ tree: m.tree }, authority, { store: m.store, engine }, async ({ run }: Supervisor) => {
         const network = await run.create('network', 'private');
         const volume = await run.create('volume', 'paper');
         const container = await run.create('container', 'lamp', {
@@ -653,7 +653,7 @@ const socket = process.env['SBX_TEST_PODMAN_SOCKET'];
 
 void test('local Podman publishes on loopback, comes down leaving nothing, and leaves a foreign sentinel running', real, async (t) => {
   const { checkRun } = await import('../src/run/checks.ts');
-  const { runWorkloads } = await import('../src/run/runtime.js');
+  const { runWorkloads } = await import('../src/run/runtime.ts');
   const base = await scratch(t, 'sbx-podman-run-');
   const [configHome, tree, grantStore] = ['xdg', 'tree', 'grants'].map((part) => join(base, part));
   assert.ok(configHome && tree && grantStore);

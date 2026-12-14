@@ -1,4 +1,6 @@
-import type { Address, Reference, Value } from '../checks/contracts.ts';
+import type { Workload } from '../plan/contracts.ts';
+import type { Values } from './values.ts';
+import type { Reference } from '../checks/contracts.ts';
 import type { SourceLocation } from '../errors.ts';
 import type { HealthRequest } from './providers.ts';
 import { get as httpGet } from 'node:http';
@@ -6,26 +8,12 @@ import { get as httpsGet } from 'node:https';
 import { createConnection, createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RunError } from './errors.ts';
-import { ownershipCode } from './ownership.js';
+import { ownershipCode } from './ownership.ts';
 import { DiscoveryError } from '../errors.ts';
 import { checkReferences as references } from '../checks/references.ts';
 
 const durations = ['interval', 'timeout', 'startPeriod', 'startInterval'] as const;
-type Timing = typeof durations[number];
-type Probe = Partial<Record<Timing, string>> & { disabled?: boolean; test?: string[]; retries?: number } &
-  ({ kind?: undefined } | { kind: 'argv'; argv: Value[] } | { kind: 'http'; url: Address } | { kind: 'tcp' });
-interface Workload {
-  id: string;
-  run: string;
-  probe?: Probe;
-  location: SourceLocation;
-  ports: { protocol: string }[];
-}
-interface Endpoint { endpoint?: { port: number; origin?: string } }
-interface Values {
-  argv(args: Value[], workload: Workload): string[];
-  value(value: Reference, workload: Workload, location: SourceLocation): string;
-}
+interface Endpoint { endpoint?: { port: number; origin?: string } | undefined }
 type Failure = 'PROBE_FAILED' | 'PROBE_IDENTITY' | null;
 type Attempt = (signal: AbortSignal) => Promise<RunError | undefined | null>;
 function unsupported(message: string, location: SourceLocation): never {
@@ -63,22 +51,25 @@ const messages = {
 };
 type Problem = keyof typeof messages;
 export function problem(code: Problem, step: string, exitCode?: number | null): RunError<Problem> {
-  return Object.assign(new RunError(code, messages[code], { step }), { exitCode });
+  return new RunError(code, messages[code], { step, exitCode });
 }
 
 /**
  * The health command a container workload runs inside itself, as a neutral request. Times are in
  * nanoseconds, the finest unit a source can give. Undefined when the workload has no such command.
  */
+export function compiled(args: string[] | import('../plan/contracts.ts').Value[]): args is import('../plan/contracts.ts').Value[] {
+  return args.every((arg) => typeof arg !== 'string');
+}
 export function workloadHealth(workload: Workload, values?: Values): HealthRequest | undefined {
   const { probe, location } = workload;
   if (!probe || probe.disabled || probe.test?.[0] === 'NONE') return undefined;
   if (probe.kind === 'argv') {
-    if (!values) unsupported('Missing workload values.', location);
-    return { argv: values.argv(probe.argv, workload), interval: 1e9, timeout: 1e9, retries: 3 };
+    if (!values || !probe.argv || !compiled(probe.argv)) unsupported('Missing workload values.', location);
+    return { argv: values.argv(probe.argv, workload) ?? [], interval: 1e9, timeout: 1e9, retries: 3 };
   }
   if (probe.kind) return undefined;
-  if (probe.test?.[0] !== 'CMD') unsupported('Use an explicit Compose healthcheck argv list or an overlay probe.', location);
+  if (!Array.isArray(probe.test) || probe.test[0] !== 'CMD') unsupported('Use an explicit Compose healthcheck argv list or an overlay probe.', location);
   const health: HealthRequest = { argv: probe.test.slice(1), interval: 1e9, timeout: 1e9 };
   for (const key of durations) {
     if (probe[key] === undefined) continue;
@@ -97,7 +88,10 @@ export function workloadHealth(workload: Workload, values?: Values): HealthReque
     if (!Number.isSafeInteger(total)) unsupported('The Compose healthcheck duration is too large.', location);
     health[key] = total;
   }
-  if (probe.retries !== undefined) health.retries = probe.retries;
+  if (probe.retries !== undefined) {
+    if (typeof probe.retries !== 'number') unsupported('Use a numeric retry count.', location);
+    health.retries = probe.retries;
+  }
   return health;
 }
 
@@ -150,11 +144,11 @@ export async function probeEndpoint(workload: Workload, live: Endpoint, values: 
   if (!endpoint) return null;
   const { probe } = workload;
   if (probe?.kind === 'http') {
-    if (!endpoint.origin) return 'PROBE_IDENTITY';
+    if (!endpoint.origin || !probe.url || typeof probe.url === 'string' || probe.url.kind === 'literal') return 'PROBE_IDENTITY';
     const address = probe.url.kind === 'reference'
       ? endpoint.origin
       : endpoint.origin + probe.url.parts.slice(1)
-        .map((part) => typeof part === 'string' ? part : values.value(part, workload, workload.location)).join('');
+        .map((part) => typeof part === 'string' ? part : values.value({...part, kind: 'reference'}, workload, workload.location)).join('');
     let url;
     try { url = new URL(address); } catch { return 'PROBE_IDENTITY'; }
     if (url.origin !== endpoint.origin || url.username || url.password ||

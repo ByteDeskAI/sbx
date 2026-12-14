@@ -1,22 +1,23 @@
+import type { Context, Workload, Current, Endpoint } from './contracts.ts';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { RunError } from '../errors.ts';
-import { fixtureFields, privateOutput } from '../exports.js';
+import { fixtureFields, privateOutput } from '../exports.ts';
 import { automaticPort, workloadHealth } from '../probes.ts';
-import { startProcess } from './commands.js';
-import { runJob } from './jobs.js';
+import { startProcess } from './commands.ts';
+import { runJob } from './jobs.ts';
 
-export function makeEndpoint(workload, binding) {
+export function makeEndpoint(workload: Workload, binding: Omit<Endpoint, 'workload'>): Endpoint {
   const { protocol, port, host, target } = binding;
   const scheme = workload.endpoint?.scheme ??
     workload.ports.find((item) => item.target === target && item.protocol === protocol)?.appProtocol;
   return {
     workload: workload.id, protocol, host, port, target,
-    ...(['http', 'https'].includes(scheme) && { origin: scheme + '://' + host + ':' + port }),
+    ...(['http', 'https'].includes(scheme ?? '') && { origin: scheme + '://' + host + ':' + port }),
   };
 }
 
-export async function start(ctx, workload, previousPort) {
+export async function start(ctx: Context, workload: Workload, previousPort?: number): Promise<void> {
   try {
     await startWorkload(ctx, workload, previousPort);
   } catch (error) {
@@ -25,11 +26,11 @@ export async function start(ctx, workload, previousPort) {
   }
 }
 
-export async function startWorkload(ctx, workload, previousPort) {
+export async function startWorkload(ctx: Context, workload: Workload, previousPort?: number): Promise<void> {
   const { signal, containers, values, endpoints, completed, live } = ctx;
   signal.throwIfAborted();
   const { id } = workload;
-  const current = { generation: randomUUID() };
+  const current: Current = { generation: randomUUID() };
   if (workload.run === 'container') {
     const launched = await containers.start(workload, workloadHealth(workload, values));
     current.id = launched.id;
@@ -53,21 +54,22 @@ export async function startWorkload(ctx, workload, previousPort) {
   live.set(id, current);
 }
 
-export async function startNative(ctx, workload, current) {
+export async function startNative(ctx: Context, workload: Workload, current: Current): Promise<void> {
   const { endpoints, tmp, values, signal } = ctx;
   const { id, endpoint } = workload;
   if (endpoint) {
-    const port = await automaticPort(new Set([current.previousPort, ...current.triedPorts]));
+    current.triedPorts ??= new Set();
+    const port = await automaticPort(new Set([current.previousPort, ...current.triedPorts].filter((n) => n !== undefined)));
     current.triedPorts.add(port);
     current.endpoint = makeEndpoint(workload, { port, host: '127.0.0.1', protocol: 'tcp' });
     endpoints.set(id, [current.endpoint]);
   }
-  const settings = endpoint ? {
+  const settings: Record<string, string> = current.endpoint ? {
     SBX_HOST: '127.0.0.1', SBX_PORT: String(current.endpoint.port),
   } : {};
   if (fixtureFields(workload).length) {
     current.exports = await privateOutput(tmp, 'fixture');
-    settings.SBX_FIXTURE_EXPORTS = current.exports.file;
+    settings['SBX_FIXTURE_EXPORTS'] = current.exports.file;
   }
   current.child = await startProcess(ctx, workload, 'native', values.argv(workload.argvData, workload), settings, signal);
   current.settings = settings;

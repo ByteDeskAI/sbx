@@ -9,8 +9,8 @@ import { resolveHarnessChain } from '../src/agent/index.js';
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { checkRun } from '../src/run/checks.ts';
-import { runWorkloads } from '../src/run/runtime.js';
-import { downRun } from '../src/run/supervisor.js';
+import { runWorkloads } from '../src/run/runtime.ts';
+import { downRun } from '../src/run/supervisor.ts';
 import {
   contractBindEnvName, parseSemver, resolveSingletonProvider, satisfiesSemver,
 } from '../src/spi/container.ts';

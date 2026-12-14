@@ -39,7 +39,8 @@ export interface Run extends Pick<RunRecord, 'id' | 'generation' | 'expiresAt'> 
   saveIdentities(identities: Logins): Promise<void>;
   stopRequested(): Promise<boolean>;
   update(status: RunStatus, summary: DataObject): Promise<void>;
-  inspectResource<T>(kind: ResourceKind, id: string, read?: Read<T>): Promise<T | Observation | null>;
+  inspectResource(kind: ResourceKind, id: string): Promise<Observation | null>;
+  inspectResource<T>(kind: ResourceKind, id: string, read: Read<T>): Promise<T | null>;
   resources(): ResourceRef[];
   pinEngine(): Promise<void>;
   attachVolume(workload: string, source: string, target: string, readOnly: boolean): Promise<string>;

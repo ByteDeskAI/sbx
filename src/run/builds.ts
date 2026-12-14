@@ -1,3 +1,8 @@
+import type { BigIntStats } from 'node:fs';
+type Paths = readonly string[];
+type Visit = (path: string, info: BigIntStats | undefined) => void;
+interface Backup { path: string; previous: string; present: boolean }
+type Publish = (stage: string) => Promise<boolean>;
 import { createHash } from 'node:crypto';
 import { cp, lstat, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
@@ -8,11 +13,12 @@ import { projectPath } from '../plan/config.ts';
 import { ownedDirectory } from '../trust/identity.ts';
 import { RunError } from './errors.ts';
 
-const absent = (error) => ['ENOENT', 'ENOTDIR'].includes(error.code);
+const absent = (error: unknown): boolean => error instanceof Error && 'code' in error &&
+  (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
-async function boundedWalk(root, paths, ignore, visit, output = false) {
+async function boundedWalk(root: string, paths: Paths, ignore: Paths, visit: Visit, output = false): Promise<void> {
   let entries = 0;
-  async function walk(path) {
+  async function walk(path: string): Promise<void> {
     if (ignore.some((item) => isWithin(item, path))) return;
     const name = basename(path);
     if (name === '.git' || name === '.env' || name.startsWith('.env.')) {
@@ -20,7 +26,7 @@ async function boundedWalk(root, paths, ignore, visit, output = false) {
       return;
     }
     if (++entries > 8192) throw new RunError('WATCH_LIMIT', 'The declared paths contain too many entries.');
-    const info = await lstat(path, { bigint: true }).catch((error) => {
+    const info = await lstat(path, { bigint: true }).catch((error: unknown): undefined => {
       if (!absent(error)) throw error;
     });
     visit(path, info);
@@ -38,20 +44,20 @@ async function boundedWalk(root, paths, ignore, visit, output = false) {
   }
 }
 
-async function exists(path) {
-  return lstat(path).then(() => true, (error) => {
+async function exists(path: string): Promise<boolean> {
+  return lstat(path).then(() => true, (error: unknown) => {
     if (absent(error)) return false;
     throw error;
   });
 }
 
-async function checkPath(root, path) {
-  if (join(root, await projectPath(root, relative(root, path), 'path', undefined, { future: true })) !== path) {
+async function checkPath(root: string, path: string): Promise<void> {
+  if (join(root, await projectPath(root, relative(root, path), 'path', { file: relative(root, path) || '.' }, { future: true })) !== path) {
     throw new RunError('WATCH_PATH', 'A declared path changed its canonical location.');
   }
 }
 
-export async function fingerprint(root, paths, ignore = []) {
+export async function fingerprint(root: string, paths: Paths, ignore: Paths = []): Promise<string> {
   const hash = createHash('sha256');
   await boundedWalk(root, paths, ignore, (path, info) => {
     hash.update(JSON.stringify([path, info?.isFile() ? String(info.ino) : '',
@@ -61,13 +67,14 @@ export async function fingerprint(root, paths, ignore = []) {
   return hash.digest('hex');
 }
 
-function checkOutput(root, path) {
+function checkOutput(root: string, path: string): Promise<void> {
   return boundedWalk(root, [path], [], () => {}, true);
 }
 
-export async function withBuildLock(root, effect) {
+export async function withBuildLock<T>(root: string, effect: () => T | Promise<T>): Promise<T> {
+  if (!process.getuid) throw new RunError('BUILD_LOCK', 'Build coordination requires a local user identity.');
   const directory = join(tmpdir(), 'workbench-build-locks-' + process.getuid());
-  await mkdir(directory, { mode: 0o700 }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+  await mkdir(directory, { mode: 0o700 }).catch((error: unknown) => { if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error; });
   const owned = await ownedDirectory(directory, 'BUILD_LOCK');
   const info = await lstat(directory);
   if (!info.isDirectory() || (info.mode & 0o777) !== 0o700) {
@@ -76,7 +83,7 @@ export async function withBuildLock(root, effect) {
   const db = new DatabaseSync(join(owned.path, createHash('sha256').update(root).digest('hex') + '.lock'));
   try {
     try { db.exec('BEGIN IMMEDIATE'); } catch (error) {
-      if (error.errcode === 5 || error.errcode === 6) {
+      if (error instanceof Error && 'errcode' in error && (error.errcode === 5 || error.errcode === 6)) {
         throw new RunError('BUILD_BUSY', 'Another supervisor is building in this checkout.');
       }
       throw error;
@@ -87,11 +94,11 @@ export async function withBuildLock(root, effect) {
   }
 }
 
-export async function outputTransaction(root, paths, backup, effect) {
+export async function outputTransaction(root: string, paths: Paths, backup: string, effect: Publish): Promise<boolean> {
   await mkdir(backup, { mode: 0o700 });
   let preserve = false;
   try {
-    const copies = [];
+    const copies: Backup[] = [];
     const stage = join(backup, 'stage');
     await mkdir(stage, { mode: 0o700 });
     for (const [index, path] of paths.entries()) {
@@ -130,7 +137,7 @@ export async function outputTransaction(root, paths, backup, effect) {
     await restore();
     return false;
 
-    async function restore() {
+    async function restore(): Promise<void> {
       try {
         for (const { path, previous, present } of copies) {
           const parent = dirname(path);

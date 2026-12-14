@@ -1,29 +1,20 @@
 import assert from 'node:assert/strict';
 import type { DockerApi } from '../../src/run/docker-contracts.ts';
 import { runtimeProviders } from '../../src/run/providers.ts';
-import { downRun, startDockerRun } from '../../src/run/supervisor.js';
+import { downRun, startDockerRun } from '../../src/run/supervisor.ts';
 import { enrollTrust, reviewTrust } from '../../src/trust/index.ts';
 
-type Engine = Pick<DockerApi, 'type' | 'exec' | 'close'>;
-interface Factory { open(options: { socket?: string }): unknown }
+type Engine = DockerApi;
 interface Authority { launcher: string; grantStore: string }
 interface Resource { id: string; token: string; kind: string; logical: string }
 interface Journal { id: string; storeId: string; generation: string; resources: Resource[]; expiresAt: number | null }
 interface Started { record: Journal; result: { publications: unknown[] } }
 interface Fixture { tree: string; store: string; authority: Authority; engine: Engine }
 
-function factory(value: unknown): value is Factory {
-  return !!value && typeof value === 'object' && 'open' in value && typeof value.open === 'function';
-}
-function docker(value: unknown): value is Engine {
-  return !!value && typeof value === 'object' && 'type' in value && value.type === 'docker' &&
-    'close' in value && typeof value.close === 'function' && 'exec' in value && typeof value.exec === 'function';
-}
 export function openDocker(socket?: string): Engine {
-  const provider: unknown = runtimeProviders.get('docker');
-  assert.ok(factory(provider));
+  const provider = runtimeProviders.get('docker');
   const engine = provider.open(socket === undefined ? {} : { socket });
-  assert.ok(docker(engine));
+  assert.ok('images' in engine && engine.type === 'docker');
   return engine;
 }
 function resource(value: unknown): value is Resource {

@@ -6,11 +6,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkRun } from '../src/run/checks.ts';
 import { createEvents, runEmitter } from '../src/run/events.ts';
-import { openEventLog } from '../src/run/logs.js';
-import { listRuns, runWorkloads } from '../src/run/runtime.js';
+import { openEventLog } from '../src/run/logs.ts';
+import { listRuns, runWorkloads } from '../src/run/runtime.ts';
 import { canTransition, enter, transition, transitions } from '../src/run/state.ts';
 import { openRunStore, states } from '../src/run/store.ts';
-import { downRun } from '../src/run/supervisor.js';
+import { downRun } from '../src/run/supervisor.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
@@ -201,4 +201,14 @@ test('ls lists a run with unfinished cleanup as pending until down completes it 
   const before = await readFile(join(f.store, id + '.events.jsonl'), 'utf8');
   assert.equal((await downRun({ store: f.store, tree: f.tree, id, engine })).record.status, 'stopped');
   assert.equal(await readFile(join(f.store, id + '.events.jsonl'), 'utf8'), before);
+});
+
+test('log redaction chooses the longest matching value across chunk boundaries', async () => {
+  const { redactLogStream } = await import('../src/run/logs.ts');
+  const chunks = [];
+  const write = redactLogStream((chunk) => chunks.push(chunk), ['', 'sample', 'sample-secret']);
+  write(Buffer.from('start sample'));
+  write(Buffer.from('-secret end'));
+  write.flush();
+  assert.equal(Buffer.concat(chunks).toString(), 'start [redacted] end');
 });

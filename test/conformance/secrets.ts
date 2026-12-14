@@ -17,10 +17,10 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compilePlan } from '../../src/plan/compiler.ts';
 import { planReport } from '../../src/plan/report.ts';
-import { readRunLogins } from '../../src/run/logins.js';
-import { readRunLog } from '../../src/run/logs.js';
-import { listRuns, runWorkloads } from '../../src/run/runtime.js';
-import { readRunStatus } from '../../src/run/status.js';
+import { readRunLogins } from '../../src/run/logins.ts';
+import { readRunLog } from '../../src/run/logs.ts';
+import { listRuns, runWorkloads } from '../../src/run/runtime.ts';
+import { readRunStatus } from '../../src/run/status.ts';
 import { enrollTrust, reviewTrust } from '../../src/trust/index.ts';
 import { FakeEngine, withTripwires } from './fakes.ts';
 

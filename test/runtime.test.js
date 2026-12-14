@@ -325,7 +325,7 @@ test('a ready native workload that exits is reported as exited, not as unowned',
 
 test('forwarded requests reuse a recent ownership observation', async (t) => {
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server });
-  const { runWorkloads } = await import('../src/run/runtime.js');
+  const { runWorkloads } = await import('../src/run/runtime.ts');
   const stop = new AbortController();
   const ready = Promise.withResolvers();
   let reads = 0;
@@ -348,7 +348,7 @@ test('forwarded requests reuse a recent ownership observation', async (t) => {
 
 test('port ownership fails closed when the ownership source cannot be read', async (t) => {
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server });
-  const { listRuns, runWorkloads } = await import('../src/run/runtime.js');
+  const { listRuns, runWorkloads } = await import('../src/run/runtime.ts');
   const stop = new AbortController();
   const ready = Promise.withResolvers();
   let unreadable = false;
@@ -424,7 +424,7 @@ test('probes an owned native TCP listener and retries a reported collision with 
 
 test('reports stale evidence as unknown and an absent owned resource as degraded', async (t) => {
   const f = await fixture(t, { services: { lamp: { run: 'container', workload: { image: 'busybox:1.37' } } } });
-  const { runWorkloads, listRuns } = await import('../src/run/runtime.js');
+  const { runWorkloads, listRuns } = await import('../src/run/runtime.ts');
   const objects = new Map();
   let resource;
   const engine = {

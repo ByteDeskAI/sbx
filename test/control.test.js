@@ -11,11 +11,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { checkRun } from '../src/run/checks.ts';
-import { callControl } from '../src/run/control.js';
-import { runWorkloads } from '../src/run/runtime.js';
-import { readRunStatus, watchRunEvents } from '../src/run/status.js';
+import { callControl } from '../src/run/control.ts';
+import { runWorkloads } from '../src/run/runtime.ts';
+import { readRunStatus, watchRunEvents } from '../src/run/status.ts';
 import { openRunStore } from '../src/run/store.ts';
-import { downRun } from '../src/run/supervisor.js';
+import { downRun } from '../src/run/supervisor.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
