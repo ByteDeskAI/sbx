@@ -1,6 +1,6 @@
 import type { TestContext } from 'node:test';
 import { ChildProcess } from 'node:child_process';
-import type { Check, CheckHost, CheckRunner, CommandCheck, HttpCheck } from '../../src/checks/contracts.ts';
+import type { Value, Check, CheckHost, CheckRunner, CommandCheck, HttpCheck } from '../../src/checks/contracts.ts';
 type Endpoint = NonNullable<Awaited<ReturnType<CheckHost['endpoint']>>>;
 type Host = (signal: AbortSignal) => CheckHost;
 interface Case {
@@ -12,23 +12,27 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { describe, it } from 'node:test';
-import { runtimeValues } from '../../src/run/values.js';
+import { runtimeValues } from '../../src/run/values.ts';
 
 const resultKeys = ['code', 'exitCode', 'actualStatus', 'expectedStatus'];
 const location = { file: 'sandbox.yaml', line: 1, column: 1 };
-const literal = (value: string) => ({ kind: 'literal' as const, value });
-const identity = (field: string) => ({ kind: 'reference' as const, phase: 'identity', target: 'lark', field, domain: 'string' });
-const origin = { kind: 'reference' as const, phase: 'hostEndpoint', target: 'lamp', field: 'origin', domain: 'url' };
-const at = (path: string) => ({ kind: 'template' as const, parts: [origin, path] });
+const literal = (value: string): Value => ({ kind: 'literal', type: 'string', value });
+const identity = (field: string): Value => ({ kind: 'reference', path: 'identity.lark.' + field, namespace: 'identity', type: 'string', phase: 'identity', target: 'lark', field, domain: 'string' });
+const origin = { kind: 'reference', path: 'lamp.origin', namespace: 'endpoint', type: 'string', phase: 'hostEndpoint', target: 'lamp', field: 'origin', domain: 'url' } as const;
+const at = (path: string): Value => ({ kind: 'template', type: 'string', domain: 'url', parts: [origin, path] });
 const bodyCanary = 'private-page-4815';
 
 // The values of a run with one login and one native workload that has an endpoint.
 function runValues(endpoint?: Endpoint) {
-  const workloads = new Map([['lamp', { id: 'lamp', run: 'native', environment: [], outputValues: {} }]]);
-  const values = runtimeValues({ identities: ['lark'], inputs: {} }, workloads, new Map(endpoint ? [['lamp', [endpoint]]] : []));
+  const workloads = new Map([['lamp', { id: 'lamp', run: 'native', location, ports: [], environment: [], outputValues: {} }]]);
+  const values = runtimeValues({ identities: ['lark'], inputs: {}, inventory: {tree: {root: '/fixture'}} }, workloads, new Map(endpoint ? [['lamp', [{ ...endpoint, host: '127.0.0.1' }]]] : []));
   const login: unknown = values.identities['lark'];
   assert.ok(login && typeof login === 'object' && 'password' in login && typeof login.password === 'string');
-  return { values, workloads, password: login.password };
+  const adapter: CheckHost['values'] = {
+    value: (data, _check, at) => String(values.value(data, undefined, at)),
+    argv: (args, caller) => values.argv(args, caller) ?? [],
+  };
+  return { values, adapter, workloads, password: login.password };
 }
 
 /**
@@ -53,14 +57,14 @@ export async function httpCases(t: TestContext): Promise<Case[]> {
   assert.ok(address && typeof address === 'object');
   const { port } = address;
   const endpoint = { protocol: 'tcp', host: '127.0.0.1', port, origin: `http://127.0.0.1:${port}` };
-  const { values, workloads, password } = runValues(endpoint);
+  const { adapter, workloads, password } = runValues(endpoint);
   const seen = () => JSON.stringify(requests);
   const host = (target: Endpoint | null = { ...endpoint, current: () => true }): Host => (signal) => ({
-    values, workloads, signal, timeoutMs: 2_000, run: { id: 'run', generation: 'generation' },
+    values: adapter, workloads, signal, timeoutMs: 2_000, run: { id: 'run', generation: 'generation' },
     target: () => target ?? undefined, endpoint: async () => target ?? undefined,
     start: () => assert.fail('An HTTP check starts no process.'), wait: () => assert.fail('An HTTP check starts no process.'),
   });
-  const check = (path: string, fields?: Partial<HttpCheck>) => ({ id: 'page', url: at(path), environment: {}, location, ...fields });
+  const check = (path: string, fields?: Partial<HttpCheck>) => ({ id: 'page', references: [], argv: undefined, url: at(path), environment: {}, location, ...fields });
   const base = { host: host(), secrets: [bodyCanary, password], seen, unsent: [password, 'authorization', 'cookie'] };
   return [
     { ...base, name: 'the expected status', check: check('/ok'), expect: 'passed', sent: ['"/ok"'] },
@@ -77,11 +81,11 @@ export async function httpCases(t: TestContext): Promise<Case[]> {
 
 /** Cases for the built-in `command` runner. The host records each start and scripts each exit. */
 export async function commandCases(): Promise<Case[]> {
-  const { values, workloads, password } = runValues();
+  const { values, adapter, workloads, password } = runValues();
   const starts: object[] = [];
   const seen = () => JSON.stringify(starts);
   const host = (exit: Promise<number>, endpoint?: Endpoint): Host => (signal) => ({
-    values, workloads, signal, timeoutMs: 2_000, run: { id: 'run', generation: 'generation' },
+    values: adapter, workloads, signal, timeoutMs: 2_000, run: { id: 'run', generation: 'generation' },
     target: () => assert.fail('A command check resolves no HTTP target.'), endpoint: async () => endpoint,
     // What a guarded process would receive: the argv and the environment the check declares.
     start: async (workload, argv) => {
@@ -91,10 +95,10 @@ export async function commandCases(): Promise<Case[]> {
     },
     async wait(child) {
       const code = await Promise.race([child.exit, delay(60_000, undefined, { signal }).catch(() => undefined)]);
-      return code && 'code' in code ? { code: code.code } : undefined;
+      return code && 'code' in code ? { code: code.code } : null;
     },
   });
-  const check = (fields?: Partial<CommandCheck>) => ({ id: 'probe', argv: [literal('/usr/bin/probe'), literal('--once')], environment: {}, location, ...fields });
+  const check = (fields?: Partial<CommandCheck>) => ({ id: 'probe', references: [], url: undefined, argv: [literal('/usr/bin/probe'), literal('--once')], environment: {}, location, ...fields });
   const base = { host: host(Promise.resolve(0)), secrets: [password], seen, unsent: [password] };
   return [
     { ...base, name: 'exit 0', check: check(), expect: 'passed', sent: ['--once'] },

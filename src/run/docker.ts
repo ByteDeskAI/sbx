@@ -242,10 +242,14 @@ export function apiBackend(socketPath: string, dialect: ApiDialect): DockerApi {
   return {
     type,
     close: () => agent.destroy(),
-    async identify() {
+    async identify(read = 'pinned') {
+      if (read === 'pinned' && identity !== undefined) return identity;
       // A path that starts with a version is sent as it is. The others get this engine's API version.
       const get = async (path: string): Promise<unknown> => (await send('GET', /^\/v\d/.test(path) ? path : api + path, undefined, [200])).value;
-      identity ??= `${type}:` + await dialect.identify(get);
+      const observed = `${type}:` + await dialect.identify(get);
+      // A comparison must never replace the identity originally pinned for this client.
+      if (read === 'fresh') return observed;
+      identity ??= observed;
       return identity;
     },
     async image(reference) {

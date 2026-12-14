@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { createRegistry } from '../src/providers/registry.ts';
 import { dockerEngineOptions } from '../src/run/docker-intents.ts';
-import { doctor } from '../src/run/doctor.js';
+import { doctor } from '../src/run/doctor.ts';
 import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.ts';
-import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.js';
-import { downRun, superviseRun } from '../src/run/supervisor.js';
+import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.ts';
+import { downRun, superviseRun } from '../src/run/supervisor.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { engineFlags, resolveProviders } from '../src/wiring/index.ts';
 import { testProviders } from '../src/wiring/report.ts';
@@ -40,7 +40,7 @@ function adapter(candidate: unknown): DockerApi {
   return candidate;
 }
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const podman = runtimeProviders.get('podman');
 const linux = { platform: 'linux' };
 const onLinux = process.platform === 'linux';
@@ -205,6 +205,7 @@ void test('Podman is recognised by its version and its own info endpoint, and na
   // A newer Podman on the same storage is the same engine.
   d.service.version = '7.0.3';
   assert.equal(await identityOf(d.socket), identity);
+  assert.equal(await engine.identify('fresh'), identity);
   // Another host, another storage root or the other mode is another engine.
   const seen = new Set([identity]);
   for (const change of [{ hostname: 'lathe' }, { root: '/var/lib/containers/storage' }, { rootless: false }]) {
@@ -212,6 +213,8 @@ void test('Podman is recognised by its version and its own info endpoint, and na
     Object.assign(d.service, change);
     const other = await identityOf(d.socket);
     assert.match(other, change.rootless === false ? /^podman:rootful:[a-f0-9]{64}$/ : /^podman:rootless:[a-f0-9]{64}$/);
+    assert.equal(await engine.identify('fresh'), other);
+    assert.equal(await engine.identify(), identity);
     seen.add(other);
     Object.assign(d.service, before);
   }
@@ -259,7 +262,7 @@ void test('another engine, an older Podman, a remote service and another platfor
 
   // There is no default socket, and only an absolute path names one.
   for (const socket of [undefined, 'podman.sock', 'unix:///run/podman/podman.sock', '/run/\0']) {
-    assert.throws(() => podman.open({ socket }), { code: 'ENGINE_SOCKET' }, String(socket));
+    assert.throws(() => podman.open(socket === undefined ? {} : { socket }), { code: 'ENGINE_SOCKET' }, String(socket));
   }
   await assert.rejects(identityOf(join(tmpdir(), 'sbx-no-such-socket')), { code: 'ENGINE_UNAVAILABLE' });
 });
@@ -593,7 +596,7 @@ void test('a run on Podman records its provider in the grant and the journal, an
     const engine = providers.open('runtime');
     assert.ok(isEngine(engine));
     try {
-      return supervised(await superviseRun({ tree: m.tree }, authority, { store: m.store, engine, processes: undefined, preflight: undefined, events: undefined }, async ({ run }: Supervisor) => {
+      return supervised(await superviseRun({ tree: m.tree }, authority, { store: m.store, engine }, async ({ run }: Supervisor) => {
         const network = await run.create('network', 'private');
         const volume = await run.create('volume', 'paper');
         const container = await run.create('container', 'lamp', {
@@ -650,7 +653,7 @@ const socket = process.env['SBX_TEST_PODMAN_SOCKET'];
 
 void test('local Podman publishes on loopback, comes down leaving nothing, and leaves a foreign sentinel running', real, async (t) => {
   const { checkRun } = await import('../src/run/checks.ts');
-  const { runWorkloads } = await import('../src/run/runtime.js');
+  const { runWorkloads } = await import('../src/run/runtime.ts');
   const base = await scratch(t, 'sbx-podman-run-');
   const [configHome, tree, grantStore] = ['xdg', 'tree', 'grants'].map((part) => join(base, part));
   assert.ok(configHome && tree && grantStore);
@@ -788,7 +791,7 @@ checks:
 });
 
 void test('local Podman resolves aliases on the run network, honours noCopy and read-only, and keeps a wide bind off', real, async (t) => {
-  const engine = adapter(podman.open({ socket }));
+  const engine = adapter(podman.open(socket === undefined ? {} : { socket }));
   t.after(() => engine.close());
   const made: Made[] = [];
   const labels = { 'io.sandbox.test': randomUUID() };

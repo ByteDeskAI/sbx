@@ -1,4 +1,4 @@
-import { hasStatus, reportValue, rows, type CommandResult } from './result.ts';
+import { hasStatus, rows, type CommandResult } from './result.ts';
 import type { Action, CommandInput } from './dispatch.ts';
 import { failures, flag, list, text } from './options.ts';
 
@@ -11,10 +11,10 @@ const failed = (result: CommandResult): number => (rows(result, 'issues').length
   rows(result, 'results').some(item => rows(item, 'issues').length) ||
   rows(result, 'checks').some(item => hasStatus(item, 'failed')) ? 1 : 0);
 
-async function execute(type: string, { values, positionals: [id], launcher, print, out }: CommandInput) {
-  const { runCommand } = await import('../run/cli.js');
-  const result: unknown = await runCommand(type, values.seed === undefined ? values : { ...values, seed: Number(values.seed) }, id, launcher, print, out);
-  return result === undefined ? undefined : reportValue(result);
+async function execute(type: string, { values, positionals: [id], launcher, print, out }: CommandInput): Promise<CommandResult> {
+  const { runCommand } = await import('../run/cli.ts');
+  const { seed, ...options } = values;
+  return runCommand(type, seed === undefined ? options : { ...options, seed: Number(seed) }, id, launcher, print, out);
 }
 
 type RunAction = Omit<Action, 'execute'>;

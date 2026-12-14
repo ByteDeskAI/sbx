@@ -8,7 +8,7 @@ import { Ajv } from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
-import { runWorkloads } from '../src/run/runtime.js';
+import { runWorkloads } from '../src/run/runtime.ts';
 import type { TestContext } from 'node:test';
 import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
 import type { Report } from '../src/seed/contracts.ts';
@@ -22,7 +22,7 @@ import { planData, populateData } from './seed-contracts.ts';
 interface Input { database: string; seeder?: string; file?: string; schemas?: readonly string[]; user?: string; name?: string; tables?: object }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 type ExecuteOn = (argv: string[], command: Parameters<Execute>[1], item: Active) => Promise<ExecutionOutput>;
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const hostile = 'é"hi\'`\n\\! inert $$ ; -- /* 表';
 const leaked = 'invented-private-row';
 const reply = (...rows: unknown[]) => ({ code: 0, stdout: rows.map((row) => JSON.stringify(row)).join('\n') + '\n', stderr: '' });

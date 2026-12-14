@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { compilePlan } from '../src/plan/compiler.ts';
 import { checkRecipe, isOfficial, listRecipes, loadRecipes, matchRecipe, recipeProviders } from '../src/recipes/index.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const run = promisify(execFile);
 const recipe = (body) => 'apiVersion: recipe/v1alpha1\n' + body;
 

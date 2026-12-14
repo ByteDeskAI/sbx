@@ -12,7 +12,7 @@ import { DiscoveryError } from '../src/errors.ts';
 import { RunError } from '../src/run/errors.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const names = ['inventory', 'doctor', 'validate', 'plan', 'init', 'trust', 'up', 'ls', 'status', 'check', 'logins', 'logs', 'down', 'gc', 'volume',
   'recipes', 'providers', 'config', 'detect', 'plugin', 'spi'];
 

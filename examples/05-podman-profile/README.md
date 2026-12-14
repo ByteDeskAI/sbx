@@ -37,11 +37,11 @@ bindings:
 These contact no engine. A socket path that does not exist is fine for them.
 
 ```sh
-./bin/sbx.js validate --tree examples/05-podman-profile
-./bin/sbx.js validate --tree examples/05-podman-profile --profile podman
-./bin/sbx.js plan --tree examples/05-podman-profile --profile podman
-./bin/sbx.js providers ls --tree examples/05-podman-profile --profile podman
-./bin/sbx.js config explain bindings.runtime --tree examples/05-podman-profile --profile podman
+./bin/sbx.ts validate --tree examples/05-podman-profile
+./bin/sbx.ts validate --tree examples/05-podman-profile --profile podman
+./bin/sbx.ts plan --tree examples/05-podman-profile --profile podman
+./bin/sbx.ts providers ls --tree examples/05-podman-profile --profile podman
+./bin/sbx.ts config explain bindings.runtime --tree examples/05-podman-profile --profile podman
 ```
 
 `validate` exits 0 for the default and for both profiles. The plan carries both option sets and redacts their

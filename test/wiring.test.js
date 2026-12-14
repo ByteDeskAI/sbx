@@ -9,9 +9,9 @@ import Ajv from 'ajv';
 import schema from '../schema/config-v1alpha1.json' with { type: 'json' };
 import { commands, dispatch } from '../src/commands/index.ts';
 import { createRegistry } from '../src/providers/registry.ts';
-import { runCommand } from '../src/run/cli.js';
-import { doctor } from '../src/run/doctor.js';
-import { runtimeProviders } from '../src/run/providers.js';
+import { runCommand } from '../src/run/cli.ts';
+import { doctor } from '../src/run/doctor.ts';
+import { runtimeProviders, supports } from '../src/run/providers.ts';
 import { checkCapabilities, engineFlags, layerOrder, loadWiring, resolvePort, resolveProviders } from '../src/wiring/index.ts';
 import { explainSettings, listProviders, testProviders } from '../src/wiring/report.ts';
 import { machineSettings, privateSettings, readSettings } from '../src/wiring/settings.ts';
@@ -237,6 +237,15 @@ test('an unmet binding fails with PROVIDER_UNBOUND, PROVIDER_UNKNOWN or PROVIDER
     workloads: [{ id: 'db', location: { file: 'sandbox.yaml', line: 9, column: 3 } }],
   };
   checkCapabilities(plan, await resolveProviders({ tree: env.tree, registry }));
+  const persistent = structuredClone(plan);
+  persistent.capabilities.containers[0].storage[0].lifetime = 'persistent';
+  const bound = await resolveProviders({ tree: env.tree, registry });
+  const advertised = [...bound.runtime.capabilities, 'persistent-volumes'];
+  const spoof = { type: 'external', capabilities: () => advertised };
+  assert.equal(supports(spoof, 'persistent-volumes'), false);
+  const spoofedRuntime = { ...bound.runtime, instance: { ...bound.runtime.instance, type: spoof.type }, capabilities: advertised };
+  assert.throws(() => checkCapabilities(persistent, { ...bound, runtime: spoofedRuntime }),
+    (error) => coded('PROVIDER_CAPABILITY', 'sandbox.yaml', 9)(error) && /persistent-volumes/.test(error.message));
   await env.repo(shared, 'bindings:\n  runtime: podman-c\n');
   const wiring = await loadWiring({ tree: env.tree, registry });
   registry.register({ type: 'later', workloads: 'container', capabilities: ['containers'], open: () => ({ type: 'later' }) });
@@ -633,7 +642,7 @@ test('up, doctor and validate read the checkout settings, and cleanup reads only
 
 test('an engine location that is not on this machine is refused with PROVIDER_REMOTE, in settings, flags and records', async (t) => {
   const env = await setup(t, { fixture: 'kiln' });
-  const { reopenProvider, requireLocal } = await import('../src/run/providers.js');
+  const { reopenProvider, requireLocal } = await import('../src/run/providers.ts');
   const file = join(env.configHome, 'sbx', 'config.yaml');
   const remote = ['tcp://192.0.2.7:2375', 'tcp://127.0.0.1:2375', 'ssh://operator@example.invalid', 'https://example.invalid',
     'example.invalid:2376', '192.0.2.7:2375'];
@@ -672,7 +681,7 @@ test('an engine location that is not on this machine is refused with PROVIDER_RE
 
 test('each bound port yields the record a grant and a journal keep: instance, type, version and options', async (t) => {
   const env = await setup(t, { fixture: 'kiln', global: 'providers:\n  here: {type: docker, socket: /machine/here.sock}\nbindings:\n  runtime: here\n' });
-  const { builtinVersion } = await import('../src/run/providers.js');
+  const { builtinVersion } = await import('../src/run/providers.ts');
   const { builtinProviders } = await import('../src/wiring/index.ts');
   const native = { instance: 'native', type: 'native', version: builtinVersion, options: {} };
   assert.deepEqual((await resolveProviders({ tree: env.tree })).records, {

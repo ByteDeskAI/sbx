@@ -13,10 +13,10 @@ A web container, Postgres and Redis, described by a Compose file alone. There is
 These need no engine.
 
 ```sh
-./bin/sbx.js inventory --tree examples/01-compose-postgres-redis
-./bin/sbx.js validate --tree examples/01-compose-postgres-redis
-./bin/sbx.js plan --explain --tree examples/01-compose-postgres-redis
-./bin/sbx.js recipes --tree examples/01-compose-postgres-redis
+./bin/sbx.ts inventory --tree examples/01-compose-postgres-redis
+./bin/sbx.ts validate --tree examples/01-compose-postgres-redis
+./bin/sbx.ts plan --explain --tree examples/01-compose-postgres-redis
+./bin/sbx.ts recipes --tree examples/01-compose-postgres-redis
 ```
 
 `inventory` lists the three workloads as Compose wrote them, with literal values. `validate` and `plan` exit 0

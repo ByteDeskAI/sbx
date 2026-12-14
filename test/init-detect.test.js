@@ -20,13 +20,13 @@ import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
-import { prepareRuntime } from '../src/run/preflight.js';
-import { runtimeValues } from '../src/run/values.js';
+import { prepareRuntime } from '../src/run/preflight.ts';
+import { runtimeValues } from '../src/run/values.ts';
 import { reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures');
 const ref = (name) => '$' + '{' + name + '}';
 const marker = 'tripwire-value-51c0de';
