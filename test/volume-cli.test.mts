@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 import { volumeIntent, volumeKey } from '../src/run/volume-registry.ts';
 import { manageVolumes } from '../src/run/volumes.ts';
 

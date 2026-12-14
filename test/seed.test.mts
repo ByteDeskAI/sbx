@@ -478,7 +478,7 @@ void test('Postgres accepts migrated rows, keeps an app login, and repeats rows 
   skip: process.env['SBX_TEST_DOCKER'] !== '1', timeout: 90_000,
 }, async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
-  const { marks } = await import('../src/run/store.js');
+  const { marks } = await import('../src/run/store.ts');
   const { seedDatabase } = await import('../src/seed/postgres.ts');
   const socket = process.env['SBX_TEST_DOCKER_SOCKET'] ?? '/var/run/docker.sock';
   const preflight = dockerBackend(socket);
@@ -525,7 +525,7 @@ void test('Postgres accepts migrated rows, keeps an app login, and repeats rows 
 \\! ignored" VALUES ('é''\\path'), ('$seed$'), ('flint'), ('opal');
   `;
   // The fixture's own jobs connect through the exact container ID already in the run journal.
-  const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
+  const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.ts')];
   const f = await fixture(t, {
     identities: { lark: {} },
     services: { kiln: {

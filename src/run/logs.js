@@ -1,8 +1,8 @@
 import { closeSync, constants, fchmodSync, fstatSync, openSync, readSync, writeSync } from 'node:fs';
 import { DiscoveryError } from '../errors.ts';
-import { openRunStore } from '../store/index.js';
+import { openRunStore } from '../store/index.ts';
 import { RunError } from './errors.ts';
-import { runVersion, scopedTree } from './store.js';
+import { runVersion, scopedTree } from './store.ts';
 
 const limit = 128 * 1024;
 const truncation = Buffer.from('\n[log limit reached]\n');

@@ -10,7 +10,7 @@ import { type BindingSpec, type ContractOperation, consumers, network } from './
 import { redact as redactString } from '../detect/facts.ts';
 import { DiscoveryError } from '../errors.ts';
 import { RunError } from '../run/errors.ts';
-import { runVersion, scopedTree } from '../run/store.js';
+import { runVersion, scopedTree } from '../run/store.ts';
 import { readSettings } from '../wiring/settings.ts';
 import {
   invokeProviderRecord, resolveOrderedProviders, resolveSingletonProvider, resolveSpiHome,

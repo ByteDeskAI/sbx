@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 import { volumeKey, type VolumeRecord } from '../src/run/volume-registry.ts';
 import { manageVolumes, type VolumeOptions } from '../src/run/volumes.ts';
 
@@ -16,7 +16,7 @@ await test('inventory reads only the selected tree and profile without a runtime
   const path = join(home, 'runs');
   for (const dir of [tree, other, path]) await mkdir(dir, { mode: 0o700 });
   const store = await openRunStore(path, { initialize: true });
-  const id: unknown = store.id;
+  const id = store.id;
   assert.ok(typeof id === 'string');
   const pending: VolumeRecord = {
     version: 1, store: id, tree, profile: 'dev', source: 'data', engine: 'offline',

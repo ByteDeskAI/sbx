@@ -1,6 +1,6 @@
-import { openRunStore } from '../store/index.js';
+import { openRunStore } from '../store/index.ts';
 import { RunError } from './errors.ts';
-import { runVersion, scopedTree, selectRun } from './store.js';
+import { runVersion, scopedTree, selectRun } from './store.ts';
 
 export async function readRunLogins({ store: path, tree: input, id }) {
   const tree = await scopedTree(input);

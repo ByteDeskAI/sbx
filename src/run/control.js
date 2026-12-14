@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { readText } from '../files.ts';
 import { RunError } from './errors.ts';
 import { loopback, openLoopback } from './gateway.ts';
-import { runVersion } from './store.js';
+import { runVersion } from './store.ts';
 
 const validPort = (value) => Number.isInteger(value) && value > 0 && value <= 65535;
 const isDigest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);

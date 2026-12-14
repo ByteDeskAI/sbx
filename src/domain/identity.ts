@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 declare const identity: unique symbol;
 export type IdentityKind = 'store' | 'run' | 'generation' | 'volume' | 'resource';
 export type Identity<K extends IdentityKind> = string & { readonly [identity]: K };
@@ -20,3 +21,10 @@ export function identityDecoder<K extends IdentityKind>(): Decoder<Identity<K>> 
 
 export const runId: Decoder<RunId> = identityDecoder<'run'>();
 export const volumeId: Decoder<VolumeId> = identityDecoder<'volume'>();
+
+export function newIdentity<K extends IdentityKind>(_kind: K): Identity<K> {
+  const value = randomUUID();
+  const decoder = identityDecoder<K>();
+  if (!decoder.accepts(value)) throw new TypeError('Invalid generated identity.');
+  return value;
+}

@@ -19,7 +19,7 @@ import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
 import { listRecipes, loadRecipes } from '../src/recipes/index.ts';
 import { listenerVerifier } from '../src/run/ownership.js';
-import { marks, objectName } from '../src/run/store.js';
+import { marks, objectName } from '../src/run/store.ts';
 import { seedDatabase } from '../src/seed/index.ts';
 import { readSource } from '../src/sources/index.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
