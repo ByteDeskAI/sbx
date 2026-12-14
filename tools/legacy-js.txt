@@ -1,4 +1,3 @@
-test/commands.test.js
 test/control.test.js
 test/engine-options.test.js
 test/examples.test.js
@@ -10,11 +9,8 @@ test/mount.test.js
 test/ownership.test.js
 test/package.test.js
 test/ports.test.js
-test/providers.test.js
 test/recipes.test.js
 test/runtime.test.js
-test/sources.test.js
-test/stages.test.js
 test/state.test.js
 test/trust.test.js
 test/wiring.test.js
