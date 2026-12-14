@@ -165,3 +165,26 @@ void test('runtime intervals and draft output preserve command and binding const
   assert.throws(() => draftOverlay(match), /Missing service address/);
   assert.doesNotMatch(draftOverlay({ ...match, items: [] }), /services:/);
 });
+
+void test('detectors retain partial instructions and ignore unresolved build and task options', async () => {
+  const { compilePattern, isIgnored, parseIgnore } = await import('../src/detect/ignore.ts');
+  assert.equal(compilePattern('!/'), null);
+  const rules = parseIgnore('a**b\ncache/**');
+  assert.equal(isIgnored(rules, 'a_b', false), true);
+  assert.equal(isIgnored(rules, 'a/b', false), false);
+  assert.equal(isIgnored(rules, 'cache/x/y', false), true);
+  const trailing = String.fromCharCode(92);
+  for (const source of ['# only comments', 'ARG VERSION=1', trailing]) {
+    const result = await inspect(dockerfileDetector, 'Dockerfile', source);
+    assert.equal(result.warnings[0]?.code, 'DETECT_INVALID_FILE');
+  }
+  const partial = await inspect(dockerfileDetector, 'Dockerfile', 'FROM $IMAGE\nWORKDIR $UNKNOWN\nEXPOSE 8080 ' + trailing);
+  assert.ok(partial.facts.some(item => item.port === 8080));
+  assert.ok(!partial.facts.some(item => item.image || item.workdir));
+  const setup = await inspect(devContainersDetector, '.devcontainer.json',
+    JSON.stringify({ postCreateCommand: { tools: ['npm', 'ci'], empty: [] } }));
+  assert.ok(setup.facts.some(item => item.command === 'npm ci'));
+  const task = await inspect(taskRunnersDetector, 'package.json', '{"scripts":{"migrate":"start"}}');
+  assert.ok(task.facts.some(item => item.command === 'npm run migrate'));
+  assert.deepEqual((await inspect(taskRunnersDetector, 'noxfile.py', 'def test(): pass')).facts, []);
+});

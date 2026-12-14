@@ -57,3 +57,20 @@ await test('leasing saves the pending identity before creation and verifies it b
     { ...attached, stamp: 'original', lease: null },
   ]);
 });
+
+void test('invalid leases and unconfirmed creation never authorize attachment', async () => {
+  const failure = { code: 'VOLUME_MISMATCH' };
+  for (const change of [{ engine: '' }, { source: 'a/b' }, { tree: 'relative' }]) {
+    assert.throws(() => volumeKey({ ...scope, ...change }), failure);
+  }
+  const saved: VolumeRecord[] = [];
+  const journal: LeaseJournal = { read: async () => null, save: async row => { saved.push(row); } };
+  const backend = { create: async ({ name }: { name: string }) => ({ id: name }),
+    inspect: async () => assert.fail('unconfirmed creation must stop before inspection') };
+  await assert.rejects(acquireVolume(journal, scope, 'invalid', backend), failure);
+  assert.equal(saved.length, 0);
+  await assert.rejects(acquireVolume(journal, scope, run, backend), failure);
+  await assert.rejects(acquireVolume(journal, scope, run,
+    { ...backend, create: async () => ({ id: 'another', stamp: 'one' }) }), failure);
+  assert.deepEqual(saved.map(row => [row.stamp, row.lease]), [[null, null], [null, null]]);
+});

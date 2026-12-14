@@ -69,3 +69,21 @@ void test('context only advertises safe loopback addresses on active runs in the
   assert.ok((await handleContextProviderRequest(JSON.stringify(request))).ok);
   assert.equal((await handleContextProviderRequest(JSON.stringify({ ...request, params: { harness: 4 } }))).ok, false);
 });
+
+void test('context input accepts split text but refuses non-byte chunks and preserves explicit retry decisions', async () => {
+  const { readContextRequest } = await import('../src/spi/context-input.ts');
+  const { decodeResponse } = await import('../src/spi/wire.ts');
+  async function* input(last: unknown) {
+    yield '{"spi":"0.2","id":"fixture",';
+    yield last;
+  }
+  assert.equal((await readContextRequest(input({}), {})).ok, false);
+  const request = input('"contract":"context-provider@1","op":"collect"}');
+  assert.equal((await readContextRequest(request, { query: async () => ({ version: 1, runs: [], pending: [] }) })).ok, true);
+  for (const retryable of [undefined, false, true]) {
+    const error = { code: 'busy', message: 'fixture', ...(retryable === undefined ? {} : { retryable }) };
+    const frame = { spi: '0.2', provider: 'local', id: 'test', ok: false, error };
+    assert.deepEqual(decodeResponse(JSON.stringify(frame), 'test', 'local'),
+      { provider: 'local', transport: 'exec', ok: false, error });
+  }
+});

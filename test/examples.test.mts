@@ -391,3 +391,35 @@ example('10: the reference reader is added, tested and then selected by the over
   // The plug-in went to the given store, and the isolated settings home holds none.
   await assert.rejects(stat(join(m.env.XDG_CONFIG_HOME, 'sbx', 'plugins')), { code: 'ENOENT' });
 });
+
+void test('login and gateway example commands fail closed when their required inputs are absent or stale', async t => {
+  const { createServer } = await import('node:http');
+  const { openLoopback } = await import('../src/run/gateway.ts');
+  const runScript = (file: string, env: NodeJS.ProcessEnv) => new Promise<{ code: number; stdout: string }>((resolve, reject) => {
+    execFile(process.execPath, [join(examples, file)], {
+      timeout: 15000, env: { NODE_OPTIONS: process.env['NODE_OPTIONS'], ...env },
+    }, (error, stdout, stderr) => {
+      if (stderr || error && error.code !== 1) return reject(error ?? new Error(stderr));
+      resolve({ code: error ? 1 : 0, stdout });
+    });
+  });
+  const login = '03-postgres-seeding/scripts/create-test-login.mts';
+  const account = { LOGIN: 'guest', LOGIN_EMAIL: 'guest@example.invalid', LOGIN_PASSWORD: 'private-example' };
+  for (const key of Object.keys(account)) {
+    assert.deepEqual(await runScript(login, { ...account, [key]: '' }), { code: 1, stdout: '' });
+  }
+  assert.deepEqual(await runScript(login, account), { code: 0, stdout: 'would create guest <guest@example.invalid>\n' });
+  let status = 200;
+  const listener = await openLoopback(createServer((request, response) => {
+    assert.equal(request.url, '/api/ready');
+    response.writeHead(status, { 'x-sbx-run-id': 'active' }).end();
+  }));
+  t.after(() => listener.close());
+  const check = (id: string, origin = 'http://127.0.0.1:' + listener.port) =>
+    runScript('04-gateway-routes-checks/scripts/same-run.mts', { FRONT: origin, SBX_RUN_ID: id });
+  assert.equal((await check('active')).code, 0);
+  assert.equal((await check('previous')).code, 1);
+  status = 503;
+  assert.equal((await check('active')).code, 1);
+  assert.equal((await check('active', 'invalid')).code, 1);
+});
