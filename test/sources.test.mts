@@ -1,3 +1,4 @@
+import { DiscoveryError } from '../src/errors.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,9 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { readSource, sourceReaders } from '../src/sources/index.ts';
 
-const source = (path) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+const source = (path: string) => readFile(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 
-test('source readers are chosen by kind, and their output shape is checked', async (t) => {
+void test('source readers are chosen by kind, and their output shape is checked', async (t) => {
   assert.deepEqual(sourceReaders.types(), ['compose', 'overlay']);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'sbx-source-')));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -20,26 +21,27 @@ test('source readers are chosen by kind, and their output shape is checked', asy
   const overlay = await readSource(root, { kind: 'overlay', configFile: 'sandbox.yaml' });
   assert.deepEqual(overlay, { source: { kind: 'overlay', path: 'sandbox.yaml' }, workloads: [], storage: [] });
   await assert.rejects(readSource(root, { kind: 'procfile' }),
-    (error) => error.code === 'PROVIDER_UNKNOWN' && /Known: compose, overlay/.test(error.message));
+    (error: unknown) => error instanceof DiscoveryError && error.code === 'PROVIDER_UNKNOWN' && /Known: compose, overlay/.test(error.message));
 });
 
-test('a reader that returns another shape is refused', async (t) => {
-  sourceReaders.register({ type: 'broken-test', read: async () => ({ source: { kind: 'compose' }, workloads: [] }) });
+void test('a reader that returns another shape is refused', async () => {
+  Reflect.apply(sourceReaders.register, sourceReaders, [{ type: 'broken-test', read: async () => ({ source: { kind: 'compose' }, workloads: [] }) }]);
   await assert.rejects(readSource('/nonexistent', { kind: 'broken-test' }), { code: 'SOURCE_RESPONSE' });
 });
 
-test('the planner and the inventory name no source format', async () => {
+void test('the planner and the inventory name no source format', async () => {
   for (const path of ['../src/plan/workloads.ts', '../src/inventory.ts']) {
     assert.doesNotMatch(await source(path), /compose\/reader/, path);
   }
 });
 
-test('a reader override is confined to the selected inventory operation', async () => {
+void test('a reader override is confined to the selected inventory operation', async () => {
   const readers = sourceReaders.snapshot([{
     type: 'compose',
     read: async () => ({ source: { kind: 'compose', path: 'fixture.yaml' }, workloads: [], storage: [] }),
   }]);
   const fixture = await readSource('/nonexistent', {}, { readers });
+  assert.equal(fixture.source.kind, 'compose');
   assert.equal(fixture.source.path, 'fixture.yaml');
   assert.notEqual(sourceReaders.get('compose'), readers.get('compose'));
 });

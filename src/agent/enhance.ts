@@ -1,5 +1,4 @@
 import type { Values } from '../commands/dispatch.ts';
-import type { CommandResult } from '../commands/result.ts';
 import type { OutputDescriptor } from '../commands/schemas.ts';
 import type { Data } from '../compose/yaml.ts';
 import type { Scope, Voice } from '../spi/ports.ts';
@@ -10,8 +9,8 @@ import { isData } from '../data.ts';
 interface Prompt {
   request: Data; originalResponse: Data; schemaDescriptor: OutputDescriptor; instruction: string; voice?: Voice | null;
 }
-interface Enhancement extends Selection, Scope {
-  commandName: string; positionals?: readonly string[]; options?: Values; result: CommandResult | string;
+interface Enhancement<Result extends object | string | undefined> extends Selection, Scope {
+  commandName: string; positionals?: readonly string[]; options?: Values; result: Result;
   schemaDescriptor: OutputDescriptor; prompt: string; limits?: Partial<Limits>;
 }
 interface Attempt { harness: string; code: string; message: string }
@@ -114,7 +113,7 @@ export function buildEnhancePrompt({ request, originalResponse, schemaDescriptor
  * validating the returned value against the command's expected output schema before returning it.
  *
  */
-export async function enhanceCommandOutput({
+export async function enhanceCommandOutput<Result extends object | string | undefined>({
   commandName,
   positionals = [],
   options = {},
@@ -127,7 +126,7 @@ export async function enhanceCommandOutput({
   harnessOrFirstAvailable,
   limits,
   signal,
-}: Enhancement): Promise<Enhanced> {
+}: Enhancement<Result>): Promise<Enhanced> {
   const { acp: _acp, harness: _h, 'harness-or-first-available': _ho, prompt: _p, ...cleanOptions } = options;
   const sanitizedRequest = await sanitizeForAi(
     payload({ command: commandName, positionals: [...positionals], options: cleanOptions }),

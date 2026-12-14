@@ -5,7 +5,7 @@ README with the commands to run and what they print. No example holds a real app
 
 Run the commands from the repo root. `validate`, `plan` and the other read-only commands need no container
 engine. `up` needs an approved tree and, for containers, an engine that already holds the images: sbx never
-pulls one. `test/examples.test.js` runs the read-only commands of every example.
+pulls one. `test/examples.test.mts` runs the read-only commands of every example.
 
 | Example | Shows |
 | --- | --- |

@@ -13,8 +13,8 @@ machine and drafts `.sbx/sandbox.yaml`. The drafted overlay is committed here, s
 ## How the draft was made
 
 The committed draft comes from the detection code with a fixed stand-in machine, not from the machine it was
-written on: Docker ready, Node 20.11.1, and `postgres:16` and `redis:7` local. `test/examples.test.js` builds
-it again the same way and compares it byte for byte. `test/init-detect.test.js` uses the same stand-in.
+written on: Docker ready, Node 20.11.1, and `postgres:16` and `redis:7` local. `test/examples.test.mts` builds
+it again the same way and compares it byte for byte. `test/init-detect.test.mts` uses the same stand-in.
 
 ## Commands
 
