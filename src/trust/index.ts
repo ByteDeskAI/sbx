@@ -1,3 +1,13 @@
+import type { Tree } from '../tree.ts';
+import type { PlanRequest } from '../plan/compiler.ts';
+import type { Plan } from '../plan/contracts.ts';
+import type { Identity, Checkout } from './identity.ts';
+import type { Approval, ApprovedPlan, Authority, Enrollment, Initial, Launcher, Policy, Prepared,
+  ProviderPins, Providers, Request, Review, Revocation } from './contracts.ts';
+
+function gitDirectory(tree: Tree): string | undefined {
+  return tree.kind === 'git' ? tree.git.gitDir : undefined;
+}
 import { dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandName } from '../branding.ts';
@@ -7,7 +17,7 @@ import { readTree } from '../tree.ts';
 import { builtinProviders } from '../wiring/index.ts';
 import {
   approvedImageSources, approvedMounts, approvedPlugins, requireCapabilities, resolveCapabilities, summarizeCapabilities,
-} from './capabilities.js';
+} from './capabilities.ts';
 import {
   deny, digest, executableIdentity, identifyCheckout, outsideCheckouts, ownedDirectory, resolveExecutableDirectory,
   sameIdentity, verifyLocation,
@@ -18,31 +28,31 @@ import { openGrantStore as openStore, readGrant, removeGrant, saveGrant } from '
 const version = 1;
 const entry = fileURLToPath(new URL(`../../bin/${commandName}.js`, import.meta.url));
 
-function checkoutRoots(tree, family, linkedRoots = []) {
-  return [tree.root, family.root.path, family.common?.path, ...linkedRoots.map(({ path }) => path)].filter(Boolean);
+function checkoutRoots(tree: Tree, family: Checkout, linkedRoots: readonly Identity[] = []): string[] {
+  return [tree.root, family.root.path, family.kind === 'git' ? family.common.path : undefined, ...linkedRoots.map(({ path }) => path)].filter((path) => path !== undefined);
 }
 
 // The ports a plan uses, each with the provider bound to it. A caller that names no providers runs on
 // the built-in ones.
-function usedProviders(plan, authority) {
+function usedProviders(plan: Plan, authority: Authority): Providers {
   const bound = authority.providers ?? builtinProviders();
-  const used = { runtime: plan.capabilities.containers.length > 0, processes: plan.capabilities.native.length > 0 };
+  const used: Partial<Record<string, boolean>> = { runtime: plan.capabilities.containers.length > 0, processes: plan.capabilities.native.length > 0 };
   return Object.fromEntries(Object.entries(bound).filter(([port]) => used[port]));
 }
 
 // A plug-in that settings bound to a port the plan uses. It is pinned like a plug-in the plan names.
-function boundPlugins(plan, authority) {
-  const used = { runtime: plan.capabilities.containers.length > 0, evidence: plan.capabilities.native.length > 0 };
+function boundPlugins(plan: Plan, authority: Authority): Request[] {
+  const used: Partial<Record<string, boolean>> = { runtime: plan.capabilities.containers.length > 0, evidence: plan.capabilities.native.length > 0 };
   return (authority.plugins ?? []).filter(({ port }) => used[port])
     .map(({ port, name, version, sha256 }) => ({ capability: { kind: 'plugin', id: name, scope: { kind: port, version, sha256 } } }));
 }
 
 // The type and version, and each program the provider starts, by path and SHA-256.
-const pinned = (providers) => Object.fromEntries(Object.entries(providers)
+const pinned = (providers: Providers): ProviderPins => Object.fromEntries(Object.entries(providers)
   .map(([port, { type, version, executables }]) => [port, { type, version, ...(executables && { executables }) }]));
 
 // A grant written before providers were recorded stands for the built-in types at this version.
-function requireProviders(providers, approved = pinned(builtinProviders())) {
+function requireProviders(providers: Providers, approved: ProviderPins = pinned(builtinProviders())): void {
   for (const [port, { type, version, executables }] of Object.entries(providers)) {
     const granted = approved[port];
     if (granted?.type !== type || granted.version !== version) {
@@ -56,14 +66,14 @@ function requireProviders(providers, approved = pinned(builtinProviders())) {
   }
 }
 
-async function locate(path, authority) {
+async function locate(path: string | undefined, authority: Authority): Promise<Initial> {
   const tree = await readTree(path ?? process.cwd());
   const family = await identifyCheckout(tree);
   const store = await openStore(authority.grantStore, checkoutRoots(tree, family));
   return { tree, family, store };
 }
 
-async function getLauncher(authority, roots) {
+async function getLauncher(authority: Authority, roots: readonly string[]): Promise<Launcher> {
   if (typeof authority.launcher !== 'string' || !isAbsolute(authority.launcher)) {
     deny('TRUST_LAUNCHER', 'A trusted absolute launcher path is required.');
   }
@@ -79,21 +89,21 @@ async function getLauncher(authority, roots) {
   return { ...launcher, packageSha256: await packageHash(root), node: { ...node, version: process.version } };
 }
 
-async function verifyStore(authority, roots, store) {
+async function verifyStore(authority: Authority, roots: string[], store: Identity): Promise<void> {
   const current = await openStore(authority.grantStore, roots);
   if (!sameIdentity(current, store)) deny('TRUST_STORE', 'The grant store changed during preflight.');
 }
 
-async function verifyCheckout(path, initial, linkedRoots) {
+async function verifyCheckout(path: string | undefined, initial: Initial, linkedRoots: Identity[]): Promise<void> {
   const current = await readTree(path ?? process.cwd());
-  if (current.root !== initial.tree.root || current.git?.gitDir !== initial.tree.git?.gitDir ||
+  if (current.root !== initial.tree.root || gitDirectory(current) !== gitDirectory(initial.tree) ||
       !sameIdentity(await identifyCheckout(current), initial.family)) {
     deny('TRUST_CHECKOUT', 'The checkout family or worktree registration changed during preflight.');
   }
   await verifyLocation(current, linkedRoots);
 }
 
-async function prepareReview(options, authority) {
+async function prepareReview(options: PlanRequest, authority: Authority): Promise<Prepared> {
   const initial = await locate(options.tree, authority);
   const { tree, family, store } = initial;
   const linkedRoots = [];
@@ -110,13 +120,13 @@ async function prepareReview(options, authority) {
     outsideCheckouts(path, roots, 'TRUST_EXECUTABLE');
     executableDirs.push(path);
   }
-  const plan = await compilePlan({ ...options, plugins: { store: authority.pluginStore, roots } });
-  if (plan.inventory.tree.root !== tree.root || plan.inventory.tree.git?.gitDir !== tree.git?.gitDir) {
+  const plan = await compilePlan({ ...options, plugins: { ...(authority.pluginStore !== undefined && {store: authority.pluginStore}), roots } });
+  if (plan.inventory.tree.root !== tree.root || gitDirectory(plan.inventory.tree) !== gitDirectory(tree)) {
     deny('TRUST_CHECKOUT', 'The checkout changed during compilation.');
   }
-  const seenDigests = new Set();
-  const rows = [];
-  const collectRows = (items) => {
+  const seenDigests = new Set<string>();
+  const rows: Request[] = [];
+  const collectRows = (items: Request[]): void => {
     for (const item of items) {
       const key = digest(item.capability);
       if (seenDigests.has(key)) continue;
@@ -132,7 +142,7 @@ async function prepareReview(options, authority) {
     const profileNames = rawOverlay.version === detectedVersion ? Object.keys(rawOverlay.data.profiles ?? {}) : [];
     for (const profileName of profileNames) {
       if (profileName === plan.profile.name) continue;
-      const otherPlan = await compilePlan({ ...options, profile: profileName, plugins: { store: authority.pluginStore, roots } });
+      const otherPlan = await compilePlan({ ...options, profile: profileName, plugins: { ...(authority.pluginStore !== undefined && {store: authority.pluginStore}), roots } });
       collectRows([...await resolveCapabilities(otherPlan, executableDirs, roots, usedProviders(otherPlan, authority).runtime), ...boundPlugins(otherPlan, authority)]);
       Object.assign(providers, usedProviders(otherPlan, authority));
     }
@@ -142,14 +152,14 @@ async function prepareReview(options, authority) {
   await verifyCheckout(options.tree, initial, linkedRoots);
   await verifyStore(authority, roots, store);
   // The grant pins the type and version. The instance name and its socket are machine facts and stay out of it.
-  const policy = {
+  const policy: Policy = {
     version, family, launcher, linkedRoots, executableDirs, store,
     capabilities: rows.map(({ capability }) => capability), providers: pinned(providers),
   };
   return { tree, store, policy, providers, reviewId: digest(policy) };
 }
 
-export async function reviewTrust(options, authority) {
+export async function reviewTrust(options: PlanRequest, authority: Authority): Promise<Review> {
   const { tree, policy, providers, reviewId } = await prepareReview(options, authority);
   const rendered = policy.capabilities.find(({ kind }) => kind === 'frontend');
   return {
@@ -164,7 +174,7 @@ export async function reviewTrust(options, authority) {
   };
 }
 
-export async function enrollTrust(options, authority, approvedReviewId) {
+export async function enrollTrust(options: PlanRequest, authority: Authority, approvedReviewId: string): Promise<Enrollment> {
   const { tree, store, policy, reviewId } = await prepareReview(options, authority);
   if (approvedReviewId !== reviewId) {
     deny('TRUST_REVIEW_CHANGED', 'The approval does not match this review. Review the current plan before enrolling.');
@@ -173,12 +183,12 @@ export async function enrollTrust(options, authority, approvedReviewId) {
   return { version, tree: tree.root, grantId: reviewId, enrolled: true };
 }
 
-export async function revokeTrust(path, authority) {
+export async function revokeTrust(path: string | undefined, authority: Authority): Promise<Revocation> {
   const { tree, family, store } = await locate(path, authority);
   return { version, tree: tree.root, grantId: await removeGrant(store, family), revoked: true };
 }
 
-async function preflight(options, authority) {
+async function preflight(options: PlanRequest, authority: Authority): Promise<ApprovedPlan> {
   const initial = await locate(options.tree, authority);
   const { tree, family, store } = initial;
   const { grantId, policy } = await readGrant(store, family);
@@ -189,9 +199,9 @@ async function preflight(options, authority) {
   const launcher = await getLauncher(authority, roots);
   if (!sameIdentity(launcher, policy.launcher)) deny('TRUST_LAUNCHER', 'The launcher differs from the approved launcher.');
   // Compiling may start a plug-in. Only a version this grant approved is started.
-  const plugins = { store: authority.pluginStore, roots, pins: approvedPlugins(policy.capabilities) };
+  const plugins = { ...(authority.pluginStore !== undefined && {store: authority.pluginStore}), roots, pins: approvedPlugins(policy.capabilities) };
   const plan = await compilePlan({ ...options, plugins });
-  if (plan.inventory.tree.root !== tree.root || plan.inventory.tree.git?.gitDir !== tree.git?.gitDir) {
+  if (plan.inventory.tree.root !== tree.root || gitDirectory(plan.inventory.tree) !== gitDirectory(tree)) {
     deny('TRUST_CHECKOUT', 'The checkout changed during compilation.');
   }
   const rows = [...await resolveCapabilities(plan, policy.executableDirs, roots, usedProviders(plan, authority).runtime), ...boundPlugins(plan, authority)];
@@ -202,8 +212,16 @@ async function preflight(options, authority) {
   if ((await readGrant(store, family)).grantId !== grantId) deny('TRUST_POLICY_CHANGED', 'The grant changed during preflight.');
 
   const capabilities = rows.map(({ capability }) => capability);
-  const report = { version, tree: tree.root, grantId, approved: true, capabilities: summarizeCapabilities(capabilities) };
-  const executables = capabilities.filter(({ kind }) => kind === 'executable').map(({ id, scope }) => ({ id, ...scope }));
+  const report: Approval = { version, tree: tree.root, grantId, approved: true, capabilities: summarizeCapabilities(capabilities) };
+  const executables = capabilities.flatMap(({kind, id, scope}) => {
+    if (kind !== 'executable') return [];
+    const {phase, path, device, inode, owner, sha256} = scope;
+    if (!id || typeof phase !== 'string' || typeof path !== 'string' || typeof device !== 'string' ||
+        typeof inode !== 'string' || typeof owner !== 'number' || typeof sha256 !== 'string') {
+      deny('TRUST_EXECUTABLE', 'Invalid executable approval.');
+    }
+    return [{ id, phase, path, device, inode, owner, sha256 }];
+  });
   // Only rows that passed `requireCapabilities` get here, so each mount is one the grant names.
   return {
     plan, executables, mounts: approvedMounts(capabilities), report, plugins,
@@ -211,11 +229,12 @@ async function preflight(options, authority) {
   };
 }
 
-export async function checkTrust(options, authority) {
+export async function checkTrust(options: PlanRequest, authority: Authority): Promise<Approval> {
   return (await preflight(options, authority)).report;
 }
 
 // The effect receives the checked snapshot and canonical executable paths.
-export async function withApprovedPlan(options, authority, effect) {
+export async function withApprovedPlan<T>(options: PlanRequest, authority: Authority,
+  effect: (approved: ApprovedPlan) => T | Promise<T>): Promise<T> {
   return effect(await preflight(options, authority));
 }

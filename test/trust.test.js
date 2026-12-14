@@ -86,7 +86,7 @@ function failure(result, code) {
 }
 
 async function enroll(tree, authority) {
-  const { reviewTrust, enrollTrust } = await import('../src/trust/index.js');
+  const { reviewTrust, enrollTrust } = await import('../src/trust/index.ts');
   const { reviewId } = await reviewTrust({ tree }, authority);
   return enrollTrust({ tree }, authority, reviewId);
 }
@@ -127,7 +127,7 @@ test('one grant approves two registered linked worktrees without a TTY, includin
   }
   failure(cli(fixture, 'check', outside), 'TRUST_WORKTREE_LOCATION');
 
-  const { withApprovedPlan } = await import('../src/trust/index.js');
+  const { withApprovedPlan } = await import('../src/trust/index.ts');
   const effects = [];
   await withApprovedPlan({ tree: two }, fixture.authority, ({ plan, executables }) => {
     effects.push(plan.inventory.tree.root);
@@ -149,7 +149,7 @@ test('denies a copied root, escaped path, different binary, image, and widened m
   const { tree, sandbox, executable, authority } = fixture;
   await configure(tree);
   await enroll(tree, authority);
-  const { withApprovedPlan } = await import('../src/trust/index.js');
+  const { withApprovedPlan } = await import('../src/trust/index.ts');
   const effects = [];
   const run = (options = { tree }, trusted = authority) => withApprovedPlan(options, trusted, () => effects.push('recorded'));
   const reject = async (code, ...args) => {
@@ -204,7 +204,7 @@ test('checks the approved values behind a typed reference, even when its spellin
   document.inputs.format.default = 'full';
   await writeFile(join(tree, 'sandbox.yaml'), JSON.stringify(document));
 
-  const { withApprovedPlan } = await import('../src/trust/index.js');
+  const { withApprovedPlan } = await import('../src/trust/index.ts');
   const effects = [];
   await assert.rejects(withApprovedPlan({ tree }, authority, () => effects.push('recorded')), {
     code: 'TRUST_INPUT',
@@ -225,7 +225,7 @@ test('review is read-only, checkout policy is rejected, and operator mutations r
   failure(cli(fixture, 'revoke', tree), 'TRUST_OPERATOR_REQUIRED');
   assert.deepEqual(await readdir(authority.grantStore), []);
 
-  const { enrollTrust, revokeTrust } = await import('../src/trust/index.js');
+  const { enrollTrust, revokeTrust } = await import('../src/trust/index.ts');
   await writeFile(join(tree, 'compose.yaml'), compose('example.invalid/nectar/index:5'));
   await assert.rejects(enrollTrust({ tree }, authority, review.reviewId), { code: 'TRUST_REVIEW_CHANGED' });
   await writeFile(join(tree, 'compose.yaml'), compose());
@@ -255,7 +255,7 @@ test('a grant records the provider type and version of each port the plan uses, 
   const fixture = await workspace(t);
   const { tree, sandbox, authority } = fixture;
   await configure(tree);
-  const { reviewTrust, checkTrust, withApprovedPlan } = await import('../src/trust/index.js');
+  const { reviewTrust, checkTrust, withApprovedPlan } = await import('../src/trust/index.ts');
   const { digest } = await import('../src/trust/identity.ts');
   const { builtinVersion } = await import('../src/run/providers.js');
   assert.match(builtinVersion, /^\d+\.\d+\.\d+/);
@@ -318,6 +318,16 @@ test('a grant records the provider type and version of each port the plan uses, 
   await assert.rejects(checkTrust({ tree }, authority), { code: 'TRUST_PROVIDER' });
   await rewrite({ ...policy, providers: { runtime: { type: 7 } } });
   await assert.rejects(checkTrust({ tree }, authority), { code: 'TRUST_POLICY' });
+
+  // Even a matching digest cannot make malformed authority records valid.
+  for (const fields of [
+    { linkedRoots: [{ path: '/tmp' }] },
+    { capabilities: [{ kind: 'plugin', id: 'example', scope: [] }] },
+    { providers: { runtime: { ...docker, executables: { tool: { path: 'relative', sha256: 'bad' } } } } },
+  ]) {
+    await rewrite({ ...policy, ...fields });
+    await assert.rejects(checkTrust({ tree }, authority), { code: 'TRUST_POLICY' });
+  }
 
   // A port the plan does not use is not recorded, and its provider does not matter.
   await rm(join(tree, 'sandbox.yaml'));

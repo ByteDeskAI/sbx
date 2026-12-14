@@ -1,4 +1,3 @@
-import { reportValue } from './result.ts';
 import type { Action } from './dispatch.ts';
 import { failures, list, text } from './options.ts';
 
@@ -24,8 +23,11 @@ export const trustCommands: Action[] = [{
     (['review', 'enroll'].includes(action ?? '') || !(values['linked-root'] || values['exec-dir'])) &&
     !(action === 'revoke' && (values.compose || values.config || values.profile || values.input || values['plugin-store'])),
   async execute({ values, positionals: [action], launcher }) {
-    const { trustCommand } = await import('../trust/cli.js');
-    return reportValue(await trustCommand(action, values, launcher));
+    const { trustCommand } = await import('../trust/cli.ts');
+    if (action !== 'review' && action !== 'check' && action !== 'enroll' && action !== 'revoke') {
+      throw new TypeError('Expected a trust action.');
+    }
+    return trustCommand(action, values, launcher);
   },
   failure: failures.trust,
 }];

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { runtimeCapabilities, runtimeMethods } from '../run/providers.js';
 import { kinds as resourceKinds, marks as runtimeMarks, objectName } from '../run/store.js';
 import { downRun, superviseRun } from '../run/supervisor.js';
-import { enrollTrust, reviewTrust } from '../trust/index.js';
+import { enrollTrust, reviewTrust } from '../trust/index.ts';
 import { declare } from './harness.ts';
 
 const kinds = resourceKinds.filter((kind): kind is Kind => kind === 'network' || kind === 'container' || kind === 'volume');

@@ -17,7 +17,7 @@ import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
 import type { Report } from '../src/seed/contracts.ts';
 import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
 import { downRun } from '../src/run/supervisor.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import type { Table, Column, Seeder } from '../src/seed/contracts.ts';
 import { capabilityData, counts, downData, logData, errorData, loginData, openJournal, type Login } from './seed-contracts.ts';
@@ -153,7 +153,8 @@ void test('seed job is reviewable and a CLI seed number does not change approval
   assert.equal(plan.capabilities.jobs[0].seed.database, 'kiln');
   const review = await f.approve();
   assert.equal(scope(review).database, 'kiln');
-  await checkTrust({ ...f, seed: 77 }, f.authority);
+  const seeded = { ...f, seed: 77 };
+  await checkTrust(seeded, f.authority);
   f.overlay.jobs.populate.seed.rows = 3;
   await f.save();
   await assert.rejects(checkTrust(f, f.authority), { code: 'TRUST_SEED' });

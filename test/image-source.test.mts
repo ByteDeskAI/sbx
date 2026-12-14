@@ -19,7 +19,7 @@ import { addPlugin, recordConformance } from '../src/plugins/store.ts';
 import { containerLauncher } from '../src/run/containers.js';
 import { RunError } from '../src/run/errors.ts';
 import { runWorkloads } from '../src/run/runtime.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { instanceOptions, loadWiring } from '../src/wiring/index.ts';
 
 import type { Settings } from '../src/plugins/methods.ts';

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DiscoveryError } from '../errors.ts';
 import { openRunStore } from '../store/index.js';
-import { withApprovedPlan } from '../trust/index.js';
+import { withApprovedPlan } from '../trust/index.ts';
 import { callControl } from './control.js';
 import { RunError } from './errors.ts';
 import { acquireVolume, releaseVolume, verifyVolume, volumeIntent, volumeKey } from './volume-registry.ts';

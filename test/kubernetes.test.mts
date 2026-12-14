@@ -9,7 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import { engine as checkedEngine, recorded, loneRun, startedData, namespaceData, serviceList, podList,
   reviewData, stoppedData, type Context, type Live, type Authority } from './kubernetes-contracts.ts';

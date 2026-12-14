@@ -13,7 +13,7 @@ import { prepareRuntime } from '../src/run/preflight.js';
 import { runtimeValues } from '../src/run/values.js';
 import { secretSources } from '../src/secrets/index.js';
 import { openRunStore, stores } from '../src/store/index.js';
-import { reviewTrust } from '../src/trust/index.js';
+import { reviewTrust } from '../src/trust/index.ts';
 import { imageEngine } from './conformance/images.ts';
 import { entropy } from './conformance/secrets.ts';
 
@@ -117,5 +117,5 @@ test('the run and grant stores are opened through the store port', async (t) => 
   const viaPort = await openRunStore(base, { initialize: true });
   assert.equal((await direct.openRunStore(base)).id, viaPort.id);
   assert.equal(stores.get('local-files').openRuns, direct.openRunStore);
-  assert.equal(stores.get('local-files').readGrant, (await import('../src/trust/store.js')).readGrant);
+  assert.equal(stores.get('local-files').readGrant, (await import('../src/trust/store.ts')).readGrant);
 });

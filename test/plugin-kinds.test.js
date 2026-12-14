@@ -22,7 +22,7 @@ import { listenerVerifier } from '../src/run/ownership.js';
 import { marks, objectName } from '../src/run/store.js';
 import { seedDatabase } from '../src/seed/index.ts';
 import { readSource } from '../src/sources/index.ts';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { resolveProviders } from '../src/wiring/index.ts';
 import { listProviders } from '../src/wiring/report.ts';
 import { runtimeConformance } from './conformance/runtime.ts';

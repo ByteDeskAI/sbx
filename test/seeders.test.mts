@@ -15,7 +15,7 @@ import type { Report } from '../src/seed/contracts.ts';
 import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
 import * as mysql from '../src/seed/mysql.ts';
 import * as sqlite from '../src/seed/sqlite.ts';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import { planData, populateData } from './seed-contracts.ts';
 

@@ -31,7 +31,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 void test('local Docker publishes on loopback and leaves a foreign sentinel running', {
   skip: process.env['SBX_TEST_DOCKER'] !== '1',
