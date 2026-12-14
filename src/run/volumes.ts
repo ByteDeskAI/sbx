@@ -1,4 +1,5 @@
 import type { IdentityRead } from './docker-contracts.ts';
+import { permitsCapability } from './capabilities.ts';
 import { lstat } from 'node:fs/promises';
 import { defaultRunStore } from '../stores.ts';
 import { openRunStore } from '../store/index.ts';
@@ -90,8 +91,7 @@ async function defaultProfile(tree: string): Promise<string | null> {
 async function openEngine(tree: string, profile: string | null, values: VolumeOptions): Promise<VolumeEngine> {
   const providers = await resolveProviders({ tree, ...(profile === null ? {} : { profile }), flags: engineFlags(values) });
   const { runtime } = providers;
-  if (!('instance' in runtime) || !runtime.instance || typeof runtime.instance !== 'object' ||
-      !('type' in runtime.instance) || runtime.instance.type !== 'docker') {
+  if (!permitsCapability(runtime.instance.type, runtime.capabilities, 'persistent-volumes')) {
     throw new RunError('PROVIDER_CAPABILITY', 'Select a Docker runtime.');
   }
   const engine = providers.open('runtime');

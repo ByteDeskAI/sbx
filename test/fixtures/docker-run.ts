@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { DockerApi } from '../../src/run/docker-contracts.ts';
-import { runtimeProviders } from '../../src/run/providers.js';
+import { runtimeProviders } from '../../src/run/providers.ts';
 import { downRun, startDockerRun } from '../../src/run/supervisor.js';
 import { enrollTrust, reviewTrust } from '../../src/trust/index.ts';
 

@@ -1,4 +1,4 @@
-import type { Expected, HealthRequest, ResourceRequest, WorkloadRequest } from './providers.js';
+import type { Expected, HealthRequest, ResourceRequest, WorkloadRequest } from './providers.ts';
 
 export type { Expected, HealthRequest, ResourceRequest, WorkloadRequest };
 export type TreeBind = NonNullable<WorkloadRequest['mount']>;

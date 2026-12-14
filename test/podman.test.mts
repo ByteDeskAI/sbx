@@ -12,7 +12,7 @@ import { createRegistry } from '../src/providers/registry.ts';
 import { dockerEngineOptions } from '../src/run/docker-intents.ts';
 import { doctor } from '../src/run/doctor.js';
 import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.ts';
-import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.js';
+import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { engineFlags, resolveProviders } from '../src/wiring/index.ts';
@@ -262,7 +262,7 @@ void test('another engine, an older Podman, a remote service and another platfor
 
   // There is no default socket, and only an absolute path names one.
   for (const socket of [undefined, 'podman.sock', 'unix:///run/podman/podman.sock', '/run/\0']) {
-    assert.throws(() => podman.open({ socket }), { code: 'ENGINE_SOCKET' }, String(socket));
+    assert.throws(() => podman.open(socket === undefined ? {} : { socket }), { code: 'ENGINE_SOCKET' }, String(socket));
   }
   await assert.rejects(identityOf(join(tmpdir(), 'sbx-no-such-socket')), { code: 'ENGINE_UNAVAILABLE' });
 });
@@ -791,7 +791,7 @@ checks:
 });
 
 void test('local Podman resolves aliases on the run network, honours noCopy and read-only, and keeps a wide bind off', real, async (t) => {
-  const engine = adapter(podman.open({ socket }));
+  const engine = adapter(podman.open(socket === undefined ? {} : { socket }));
   t.after(() => engine.close());
   const made: Made[] = [];
   const labels = { 'io.sandbox.test': randomUUID() };

@@ -1,4 +1,4 @@
-import type { HealthRequest, ResourceRequest, WorkloadRequest } from '../providers.js';
+import type { HealthRequest, ResourceRequest, WorkloadRequest } from '../providers.ts';
 import type { Intent, Kind, Marks, Policy, Probe, Reference, Resources, Tuning, Workload } from './intents.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { Ajv } from 'ajv';

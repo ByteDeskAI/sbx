@@ -6,7 +6,7 @@ import { RunError } from './errors.ts';
 import { createEvents } from './events.ts';
 import { listenerVerifier, ownershipCode } from './ownership.js';
 import { prepareRuntime } from './preflight.js';
-import { runtimeProviders } from './providers.js';
+import { runtimeProviders } from './providers.ts';
 import { buildBatch, reload, signatures } from './stages/builds.js';
 import { executeChecks } from './stages/checks.js';
 import { captureContainerLogs, createContext, liveStatus, publish } from './stages/context.js';

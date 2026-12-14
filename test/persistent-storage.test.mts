@@ -8,7 +8,7 @@ import schema from '../schema/plan-v1.json' with { type: 'json' };
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { containerLauncher, validateContainer } from '../src/run/containers.js';
-import { runtimeProviders, supports } from '../src/run/providers.js';
+import { runtimeProviders, supports } from '../src/run/providers.ts';
 import { checkCapabilities } from '../src/wiring/index.ts';
 
 import type { TestContext } from 'node:test';

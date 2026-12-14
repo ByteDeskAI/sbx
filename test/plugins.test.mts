@@ -38,7 +38,7 @@ const procfile = join(fixtures, 'procfile-reader');
 const overlay = { apiVersion: 'sandbox/v1alpha1', source: { kind: 'plugin', reader: 'procfile-reader' } };
 
 // These tests are about the host. Each install is marked as passed, as `plugin test` would mark it.
-// The conformance gate has its own tests in plugin-kinds.test.js.
+// The conformance gate has its own tests in plugin-kinds.test.mts.
 async function addPlugin(store: string, directory: string) {
   const plugin = await install(store, directory);
   await recordConformance(store, plugin);

@@ -17,7 +17,6 @@ src/run/logins.js
 src/run/logs.js
 src/run/ownership.js
 src/run/preflight.js
-src/run/providers.js
 src/run/runtime.js
 src/run/stages/builds.js
 src/run/stages/checks.js
@@ -52,7 +51,6 @@ test/ownership.test.js
 test/package.test.js
 test/plan-schema.test.js
 test/plan.test.js
-test/plugin-kinds.test.js
 test/ports.test.js
 test/positive-profiles.test.js
 test/providers.test.js
