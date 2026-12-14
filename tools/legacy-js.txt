@@ -70,7 +70,6 @@ test/package.test.js
 test/plan-schema.test.js
 test/plan.test.js
 test/plugin-kinds.test.js
-test/plugins.test.js
 test/ports.test.js
 test/positive-profiles.test.js
 test/providers.test.js
