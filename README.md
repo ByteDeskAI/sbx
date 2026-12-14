@@ -240,7 +240,7 @@ and never names a tool itself.
 | `secret source` | `generated` | No | None | `test/conformance/secrets.ts` | Makes the random test values and test logins of one run. |
 | `check runner` | `http`, `command` | No. `runner` on an HTTP check selects a plug-in. | `check` | `test/conformance/checks.ts` | Runs one declared check and answers pass or fail with a code. |
 | `store` | `local-files` | No | None | `test/conformance/store.ts` | Keeps run records, locks, private files and grants in private directories. |
-| `agent` | `none`, `acp`, `spi` | Yes: `ai.agent` / `ai.harnesses`, in machine or private settings only | None | None. `test/agent.test.js` and `test/acp-enhance.test.js` cover it. | Asks an AI agent for suggested facts or schema-validated `--acp` output filtering. Optional and off by default. See [Suggestions from an agent](#suggestions-from-an-agent). |
+| `agent` | `none`, `acp`, `spi` | Yes: `ai.agent` / `ai.harnesses`, in machine or private settings only | None | None. `test/agent.test.mts` and `test/acp-enhance.test.mts` cover it. | Asks an AI agent for suggested facts or schema-validated `--acp` output filtering. Optional and off by default. See [Suggestions from an agent](#suggestions-from-an-agent). |
 
 `sbx providers ls` prints the first ten rows with their registered types. It
 marks the three ports that settings bind with `configurable: true`. It does not

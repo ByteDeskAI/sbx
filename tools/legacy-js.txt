@@ -1,5 +1,3 @@
-test/acp-enhance.test.js
-test/agent.test.js
 test/commands.test.js
 test/control.test.js
 test/detect.test.js
@@ -7,7 +5,6 @@ test/detectors.test.js
 test/discovery.test.js
 test/engine-options.test.js
 test/examples.test.js
-test/fixtures/agents/agent.js
 test/fixtures/procfile-app/server.js
 test/frontends.test.js
 test/init-detect.test.js

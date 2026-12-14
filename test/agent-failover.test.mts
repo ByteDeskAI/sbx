@@ -14,7 +14,7 @@ void test('fallback suggestions send only documents allowed for the receiving ha
   await mkdir(join(home, 'sbx'));
   await writeFile(join(tree, 'README.md'), 'public instructions');
   await writeFile(join(tree, 'extra.md'), 'primary-only content');
-  const fixture = fileURLToPath(new URL('./fixtures/agents/agent.js', import.meta.url));
+  const fixture = fileURLToPath(new URL('./fixtures/agents/agent.mts', import.meta.url));
   const first = join(home, 'first.json');
   const second = join(home, 'second.json');
   await writeFile(join(home, 'sbx/config.yaml'), JSON.stringify({

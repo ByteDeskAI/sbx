@@ -1,3 +1,5 @@
+import { json, objectField, textField, present } from '../../json.mts';
+import type { Data } from '../../../src/compose/yaml.ts';
 // A fake ACP agent for the tests. It speaks JSON-RPC 2.0 lines on stdio like a real agent, and the
 // first argument names how it behaves. The second is a file where it records what it saw.
 import { spawn } from 'node:child_process';
@@ -5,20 +7,21 @@ import { readdirSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const [mode = 'ok', record] = process.argv.slice(2);
-const seen = { argv: process.argv.slice(2), env: process.env, cwd: process.cwd(), entries: readdirSync('.'), answers: [] };
-const save = () => record && writeFileSync(record, JSON.stringify(seen));
-const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
-const say = (text) => send({
+const seen = { argv: process.argv.slice(2), env: process.env, cwd: process.cwd(), entries: readdirSync('.'), answers: new Array<Data>(), pids: new Array<number>() };
+const requests = new Map<string, Data>();
+const save = () => record && writeFileSync(record, JSON.stringify({ ...seen, ...Object.fromEntries(requests) }));
+const send = (message: object) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+const say = (text: string) => send({
   method: 'session/update',
   params: { sessionId: 'session-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } },
 });
-const block = (facts) => 'Here is what the documents say.\n```json\n' + JSON.stringify({ facts }) + '\n```\n';
-const readme = (line) => ({ file: 'README.md', line });
+const block = (facts: Data[]) => 'Here is what the documents say.\n```json\n' + JSON.stringify({ facts }) + '\n```\n';
+const readme = (line: number) => ({ file: 'README.md', line });
 const start = { kind: 'start-command', workload: 'web', command: 'npm run dev', source: readme(3) };
 const needs = { kind: 'service-need', service: 'postgres', version: '16', source: readme(5) };
 save();
 
-const replies = {
+const replies: Record<string, () => Data[]> = {
   ok: () => [start, needs],
   // A runtime version that a version file continues, and one nothing else names.
   versions: () => [{ kind: 'runtime-version', runtime: 'node', version: '20', source: readme(3) },
@@ -40,8 +43,8 @@ const replies = {
     'text', { kind: 'start-command', command: 'no workload', source: readme(1) }, { ...needs, extra: 'dropped field' }],
 };
 
-let prompted;
-const finish = (facts) => {
+let prompted: Data;
+const finish = (facts: Data[]) => {
   say(block(facts));
   send({ id: prompted, result: { stopReason: 'end_turn' } });
 };
@@ -57,15 +60,16 @@ const asks = [
 ];
 
 createInterface({ input: process.stdin }).on('line', (line) => {
-  const message = JSON.parse(line);
+  const message = objectField(json(line));
   const { id, method, params } = message;
   if (method === undefined) {
     seen.answers.push(message);
     save();
-    if (seen.answers.length === asks.length) finish(replies.ok());
+    if (seen.answers.length === asks.length) finish(present(replies['ok'])());
     return undefined;
   }
-  seen[method] = params;
+  if (typeof method !== 'string' || params === undefined || id === undefined) throw Error('Invalid request');
+  requests.set(method, params);
   save();
   if (method === 'initialize') {
     if (mode === 'exit') return process.exit(3);
@@ -77,7 +81,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (mode === 'hang') {
     // A child of its own, to show that the whole group goes.
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-    seen.pids = [process.pid, child.pid];
+    seen.pids = [process.pid, present(child.pid)];
     return save();
   }
   if (mode === 'nosy') return asks.forEach(([name, body], index) => send({ id: `ask-${index}`, method: name, params: body }));
@@ -99,6 +103,6 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     return send({ id: 999, result: {} });
   }
   // Repeats the whole prompt, as an agent that was tricked would.
-  if (mode === 'echo') return finish([{ ...start, command: params.prompt[0].text.slice(0, 900) }]);
-  return finish(replies[mode]());
+  if (mode === 'echo') return finish([{ ...start, command: textField(params, 'prompt', 0, 'text').slice(0, 900) }]);
+  return finish(present(replies[mode])());
 });

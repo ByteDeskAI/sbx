@@ -1,3 +1,10 @@
+import type { TestContext } from 'node:test';
+import type { Report, Request } from '../src/detect/contracts.ts';
+import type { Machine } from '../src/detect/machine.ts';
+import { DiscoveryError } from '../src/errors.ts';
+import { field, json, listField, objectField, present, textField } from './json.mts';
+
+interface Setup { files?: Record<string, string>; allow?: string[]; agent?: boolean }
 import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,7 +12,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { acpVersion, promptAgent } from '../src/agent/acp.ts';
-import { agentBinding, agentGateways } from '../src/agent/index.ts';
+import { agentBinding, agentGateways, parseHarnessOrder, resolveHarnessChain } from '../src/agent/index.ts';
 import { agentKinds, buildPrompt, defaultAllow, readReply } from '../src/agent/suggest.ts';
 import { commands, dispatch } from '../src/commands/index.ts';
 import { isReport } from '../src/detect/facts.ts';
@@ -16,17 +23,18 @@ import { readSettings } from '../src/wiring/settings.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.ts');
-const fixture = join(project, 'test', 'fixtures', 'agents', 'agent.js');
+const fixture = join(project, 'test', 'fixtures', 'agents', 'agent.mts');
 const head = 'apiVersion: sbx.config/v1alpha1\n';
 // Obviously fake. It stands for a secret in files the agent must never be sent.
 const marker = 'planted-marker-do-not-send';
 const readme = '# Sample\n\nRun `npm run dev` to start the app.\n\nIt needs Postgres 16.\n';
 
 // One machine home, one tree and one agent mode per case. The agent writes what it saw to `record`.
-async function setup(t, mode, { files = {}, allow, agent = true } = {}) {
+async function setup(t: TestContext, mode: string, { files = {}, allow, agent = true }: Setup = {}) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'sbx-agent-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const [configHome, tree] = ['config', 'tree'].map((name) => join(directory, name));
+  const configHome = join(directory, 'config');
+  const tree = join(directory, 'tree');
   const record = join(directory, 'record.json');
   await mkdir(join(configHome, 'sbx'), { recursive: true });
   const all = { 'README.md': readme, 'package.json': '{"name":"sample","scripts":{"start":"node server.js"}}\n', ...files };
@@ -35,19 +43,23 @@ async function setup(t, mode, { files = {}, allow, agent = true } = {}) {
     await writeFile(join(tree, path), text);
   }
   const machine = { configHome };
-  const settings = (text) => writeFile(join(configHome, 'sbx', 'config.yaml'), head + text);
+  const settings = (text: string) => writeFile(join(configHome, 'sbx', 'config.yaml'), head + text);
   const command = [process.execPath, fixture, mode, record];
   if (agent) await settings(`ai:\n  agent: ${JSON.stringify({ type: 'acp', command, ...(allow && { allow }) })}\n`);
   return {
     directory, tree, configHome, record, machine, settings, command,
-    seen: async () => JSON.parse(await readFile(record, 'utf8').catch(() => 'null')),
-    detect: (options) => detect({ tree, machine, suggest: true, ...options }),
+    seen: async () => json(await readFile(record, 'utf8').catch(() => 'null')),
+    detect: async (options: Request = {}) => {
+      const report = await detect({ tree, machine, suggest: true, ...options });
+      assert.ok(report.agent);
+      return { ...report, agent: report.agent };
+    },
   };
 }
 
-const fromAgent = (report) => report.facts.filter(({ evidence }) => evidence.some(({ detector }) => detector === 'agent'));
-const codes = (report) => report.warnings.filter(({ detector }) => detector === 'agent').map(({ code }) => code);
-const alive = (pid) => {
+const fromAgent = (report: Report) => report.facts.filter(({ evidence }) => evidence.some(({ detector }) => detector === 'agent'));
+const codes = (report: Report) => report.warnings.filter(({ detector }) => detector === 'agent').map(({ code }) => code);
+const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -56,7 +68,7 @@ const alive = (pid) => {
   }
 };
 
-test('the agent port has gateways (none by default) and only machine or private settings bind it', async (t) => {
+void test('the agent port has gateways (none by default) and only machine or private settings bind it', async (t) => {
   assert.deepEqual(agentGateways.types(), ['acp', 'none', 'spi']);
   assert.equal(agentGateways.get('none').contacts, false);
   assert.equal(acpVersion, 1);
@@ -67,19 +79,21 @@ test('the agent port has gateways (none by default) and only machine or private 
   assert.equal((await agentBinding(env.tree, env.machine)).gateway.type, 'none');
   await env.settings(`ai:\n  agent: ${JSON.stringify({ type: 'acp', command: env.command, allow: ['docs/**'] })}\n`);
   const bound = await agentBinding(env.tree, env.machine);
+  assert.ok(bound.tool && bound.command);
   assert.deepEqual([bound.gateway.type, bound.allow, bound.command.slice(1)], ['acp', ['docs/**'], env.command.slice(1)]);
   assert.equal(bound.tool.path, await realpath(process.execPath));
   assert.match(bound.tool.sha256, /^[a-f0-9]{64}$/);
   // The tree's private settings sit beside the machine file and win over it.
   const { paths } = await readSettings({ root: env.tree, ...env.machine });
+  assert.ok(paths.private);
   await mkdir(dirname(paths.private), { recursive: true });
   await writeFile(paths.private, head + 'ai: {agent: {type: none}}\n');
   assert.equal((await agentBinding(env.tree, env.machine)).gateway.type, 'none');
   await rm(paths.private);
 
-  const refused = async (agent, code) => {
+  const refused = async (agent: object, code: string) => {
     await env.settings(`ai:\n  agent: ${JSON.stringify(agent)}\n`);
-    await assert.rejects(env.detect(), (error) => error.code === code && error.location?.file === join(env.configHome, 'sbx', 'config.yaml'),
+    await assert.rejects(env.detect(), (error: unknown) => error instanceof DiscoveryError && error.code === code && error.location?.file === join(env.configHome, 'sbx', 'config.yaml'),
       JSON.stringify(agent));
   };
   await refused({ type: 'acp' }, 'INVALID_SETTINGS');
@@ -89,14 +103,14 @@ test('the agent port has gateways (none by default) and only machine or private 
   await refused({ type: 'acp', command: ['node', fixture] }, 'INVALID_SETTINGS');
   await refused({ type: 'acp', command: [join(env.directory, 'absent')] }, 'AGENT_UNAVAILABLE');
   // A program or a script inside the tree is the repo's own.
-  await cp(fixture, join(env.tree, 'agent.js'));
-  await refused({ type: 'acp', command: [process.execPath, join(env.tree, 'agent.js')] }, 'AGENT_UNAVAILABLE');
+  await cp(fixture, join(env.tree, 'agent.mts'));
+  await refused({ type: 'acp', command: [process.execPath, join(env.tree, 'agent.mts')] }, 'AGENT_UNAVAILABLE');
   await cp(process.execPath, join(env.tree, 'node'));
   await refused({ type: 'acp', command: [join(env.tree, 'node'), fixture] }, 'AGENT_UNAVAILABLE');
   assert.equal(await env.seen(), null);
 });
 
-test('a repo cannot turn an agent on, and without --suggest nothing is started', async (t) => {
+void test('a repo cannot turn an agent on, and without --suggest nothing is started', async (t) => {
   const env = await setup(t, 'ok');
   const plain = await detect({ tree: env.tree, machine: env.machine });
   assert.equal(await env.seen(), null);
@@ -125,10 +139,10 @@ test('a repo cannot turn an agent on, and without --suggest nothing is started',
   assert.deepEqual(fromAgent(await detect({ tree: bare.tree, machine: bare.machine })), []);
 });
 
-test('detect --suggest asks the agent over ACP and merges its facts as suggestions with their source', async (t) => {
+void test('detect --suggest asks the agent over ACP and merges its facts as suggestions with their source', async (t) => {
   const env = await setup(t, 'ok', { files: { 'CONTRIBUTING.md': 'Run the tests first.\n' } });
-  process.env.SBX_TEST_SECRET = marker;
-  t.after(() => delete process.env.SBX_TEST_SECRET);
+  process.env['SBX_TEST_SECRET'] = marker;
+  t.after(() => delete process.env['SBX_TEST_SECRET']);
   const report = await env.detect();
   assert.equal(isReport(report), true);
   assert.deepEqual(codes(report), []);
@@ -146,14 +160,18 @@ test('detect --suggest asks the agent over ACP and merges its facts as suggestio
 
   // The exchange, as the agent saw it.
   const seen = await env.seen();
-  assert.deepEqual(seen.initialize, {
+  const home = textField(seen, 'env', 'HOME');
+  const cwd = textField(seen, 'cwd');
+  assert.deepEqual(field(seen, 'initialize'), {
     protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
     clientInfo: { name: 'sbx', version: '1' },
   });
-  assert.deepEqual(seen['session/new'], { cwd: seen.env.HOME, mcpServers: [] });
-  assert.equal(await realpath(dirname(seen.env.HOME)), dirname(seen.cwd));
-  assert.deepEqual(Object.keys(seen['session/prompt']), ['sessionId', 'prompt']);
-  const [{ type, text }, ...rest] = seen['session/prompt'].prompt;
+  assert.deepEqual(field(seen, 'session/new'), { cwd: home, mcpServers: [] });
+  assert.equal(await realpath(dirname(home)), dirname(cwd));
+  assert.deepEqual(Object.keys(objectField(seen, 'session/prompt')), ['sessionId', 'prompt']);
+  const [first, ...rest] = listField(seen, 'session/prompt', 'prompt');
+  const type = field(present(first), 'type');
+  const text = textField(present(first), 'text');
   assert.deepEqual([type, rest], ['text', []]);
   assert.equal(text, buildPrompt([{ path: 'CONTRIBUTING.md', text: 'Run the tests first.\n' }, { path: 'README.md', text: readme }]));
   assert.ok(text.endsWith(JSON.stringify([{ file: 'CONTRIBUTING.md', text: 'Run the tests first.\n' }, { file: 'README.md', text: readme }])));
@@ -161,24 +179,24 @@ test('detect --suggest asks the agent over ACP and merges its facts as suggestio
   assert.ok(!text.includes(env.tree) && !text.includes(env.directory) && !text.includes('server.js'));
   // A clean environment and an empty private directory that is gone afterwards.
   assert.ok(!JSON.stringify(seen).includes(marker));
-  for (const name of Object.keys(seen.env)) assert.match(name, /^(?:PATH|HOME|TMPDIR|LANG|__CF_USER_TEXT_ENCODING)$/, name);
-  assert.deepEqual([seen.env.PATH, seen.env.HOME, seen.entries], ['/usr/bin:/bin', seen.env.TMPDIR, []]);
-  assert.equal(await realpath(seen.cwd).catch(() => null), null);
-  for (const place of [project, env.tree, process.cwd()]) assert.notEqual(seen.cwd, place);
+  for (const name of Object.keys(objectField(seen, 'env'))) assert.match(name, /^(?:PATH|HOME|TMPDIR|LANG|__CF_USER_TEXT_ENCODING)$/, name);
+  assert.deepEqual([field(seen, 'env', 'PATH'), home, field(seen, 'entries')], ['/usr/bin:/bin', field(seen, 'env', 'TMPDIR'), []]);
+  assert.equal(await realpath(cwd).catch(() => null), null);
+  for (const place of [project, env.tree, process.cwd()]) assert.notEqual(cwd, place);
 
   // The command line prints the same report.
-  const stdout = [];
-  const before = process.env.XDG_CONFIG_HOME;
-  process.env.XDG_CONFIG_HOME = env.configHome;
-  t.after(() => (before === undefined ? delete process.env.XDG_CONFIG_HOME : (process.env.XDG_CONFIG_HOME = before)));
-  const cli = (...argv) => dispatch(commands, argv, { launcher: bin, out: (line) => stdout.push(line), err: (line) => stdout.push(line) });
+  const stdout: string[] = [];
+  const before = process.env['XDG_CONFIG_HOME'];
+  process.env['XDG_CONFIG_HOME'] = env.configHome;
+  t.after(() => (before === undefined ? delete process.env['XDG_CONFIG_HOME'] : (process.env['XDG_CONFIG_HOME'] = before)));
+  const cli = (...argv: string[]) => dispatch(commands, argv, { launcher: bin, out: (line) => stdout.push(line), err: (line) => stdout.push(line) });
   assert.equal(await cli('detect', '--tree', env.tree, '--suggest'), 0);
-  assert.deepEqual(JSON.parse(stdout.pop()), report);
+  assert.deepEqual(json(present(stdout.pop())), report);
   assert.equal(await cli('detect', '--tree', env.tree, '--suggest-file', 'docs/**'), 2);
-  assert.equal(JSON.parse(stdout.pop()).error.code, 'INVALID_ARGUMENT');
+  assert.equal(field(json(present(stdout.pop())), 'error', 'code'), 'INVALID_ARGUMENT');
 });
 
-test('whatever the agent claims, its facts are suggested, from the agent, redacted and capped', async (t) => {
+void test('whatever the agent claims, its facts are suggested, from the agent, redacted and capped', async (t) => {
   const bare = { files: { 'package.json': '{}' } };
   const claim = await (await setup(t, 'claim', bare)).detect();
   // It said `declared`, from the `compose` detector, with no review needed.
@@ -190,23 +208,24 @@ test('whatever the agent claims, its facts are suggested, from the agent, redact
   const secrets = await (await setup(t, 'secrets', bare)).detect();
   const text = JSON.stringify(secrets);
   assert.ok(!text.includes('fake-marker-value'), text);
-  assert.equal(secrets.facts.find(({ kind }) => kind === 'start-command').command, 'API_TOKEN=[redacted] npm run dev');
-  assert.equal(secrets.facts.find(({ kind }) => kind === 'setup-command').command, 'psql postgres://[redacted]@db.invalid/app');
+  assert.equal(present(secrets.facts.find(({ kind }) => kind === 'start-command')).command, 'API_TOKEN=[redacted] npm run dev');
+  assert.equal(present(secrets.facts.find(({ kind }) => kind === 'setup-command')).command, 'psql postgres://[redacted]@db.invalid/app');
   assert.deepEqual(secrets.facts.filter(({ kind }) => kind === 'environment-key').map(({ key }) => key), ['DATABASE_URL']);
   assert.deepEqual(codes(secrets), ['AGENT_RESPONSE']);
 
   const malformed = await (await setup(t, 'malformed', bare)).detect();
-  assert.deepEqual(fromAgent(malformed).map(({ kind, extra }) => [kind, extra]), [['start-command', undefined], ['service-need', undefined]]);
-  assert.match(malformed.warnings.find(({ code }) => code === 'AGENT_RESPONSE').message, /^4 suggested facts were malformed/);
+  assert.deepEqual(fromAgent(malformed).map(entry => [entry.kind, 'extra' in entry ? entry.extra : undefined]), [['start-command', undefined], ['service-need', undefined]]);
+  assert.match(present(malformed.warnings.find(({ code }) => code === 'AGENT_RESPONSE')).message, /^4 suggested facts were malformed/);
 
   const many = await (await setup(t, 'many')).detect({ agentLimits: { facts: 3 } });
   assert.deepEqual([fromAgent(many).length, many.agent.facts, codes(many)], [3, 3, ['AGENT_LIMIT']]);
 });
 
-test('a suggested fact never overrides a higher tier and raises no decision against it', async (t) => {
+void test('a suggested fact never overrides a higher tier and raises no decision against it', async (t) => {
   const env = await setup(t, 'override');
   const report = await env.detect();
   const start = report.facts.find(({ kind }) => kind === 'start-command');
+  assert.ok(start);
   assert.deepEqual([start.command, start.tier, start.review, start.evidence.map(({ detector }) => detector)],
     ['npm run start', 'configured', undefined, ['package-manifests']]);
   assert.deepEqual(start.overridden, [{
@@ -219,7 +238,7 @@ test('a suggested fact never overrides a higher tier and raises no decision agai
   assert.deepEqual(report.facts.map(({ overridden, ...rest }) => rest), plain.facts.map(({ overridden, ...rest }) => rest));
 });
 
-test('the agent is sent only allowed files that pass the skip rules, and a fact about any other file is dropped', async (t) => {
+void test('the agent is sent only allowed files that pass the skip rules, and a fact about any other file is dropped', async (t) => {
   const files = {
     '.env': `TOKEN=${marker}\n`, '.gitignore': 'docs/ignored.md\n', 'docs/ignored.md': marker, 'docs/guide.md': 'guide-text\n',
     'notes/private.md': marker, 'sub/README.md': marker, 'secrets/README.md': marker, 'credentials.md': marker, 'package.json': '{}',
@@ -228,7 +247,7 @@ test('the agent is sent only allowed files that pass the skip rules, and a fact 
   // A link named like an allowed file, pointing at a secret.
   await symlink(join(env.tree, '.env'), join(env.tree, 'CONTRIBUTING.md'));
   const report = await env.detect();
-  const sent = (await env.seen())['session/prompt'].prompt[0].text;
+  const sent = textField(await env.seen(), 'session/prompt', 'prompt', 0, 'text');
   assert.ok(!sent.includes(marker));
   assert.deepEqual(report.agent.files.map(({ file }) => file), ['README.md']);
   // Two of its three facts cite files it was not given.
@@ -245,7 +264,7 @@ test('the agent is sent only allowed files that pass the skip rules, and a fact 
   await symlink(join(wide.tree, '.env'), join(wide.tree, 'CONTRIBUTING.md'));
   const widened = await wide.detect({ suggestFiles: ['credentials.md', '.gitignore', 'CONTRIBUTING.md'] });
   assert.deepEqual(widened.agent.files.map(({ file }) => file), ['.gitignore', 'README.md', 'docs/guide.md']);
-  assert.ok(!(await wide.seen())['session/prompt'].prompt[0].text.includes(marker));
+  assert.ok(!textField(await wide.seen(), 'session/prompt', 'prompt', 0, 'text').includes(marker));
   const flagged = await wide.detect({ suggestFiles: ['notes/**'] });
   assert.deepEqual(flagged.agent.files.map(({ file }) => file), ['README.md', 'docs/guide.md', 'notes/private.md']);
 
@@ -261,10 +280,10 @@ test('the agent is sent only allowed files that pass the skip rules, and a fact 
   assert.equal(await empty.seen(), null);
 });
 
-test('every request the agent makes of the client is refused and logged', async (t) => {
+void test('every request the agent makes of the client is refused and logged', async (t) => {
   const env = await setup(t, 'nosy', { files: { 'package.json': '{}' } });
   const report = await env.detect();
-  const { answers } = await env.seen();
+  const answers = listField(await env.seen(), 'answers');
   const notFound = { code: -32601, message: 'Method not found' };
   assert.deepEqual(answers, [
     { jsonrpc: '2.0', id: 'ask-0', error: notFound }, { jsonrpc: '2.0', id: 'ask-1', error: notFound },
@@ -277,7 +296,7 @@ test('every request the agent makes of the client is refused and logged', async 
     { method: 'session/request_permission', count: 2 },
   ]);
   assert.deepEqual(codes(report), ['AGENT_REFUSED']);
-  assert.match(report.warnings.find(({ code }) => code === 'AGENT_REFUSED').message, /fs\/read_text_file \(1\).*refused/);
+  assert.match(present(report.warnings.find(({ code }) => code === 'AGENT_REFUSED')).message, /fs\/read_text_file \(1\).*refused/);
   assert.equal(await realpath('/tmp/agent-wrote-this').catch(() => null), null);
   // Its answer still counts, as suggestions.
   assert.equal(fromAgent(report).length, 2);
@@ -287,7 +306,7 @@ test('every request the agent makes of the client is refused and logged', async 
   assert.deepEqual([flood.agent.error, fromAgent(flood)], ['AGENT_LIMIT', []]);
 });
 
-test('a slow, oversize, malformed or hostile agent gives a located warning and no facts, and detection completes', async (t) => {
+void test('a slow, oversize, malformed or hostile agent gives a located warning and no facts, and detection completes', async (t) => {
   const expected = {
     hang: 'AGENT_TIMEOUT', big: 'AGENT_LIMIT', wordy: 'AGENT_LIMIT', garbage: 'AGENT_PROTOCOL', prose: 'AGENT_RESPONSE',
     hostile: 'AGENT_PROTOCOL', exit: 'AGENT_EXITED', version: 'AGENT_VERSION', auth: 'AGENT_ERROR',
@@ -300,19 +319,23 @@ test('a slow, oversize, malformed or hostile agent gives a located warning and n
     assert.equal(isReport(report), true, mode);
     assert.deepEqual([report.agent.error, report.agent.facts, fromAgent(report)], [code, 0, []], mode);
     const warning = report.warnings.find((entry) => entry.code === code);
+    assert.ok(warning);
     assert.deepEqual([warning.detector, warning.file, warning.line], ['agent', join(env.configHome, 'sbx', 'config.yaml'), 3], mode);
     assert.ok(!JSON.stringify(report).includes('fake-marker-value'), mode);
     // The detectors' own facts are all there.
-    assert.equal(report.facts.find(({ kind }) => kind === 'start-command').command, 'npm run start', mode);
+    assert.equal(present(report.facts.find(({ kind }) => kind === 'start-command')).command, 'npm run start', mode);
     if (mode !== 'hang') continue;
-    const { pids } = await env.seen();
+    const pids = listField(await env.seen(), 'pids').map((pid) => {
+      assert.ok(typeof pid === 'number');
+      return pid;
+    });
     assert.equal(pids.length, 2);
     for (let turn = 0; turn < 50 && pids.some(alive); turn += 1) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.deepEqual(pids.map(alive), [false, false]);
   }
 });
 
-test('the ACP client and the reply reader stand alone', async (t) => {
+void test('the ACP client and the reply reader stand alone', async (t) => {
   const env = await setup(t, 'ok');
   const answer = await promptAgent({ command: env.command, prompt: 'hello' });
   assert.deepEqual([answer.stopReason, answer.refused], ['end_turn', []]);
@@ -325,7 +348,7 @@ test('the ACP client and the reply reader stand alone', async (t) => {
   const files = [{ path: 'README.md', text: readme }];
   const fact = { kind: 'port', workload: 'web', port: 3000, source: { file: 'README.md', line: 99 } };
   // A bare object works as well as a fenced block. A line past the end of the file becomes line 1.
-  assert.deepEqual(readReply(JSON.stringify({ facts: [fact] }), files).facts, [{
+  assert.deepEqual(present(readReply(JSON.stringify({ facts: [fact] }), files)).facts, [{
     kind: 'port', workload: 'web', port: 3000, source: { file: 'README.md', line: 1, quote: '# Sample' }, tier: 'suggested', detector: 'agent',
   }]);
   for (const text of ['', 'no json', '[]', '{"facts": 3}', '```json\n{"facts": [\n```', '{"facts":[]} trailing }']) {
@@ -336,18 +359,18 @@ test('the ACP client and the reply reader stand alone', async (t) => {
 });
 
 // A machine with Docker running, Node 20.11 on PATH and Postgres local, in place of the real scan.
-const scan = async () => ({
+const scan = async (): Promise<Machine> => ({
   version: 1, runtimes: { node: { path: '/opt/tools/bin/node', version: '20.11.1' } }, managers: {}, images: ['postgres:16'],
   engines: [{ port: 'runtime', instance: 'docker', type: 'docker', status: 'ready', capabilities: ['containers', 'images', 'mount'] }],
 });
-const active = (draft) => draft.split('\n').filter((line) => !line.trimStart().startsWith('#')).map((line) => line.replace(/\s+# .*$/, ''));
+const active = (draft: string) => draft.split('\n').filter((line) => !line.trimStart().startsWith('#')).map((line) => line.replace(/\s+# .*$/, ''));
 
-test('init --detect --suggest drafts every agent suggestion as a decision comment and never as an active line', async (t) => {
+void test('init --detect --suggest drafts every agent suggestion as a decision comment and never as an active line', async (t) => {
   const env = await setup(t, 'ok');
   const plain = await proposeOverlay({ tree: env.tree, scan });
   assert.equal(await env.seen(), null);
   const asked = await proposeOverlay({ tree: env.tree, scan, suggest: true, agentSettings: env.machine });
-  assert.ok((await env.seen())['session/prompt']);
+  assert.ok(field(await env.seen(), 'session/prompt'));
 
   // The overlay a person would run is the same with and without the agent.
   assert.deepEqual(asked.overlay, plain.overlay);
@@ -356,11 +379,15 @@ test('init --detect --suggest drafts every agent suggestion as a decision commen
   assert.ok(!active(asked.draft).some((line) => /postgres|npm run dev/.test(line)));
   // The service only the agent named is a decision, shown as a comment. Its start command lost to package.json.
   const suggested = asked.decisions.filter(({ code }) => code === 'DETECT_SUGGESTED');
-  assert.deepEqual(suggested.map(({ item, kind, fact, evidence }) => [item, kind, fact, evidence.map(({ detector, file, line }) => [detector, file, line])]),
+  assert.deepEqual(suggested.map(entry => {
+    assert.ok('item' in entry && entry.evidence);
+    return [entry.item, entry.kind, entry.fact, entry.evidence.map(({ detector, file, line }) => [detector, file, line])];
+  }),
     [['postgres', 'suggestion', 'service-need', [['agent', 'README.md', 5]]]]);
   assert.ok(decisionCodes.includes('DETECT_SUGGESTED'));
   assert.match(asked.draft, /^# DECISION NEEDED \(DETECT_SUGGESTED\): An agent suggests service-need \{"service":"postgres","version":"16"\} \(from README\.md:5\)\. The draft does not use it\./m);
   assert.deepEqual(plain.decisions.filter(({ code }) => code === 'DETECT_SUGGESTED'), []);
+  assert.ok(asked.agent);
   assert.deepEqual([asked.agent.type, asked.agent.facts, plain.agent], ['acp', 2, undefined]);
 
   // With no agent bound the draft is the plain one, plus the warning.
@@ -370,16 +397,17 @@ test('init --detect --suggest drafts every agent suggestion as a decision commen
   assert.deepEqual(unbound.warnings.map(({ code }) => code), ['AGENT_NONE']);
 
   // The flags belong to --detect, and a wider allow-list to --suggest.
-  const init = commands.get('init');
+  const validate = present(commands.get('init').validate);
   assert.deepEqual([{ detect: true, suggest: true, 'suggest-file': ['docs/**'] }, { detect: true, 'suggest-file': ['docs/**'] }, { suggest: true }]
-    .map((values) => init.validate(values)), [true, false, false]);
+    .map((values) => validate(values, [])), [true, false, false]);
 });
 
-test('a suggested runtime version goes through the version merge and never beats a version file', async (t) => {
+void test('a suggested runtime version goes through the version merge and never beats a version file', async (t) => {
   const nvmrc = { '.nvmrc': '20.11.1\n' };
   const env = await setup(t, 'versions', { files: nvmrc });
   const report = await env.detect();
   const [node, python] = ['node', 'python'].map((name) => report.facts.find(({ kind, runtime }) => kind === 'runtime-version' && runtime === name));
+  assert.ok(node && python);
   // `20` is continued by `20.11.1`: it agrees, adds no evidence and changes nothing.
   assert.deepEqual([node.version, node.tier, node.review, node.conflicts, node.evidence.some(({ detector }) => detector === 'agent')],
     ['20.11.1', 'configured', undefined, undefined, false]);
@@ -390,13 +418,40 @@ test('a suggested runtime version goes through the version merge and never beats
 
   const asked = await proposeOverlay({ tree: env.tree, scan, suggest: true, agentSettings: env.machine });
   assert.deepEqual(active(asked.draft), active((await proposeOverlay({ tree: env.tree, scan })).draft));
-  assert.deepEqual(asked.decisions.map(({ code, item, fact }) => [code, item, fact]), [['DETECT_SUGGESTED', 'python', 'runtime-version']]);
+  assert.deepEqual(asked.decisions.map(entry => {
+    assert.ok('item' in entry);
+    return [entry.code, entry.item, entry.fact];
+  }), [['DETECT_SUGGESTED', 'python', 'runtime-version']]);
 
   // A version the file does not continue disagrees and still loses. The installed Node keeps matching.
   const older = await setup(t, 'older', { files: nvmrc });
   const kept = (await older.detect()).facts.find(({ kind }) => kind === 'runtime-version');
+  assert.ok(kept);
   assert.deepEqual([kept.version, kept.tier, kept.overridden.map(({ version, agrees }) => [version, agrees])], ['20.11.1', 'configured', [['18', false]]]);
   const drafted = await proposeOverlay({ tree: older.tree, scan, suggest: true, agentSettings: older.machine });
   assert.deepEqual(drafted.decisions, []);
-  assert.equal(drafted.matching.find(({ item }) => item === 'web').rule, 'native-runtime');
+  assert.equal(present(drafted.matching.find(({ item }) => item === 'web')).rule, 'native-runtime');
+});
+
+void test('ordered gateway candidates retain disabled, unavailable and SPI bindings', async t => {
+  const env = await setup(t, 'ok', { agent: false });
+  assert.deepEqual(parseHarnessOrder(' single ', 'fallback'), ['single']);
+  assert.deepEqual(parseHarnessOrder('', ' remote, ,remote,alias '), ['remote', 'alias']);
+  const harnesses = {
+    disabled: { type: 'none' },
+    missing: { type: 'acp', command: [join(env.directory, 'missing')] },
+    remote: { type: 'spi' },
+    alias: { type: 'spi', target: 'destination', allow: ['docs/**'] },
+  };
+  await env.settings('ai: ' + JSON.stringify({ harnesses }) + '\n');
+  const resolve = (order?: string) => resolveHarnessChain(env.tree, env.machine, { harnessOrFirstAvailable: order });
+  assert.deepEqual((await resolve()).candidates.map(candidate => candidate.id), ['disabled']);
+  const { candidates } = await resolve('missing,disabled,remote,alias,unknown,remote');
+  assert.deepEqual(candidates.map(entry => entry.available
+    ? [entry.id, entry.gateway.type, entry.target, entry.allow]
+    : [entry.id, entry.code]), [
+    ['missing', 'AGENT_UNAVAILABLE'], ['disabled', 'AGENT_NONE'], ['remote', 'spi', 'remote', []],
+    ['alias', 'spi', 'destination', ['docs/**']], ['unknown', 'AGENT_UNAVAILABLE'],
+  ]);
+  assert.equal(await env.seen(), null);
 });
