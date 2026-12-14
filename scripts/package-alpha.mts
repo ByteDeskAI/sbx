@@ -9,26 +9,50 @@ import { fileURLToPath } from 'node:url';
 import { archiveMetadata, localEnv, localNpm } from './local-npm.mts';
 
 const root = await realpath(fileURLToPath(new URL('..', import.meta.url)));
-const [destination, ...extra] = process.argv.slice(2);
+export interface Outcome {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly error?: Error | undefined;
+}
+export interface PackageTools {
+  pack(scratch: string): Promise<Outcome>;
+  verify(scratch: string, tarball: string, command: string[]): Outcome;
+}
+export interface PackageCommand {
+  readonly args: readonly string[];
+  readonly out: (line: string) => void;
+  readonly error: (line: string) => void;
+}
+export type PackageExit = 0 | 1 | 2;
 
-async function build(directory: string): Promise<void> {
-  const scratch = await mkdtemp(join(tmpdir(), 'workbench-release-'));
-  const created: string[] = [];
-  try {
+const localTools: PackageTools = {
+  async pack(scratch): Promise<Outcome> {
     const npm = await localNpm(join(scratch, 'home'), join(scratch, 'prefix'));
     const stage = await stagePackage({ parent: scratch });
-    const packed = npm(['pack', '--json', '--pack-destination', scratch, '.'], stage);
-    if (packed.error || packed.status !== 0) throw new Error(packed.error?.message ?? packed.stderr.trim());
-    const { filename, version } = archiveMetadata(packed.stdout);
-    const tarball = join(scratch, filename);
-    const sha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
-    const command = ['--test', 'test/package.test.mts'];
-    const verification = spawnSync(process.execPath, command, {
+    return npm(['pack', '--json', '--pack-destination', scratch, '.'], stage);
+  },
+  verify(scratch, tarball, command): Outcome {
+    return spawnSync(process.execPath, command, {
       cwd: root,
       env: { ...localEnv(scratch), SBX_TEST_TARBALL: tarball },
       encoding: 'utf8',
       timeout: 240_000,
     });
+  },
+};
+
+async function build(directory: string, tools: PackageTools, out: PackageCommand['out']): Promise<void> {
+  const scratch = await mkdtemp(join(tmpdir(), 'workbench-release-'));
+  const created: string[] = [];
+  try {
+    const packed = await tools.pack(scratch);
+    if (packed.error || packed.status !== 0) throw new Error(packed.error?.message ?? packed.stderr.trim());
+    const { filename, version } = archiveMetadata(packed.stdout);
+    const tarball = join(scratch, filename);
+    const sha256 = createHash('sha256').update(await readFile(tarball)).digest('hex');
+    const command = ['--test', 'test/package.test.mts'];
+    const verification = tools.verify(scratch, tarball, command);
     const output = ((verification.stdout ?? '') + (verification.stderr ?? '')).trim();
     if (verification.error || verification.status !== 0) {
       throw new Error(`Installed verification failed (exit ${verification.status}).\n${verification.error ?? ''}\n${output}`);
@@ -55,7 +79,7 @@ async function build(directory: string): Promise<void> {
       await copyFile(join(scratch, file), target, constants.COPYFILE_EXCL);
       created.push(target);
     }
-    console.log(created.join('\n'));
+    out(created.join('\n'));
   } catch (error) {
     await Promise.all(created.map((path) => rm(path)));
     throw error;
@@ -64,17 +88,25 @@ async function build(directory: string): Promise<void> {
   }
 }
 
-if (!destination || extra.length || await realpath(process.cwd()) !== root) {
-  console.error('Run node scripts/package-alpha.mts <release-directory> from the product checkout.');
-  process.exitCode = 2;
-} else if (!process.versions.node.startsWith('24.')) {
-  console.error('Packaging requires Node.js 24.');
-  process.exitCode = 2;
-} else {
-  try {
-    await build(resolve(destination));
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : 'Package verification failed.');
-    process.exitCode = 1;
+export async function packageCommand(input: PackageCommand, tools: PackageTools = localTools): Promise<PackageExit> {
+  const [destination, ...extra] = input.args;
+  if (!destination || extra.length || await realpath(process.cwd()) !== root) {
+    input.error('Run node scripts/package-alpha.mts <release-directory> from the product checkout.');
+    return 2;
   }
+  if (!process.versions.node.startsWith('24.')) {
+    input.error('Packaging requires Node.js 24.');
+    return 2;
+  }
+  try {
+    await build(resolve(destination), tools, input.out);
+    return 0;
+  } catch (error) {
+    input.error(error instanceof Error ? error.message : 'Package verification failed.');
+    return 1;
+  }
+}
+
+if (import.meta.main) {
+  process.exitCode = await packageCommand({ args: process.argv.slice(2), out: console.log, error: console.error });
 }
