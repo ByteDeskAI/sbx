@@ -1,3 +1,9 @@
+import type { RunEvent } from './events.ts';
+interface Writer<T> { append(data: T): void; close(): void }
+export interface RunLog extends Writer<Buffer> { readonly full: boolean }
+export interface LogStream { (chunk: Buffer): void; flush?(): void }
+interface LogRequest { store: string; tree?: string; id: string }
+interface LogResult { version: 1; id: string; text: string; truncated: boolean }
 import { closeSync, constants, fchmodSync, fstatSync, openSync, readSync, writeSync } from 'node:fs';
 import { DiscoveryError } from '../errors.ts';
 import { openRunStore } from '../store/index.ts';
@@ -11,7 +17,7 @@ const eventLimit = 256 * 1024;
 const eventReserve = 256;
 const eventEnd = '"type":"truncated"}\n';
 
-export function openRunLog(path) {
+export function openRunLog(path: string): RunLog {
   const fd = openSync(path, 'wx', 0o600);
   fchmodSync(fd, 0o600);
   let written = 0;
@@ -37,15 +43,15 @@ export function openRunLog(path) {
 
 // One JSON line per event. With create false this continues a run's existing private file and returns
 // null when there is none to continue.
-export function openEventLog(path, create = true) {
-  let fd;
+export function openEventLog(path: string, create = true): Writer<RunEvent> | null {
+  let fd: number | undefined;
   let written = 0;
   try {
     fd = openSync(path, create ? 'wx' : constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDWR, 0o600);
     if (create) fchmodSync(fd, 0o600);
     else {
       const info = fstatSync(fd);
-      if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 || (info.mode & 0o777) !== 0o600) {
+      if (!info.isFile() || info.uid !== process.getuid?.() || info.nlink !== 1 || (info.mode & 0o777) !== 0o600) {
         throw new RunError('RUN_LOG_INVALID', 'The run event log is not a private regular file.');
       }
       const tail = Buffer.alloc(Math.min(info.size, eventEnd.length));
@@ -80,13 +86,14 @@ export function openEventLog(path, create = true) {
   };
 }
 
-export function redactLogStream(append, passwords) {
+export function redactLogStream(append: LogStream, passwords: readonly string[]): LogStream {
   if (!passwords.length) return append;
-  const tokens = passwords.map((password) => Buffer.from(password));
+  const tokens = passwords.filter(Boolean).map((password) => Buffer.from(password)).sort((a, b) => b.length - a.length);
+  if (!tokens.length) return append;
   const keep = Math.max(...tokens.map(({ length }) => length)) - 1;
   const marker = Buffer.from('[redacted]');
   let pending = Buffer.alloc(0);
-  function write(chunk, flush = false) {
+  function write(chunk: Buffer, flush = false) {
     const data = Buffer.concat([pending, chunk]);
     const limit = Math.max(0, data.length - (flush ? 0 : keep));
     let offset = 0;
@@ -110,23 +117,23 @@ export function redactLogStream(append, passwords) {
   return write;
 }
 
-export async function readRunLog({ store: path, tree: input, id }) {
+export async function readRunLog({ store: path, tree: input, id }: LogRequest): Promise<LogResult> {
   const tree = await scopedTree(input);
   const store = await openRunStore(path, { roots: [tree] });
   const record = await store.read(id);
   if (record.tree !== tree) throw new DiscoveryError('RUN_TREE_MISMATCH', 'The run belongs to a different tree.');
-  let fd;
+  let fd: number | undefined;
   try {
     fd = openSync(store.logPath(id), constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDONLY);
     const info = fstatSync(fd);
-    if (!info.isFile() || info.uid !== process.getuid() || info.nlink !== 1 || (info.mode & 0o777) !== 0o600) {
+    if (!info.isFile() || info.uid !== process.getuid?.() || info.nlink !== 1 || (info.mode & 0o777) !== 0o600) {
       throw new RunError('RUN_LOG_INVALID', 'The run log is not a private regular file.');
     }
     const data = Buffer.alloc(limit);
     const length = readSync(fd, data);
     return { version: runVersion, id, text: data.toString('utf8', 0, length), truncated: length === limit };
   } catch (error) {
-    if (error.code === 'ENOENT') throw new RunError('RUN_LOG_UNAVAILABLE', 'No log was recorded for this run.');
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') throw new RunError('RUN_LOG_UNAVAILABLE', 'No log was recorded for this run.');
     throw error;
   } finally {
     if (fd !== undefined) closeSync(fd);

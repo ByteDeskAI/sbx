@@ -6,7 +6,7 @@ import { request } from 'node:http';
 import { request as secureRequest } from 'node:https';
 import { DiscoveryError } from '../errors.ts';
 import { openRunStore } from '../store/index.ts';
-import { batchTimeout, callControl, readBody, receive } from './control.js';
+import { batchTimeout, callControl, readBody, receive } from './control.ts';
 import { RunError } from './errors.ts';
 import { errorHeader, generationHeader, requestOptions, runHeader } from './gateway.ts';
 import { ownershipCode } from './ownership.ts';

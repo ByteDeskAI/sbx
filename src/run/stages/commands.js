@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { enforceCommandPolicy } from '../../spi/contracts.ts';
 import { RunError } from '../errors.ts';
-import { redactLogStream } from '../logs.js';
+import { redactLogStream } from '../logs.ts';
 
 export async function startProcess(ctx, workload, phase, args, settings, optionSignal) {
   const { root, paths, values, home, tmp, run, privateLogs, log, processes, passwords, options } = ctx;

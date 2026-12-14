@@ -5,7 +5,7 @@ import type { DockerApi } from './docker-contracts.ts';
 import type { ProcessAdapter } from './processes.ts';
 import { createEvents, runEmitter, type Emit } from './events.ts';
 import { isProcessIdentity, marks, type ProcessRecord, type ResourceRecord, type RunRecord, type RunStore } from './journal.ts';
-import { openEventLog } from './logs.js';
+import { openEventLog } from './logs.ts';
 import { supports } from './providers.ts';
 import { releaseVolume } from './volume-registry.ts';
 
