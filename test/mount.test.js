@@ -19,7 +19,7 @@ import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { checkCapabilities } from '../src/wiring/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const hex = (text) => createHash('sha256').update(text).digest('hex');
 const name = 'workbench-run-11111111-1111-4111-8111-111111111111-44444444-4444-4444-8444-444444444444';
 const marks = { 'io.sandbox.store': 's', 'io.sandbox.run': 'r', 'io.sandbox.generation': 'g', 'io.sandbox.object': 'o' };

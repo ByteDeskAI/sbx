@@ -54,7 +54,7 @@ import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 // The requests in the golden file were recorded from the launcher as it was before engines were
 // asked for neutral resources. The Docker adapter must keep sending exactly these for the same plans.
 const golden = new URL('./fixtures/docker-requests.json', import.meta.url);
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name: string) => '$' + '{' + name + '}';
 
 const plans = {

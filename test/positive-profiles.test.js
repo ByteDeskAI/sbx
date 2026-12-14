@@ -13,7 +13,7 @@ import { planReport } from '../src/plan/report.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const ref = (path) => `\${${path}}`;
 
 const ajv = new Ajv({ allErrors: true, strict: true, strictRequired: false, strictTypes: false });

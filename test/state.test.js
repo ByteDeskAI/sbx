@@ -13,7 +13,7 @@ import { openRunStore, states } from '../src/run/store.ts';
 import { downRun } from '../src/run/supervisor.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name) => '$' + '{identities.lark.' + name + '}';
 
 async function fixture(t, data) {

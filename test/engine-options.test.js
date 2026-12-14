@@ -19,7 +19,7 @@ import { resolveCapabilities } from '../src/trust/capabilities.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const docker = runtimeProviders.get('docker');
 const compose = 'services:\n  lamp:\n    image: busybox:1.37\n  moth:\n    image: busybox:1.37\n';
 const tuning = {

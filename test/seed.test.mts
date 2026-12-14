@@ -24,7 +24,7 @@ import type { Table, Column, Seeder } from '../src/seed/contracts.ts';
 import { capabilityData, counts, downData, logData, errorData, loginData, openJournal, type Login } from './seed-contracts.ts';
 import { RunError } from '../src/run/errors.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name: string) => '$' + '{identities.lark.' + name + '}';
 const column = (name: string, type: string, fields: Partial<Column> = {}): Column => ({ name, type, notNull: true, ...fields });
 const table = (name: string, columns: Column[], fields: Partial<Table> = {}): Table => ({ schema: 'public', name, columns, ...fields });

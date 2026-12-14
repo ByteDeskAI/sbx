@@ -36,7 +36,7 @@ interface Request { marks: Record<string,string>; image?: string }
 interface Active { id: string; labels: Record<string,string>; running: boolean; request: Pick<Request, 'image'> }
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const launcher = join(project, 'bin', 'sbx.js');
+const launcher = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'plugins');
 const head = 'apiVersion: sbx.config/v1alpha1\n';
 const marker = 'planted-marker-do-not-send';

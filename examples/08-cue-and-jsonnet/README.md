@@ -30,10 +30,10 @@ Set only the ones you have. Tested with CUE 0.18.0, go-jsonnet 0.22.0 and Pkl 0.
 These need the evaluator and no engine.
 
 ```sh
-./bin/sbx.js config render --tree examples/08-cue-and-jsonnet/cue
-./bin/sbx.js config render --tree examples/08-cue-and-jsonnet/jsonnet
-./bin/sbx.js validate --tree examples/08-cue-and-jsonnet/cue
-./bin/sbx.js plan --tree examples/08-cue-and-jsonnet/jsonnet
+./bin/sbx.ts config render --tree examples/08-cue-and-jsonnet/cue
+./bin/sbx.ts config render --tree examples/08-cue-and-jsonnet/jsonnet
+./bin/sbx.ts validate --tree examples/08-cue-and-jsonnet/cue
+./bin/sbx.ts plan --tree examples/08-cue-and-jsonnet/jsonnet
 ```
 
 `config render` prints the source, the evaluator and the JSON:
@@ -55,7 +55,7 @@ settings file to edit. To see the plan without one, use the rendered JSON as the
 
 ```sh
 mkdir /tmp/sbx-rendered && cp examples/08-cue-and-jsonnet/rendered.json /tmp/sbx-rendered/sandbox.json
-./bin/sbx.js validate --tree /tmp/sbx-rendered --config sandbox.json
+./bin/sbx.ts validate --tree /tmp/sbx-rendered --config sandbox.json
 ```
 
 ## Running it

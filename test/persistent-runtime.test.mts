@@ -31,7 +31,7 @@ void test('verified Docker storage survives down and expired GC, refuses concurr
       { source: 'data', target: '/data', lifecycle: 'persistent' }, { source: 'tmp', target: '/tmp' },
     ] } },
   }));
-  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)), grantStore };
   const review: unknown = await reviewTrust({ tree }, authority);
   assert.ok(review && typeof review === 'object' && 'reviewId' in review && typeof review.reviewId === 'string');
   await enrollTrust({ tree }, authority, review.reviewId);

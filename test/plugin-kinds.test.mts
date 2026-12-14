@@ -41,7 +41,7 @@ import { listProviders } from '../src/wiring/report.ts';
 import { runtimeConformance } from './conformance/runtime.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'plugins');
 import manifestSchema from '../schema/plugin-v1alpha1.json' with { type: 'json' };
 import protocolSchema from '../schema/plugin-protocol-v1.json' with { type: 'json' };

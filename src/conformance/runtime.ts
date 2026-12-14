@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { createConnection } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { launcherPath as launcher } from '../branding.ts';
 import { runtimeCapabilities, runtimeMethods } from '../run/providers.ts';
 import { kinds as resourceKinds, marks as runtimeMarks, objectName } from '../run/store.ts';
 import { downRun, superviseRun } from '../run/supervisor.ts';
@@ -44,7 +44,6 @@ function failureOf(error: unknown) {
   }) };
 }
 
-const launcher = fileURLToPath(new URL('../../bin/sbx.js', import.meta.url));
 const mismatch = { code: 'OWNERSHIP_MISMATCH' };
 const codes = (issues: Issue[]) => issues.map(({ code }) => code);
 

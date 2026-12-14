@@ -13,7 +13,7 @@ import { ownedDirectory } from '../src/trust/identity.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const compose = 'services:\n  lantern:\n    image: busybox:1.37\n';
 const now = Date.UTC(2026, 0, 1);
 

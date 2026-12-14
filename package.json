@@ -13,7 +13,7 @@
     "node": "24.x"
   },
   "bin": {
-    "sbx": "./bin/sbx.js"
+    "sbx": "./bin/sbx.ts"
   },
   "files": [
     "bin/",

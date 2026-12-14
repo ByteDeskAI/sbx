@@ -12,7 +12,7 @@ void test('an isolated Node workload starts without publishing a port', { skip: 
   const [tree, store, grantStore] = [join(base, 'tree'), join(base, 'runs'), join(base, 'grants')];
   for (const path of [tree, store, grantStore]) await mkdir(path, { mode: 0o700 });
   const engine = openDocker(process.env['SBX_TEST_DOCKER_SOCKET']);
-  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const authority = { launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)), grantStore };
   await writeFile(join(tree, 'sandbox.yaml'), JSON.stringify({
     apiVersion: 'sandbox/v1alpha2', source: { kind: 'overlay' },
     services: { worker: { run: 'container', workload: { image }, argv: ['node', '-e', 'setInterval(() => {}, 10000)'] } },

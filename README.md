@@ -177,10 +177,10 @@ commands start nothing and need no engine.
 
 ```sh
 npm ci --ignore-scripts
-./bin/sbx.js inventory --tree test/fixtures/kiln        # what the Compose file declares
-./bin/sbx.js plan --explain --tree test/fixtures/kiln   # the plan, with every decision explained
-./bin/sbx.js validate --tree test/fixtures/sundial      # compile, then check the bound providers
-./bin/sbx.js doctor --tree test/fixtures/sundial        # Node, platform and engine prerequisites
+./bin/sbx.ts inventory --tree test/fixtures/kiln        # what the Compose file declares
+./bin/sbx.ts plan --explain --tree test/fixtures/kiln   # the plan, with every decision explained
+./bin/sbx.ts validate --tree test/fixtures/sundial      # compile, then check the bound providers
+./bin/sbx.ts doctor --tree test/fixtures/sundial        # Node, platform and engine prerequisites
 ```
 
 To run a plan, approve it first. `trust enroll` needs a terminal, because a
@@ -190,16 +190,16 @@ programs, so the grant must name the directory that holds `node`.
 ```sh
 mkdir -m 700 "$HOME/.sbx-grants"
 tools="$(dirname "$(node -p process.execPath)")"                          # the real directory of node
-./bin/sbx.js trust review --tree test/fixtures/sundial --exec-dir "$tools"   # capabilities and a review ID
-./bin/sbx.js trust enroll --tree test/fixtures/sundial --exec-dir "$tools"   # paste the review ID
-./bin/sbx.js up --tree test/fixtures/sundial                                 # stays in the foreground
+./bin/sbx.ts trust review --tree test/fixtures/sundial --exec-dir "$tools"   # capabilities and a review ID
+./bin/sbx.ts trust enroll --tree test/fixtures/sundial --exec-dir "$tools"   # paste the review ID
+./bin/sbx.ts up --tree test/fixtures/sundial                                 # stays in the foreground
 ```
 
 In a second terminal:
 
 ```sh
-./bin/sbx.js status --tree test/fixtures/sundial
-./bin/sbx.js down --tree test/fixtures/sundial
+./bin/sbx.ts status --tree test/fixtures/sundial
+./bin/sbx.ts down --tree test/fixtures/sundial
 ```
 
 An installed `sbx` takes the same arguments. The rest of this file writes `sbx`.
@@ -215,7 +215,7 @@ commands to run and what they print. `validate` and `plan` work on all of them w
 examples are in the repo and not in the npm package.
 
 ```sh
-./bin/sbx.js plan --explain --tree examples/01-compose-postgres-redis
+./bin/sbx.ts plan --explain --tree examples/01-compose-postgres-redis
 ```
 
 ## Concepts
@@ -3068,10 +3068,10 @@ npm ci --offline --ignore-scripts --no-audit --no-fund
 npm ci --prefix tools --offline --ignore-scripts --no-audit --no-fund
 npm run build
 npm test
-./bin/sbx.js inventory --tree test/fixtures/observatory
-./bin/sbx.js plan --explain --tree test/fixtures/kiln
-./bin/sbx.js validate --tree test/fixtures/sundial
-./bin/sbx.js plan --explain --tree test/fixtures/sundial
+./bin/sbx.ts inventory --tree test/fixtures/observatory
+./bin/sbx.ts plan --explain --tree test/fixtures/kiln
+./bin/sbx.ts validate --tree test/fixtures/sundial
+./bin/sbx.ts plan --explain --tree test/fixtures/sundial
 ```
 
 The compiler has a separate lockfile under `tools/` so it stays outside the

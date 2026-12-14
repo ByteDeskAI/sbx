@@ -48,7 +48,7 @@ function negativeCases(value: unknown): NegativeCases {
 function acceptsMissing(value: unknown): value is (input: string | undefined) => unknown {
   return typeof value === 'function';
 }
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const template = new URL('./fixtures/kubernetes/fake-kubectl.mts', import.meta.url);
 const provider = runtimeProviders.get('kubernetes');
 const codes = (issues: { code: string }[]) => issues.map(({ code }) => code);

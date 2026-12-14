@@ -40,7 +40,7 @@ function adapter(candidate: unknown): DockerApi {
   return candidate;
 }
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const podman = runtimeProviders.get('podman');
 const linux = { platform: 'linux' };
 const onLinux = process.platform === 'linux';

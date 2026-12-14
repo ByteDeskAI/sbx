@@ -65,7 +65,7 @@ void test('a local cluster runs a workload in its own namespace, reached on 127.
   const base = await realpath(await mkdtemp(join(tmpdir(), 'sbx-kubernetes-')));
   const [tree, store, grantStore] = ['tree', 'runs', 'grants'].map((part) => join(base, part));
   assert.ok(tree && store && grantStore);
-  const authority: Authority = { launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)), grantStore };
+  const authority: Authority = { launcher: fileURLToPath(new URL('../bin/sbx.ts', import.meta.url)), grantStore };
   const foreign: string[] = [];
   let live: Live | undefined;
   try {
