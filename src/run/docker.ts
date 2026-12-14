@@ -1,6 +1,6 @@
 import type { Duplex } from 'node:stream';
 import { Agent, request } from 'node:http';
-import { createConnection } from 'node:net';
+import { createConnection, Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
@@ -100,7 +100,13 @@ export function apiBackend(socketPath: string, dialect: ApiDialect): DockerApi {
   let identity: string | undefined;
   // Once identified, this command cannot reconnect to a replacement daemon.
   agent.createConnection = () => {
-    if (opened) throw unavailable();
+    if (opened) {
+      // Queued requests arrive from the previous socket's close event, outside send's
+      // promise. Fail each via its own socket so the agent drains the rest of the queue.
+      const closed = new Socket();
+      process.nextTick(() => closed.destroy(unavailable()));
+      return closed;
+    }
     opened = true;
     return createConnection({ path: socketPath });
   };
