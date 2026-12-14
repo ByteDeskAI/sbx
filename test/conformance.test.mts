@@ -9,7 +9,7 @@ import { imageSources } from '../src/images/index.ts';
 import { recipeProviders } from '../src/recipes/index.ts';
 import { evidenceSources } from '../src/run/ownership.ts';
 import { runtimeProviders } from '../src/run/providers.ts';
-import { secretSources } from '../src/secrets/index.js';
+import { secretSources } from '../src/secrets/index.ts';
 import { seeders } from '../src/seed/index.ts';
 import { stores } from '../src/store/index.ts';
 import { checkConformance, commandCases, httpCases } from './conformance/checks.ts';

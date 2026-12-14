@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { containerLauncher } from '../containers.js';
 import { forwarders } from '../forwards.ts';
-import { references, runtimeValues } from '../values.js';
+import { references, runtimeValues } from '../values.ts';
 
 export const evidenceLifetime = 4_000;
 export const timeout = (value, fallback) => Math.min(value ?? fallback, 2 ** 31 - 1);

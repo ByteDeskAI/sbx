@@ -1,5 +1,5 @@
 import { RunError } from '../errors.ts';
-import { listenerTLS, privateOutput } from '../exports.js';
+import { listenerTLS, privateOutput } from '../exports.ts';
 import { startGateway } from '../gateway.ts';
 import { startProcess, waitCommand } from './commands.js';
 import { inspectPublication, nativeOwnershipFailure } from './readiness.js';

@@ -1,5 +1,6 @@
+import type { Generate } from '../plan/overlay.ts';
 import { randomBytes } from 'node:crypto';
-import { createRegistry } from '../providers/registry.ts';
+import { createRegistry, type Registry } from '../providers/registry.ts';
 
 /**
  * The secret port. A secret source makes the test values of one run: generated environment values
@@ -18,31 +19,25 @@ import { createRegistry } from '../providers/registry.ts';
  * - Take entropy only from `random`. The same entropy then gives the same values, which is how the
  *   conformance suite checks a source.
  *
- * @typedef {object} GeneratedSpec From the plan's `environment[].value` with kind `generated`.
- * @property {string} id
- * @property {number} bytes Bytes of entropy.
- * @property {'hex' | 'base64url'} encoding
- *
- * @typedef {object} RunSecrets
- * @property {(spec: GeneratedSpec) => string} value
- * @property {(name: string) => {username: string, email: string, password: string}} login One test login
- *   from the plan's `identities`. The core asks once for each name.
- *
- * @typedef {object} SecretSource
- * @property {string} type Such as 'generated'.
- * @property {(options?: {random?: (bytes: number) => Buffer}) => RunSecrets} open
  */
-export const secretSources = createRegistry('secret source', ['open']);
+export interface Login { username: string; email: string; password: string }
+export interface RunSecrets { value(spec: Generate): string; login(name: string): Login }
+interface Entropy { random?(bytes: number): Buffer }
+export interface SecretSource { type: string; open(options?: Entropy): RunSecrets }
+export const secretSources: Registry<SecretSource> = createRegistry<SecretSource>('secret source', ['open']);
 
 // Today's behavior: new random values for every run. Nothing is kept between runs.
 secretSources.register({
   type: 'generated',
   open({ random = randomBytes } = {}) {
-    const made = new Map();
+    const made = new Map<string, string>();
     return {
       value({ id, bytes, encoding }) {
-        if (!made.has(id)) made.set(id, random(bytes).toString(encoding));
-        return made.get(id);
+        const existing = made.get(id);
+        if (existing !== undefined) return existing;
+        const value = random(bytes).toString(encoding);
+        made.set(id, value);
+        return value;
       },
       login: (name) => ({ username: name, email: name + '@example.test', password: random(24).toString('base64url') }),
     };
@@ -50,4 +45,4 @@ secretSources.register({
 });
 
 /** The source every run uses. Settings cannot bind this port yet. */
-export const secretSource = () => secretSources.get('generated');
+export const secretSource = (): SecretSource => secretSources.get('generated');
