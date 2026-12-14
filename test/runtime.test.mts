@@ -1,3 +1,34 @@
+import type { TestContext } from 'node:test';
+import type { ChildProcess } from 'node:child_process';
+import type { IncomingMessage } from 'node:http';
+import type { Runtime } from '../src/run/stages/contracts.ts';
+import type { HttpCheck } from '../src/checks/contracts.ts';
+import type { Data } from '../src/compose/yaml.ts';
+import { field, json, listField, present, textField } from './json.mts';
+type Ready = Parameters<NonNullable<Runtime['onReady']>>[0];
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+interface Session { child: ChildProcess; closed: Promise<unknown> }
+function numberField(data: Data, ...keys: (string | number)[]): number {
+  const value = field(data, ...keys);
+  assert.ok(typeof value === 'number');
+  return value;
+}
+function address(data: Data, collection: 'listeners' | 'endpoints') {
+  return { origin: textField(data, collection, 0, 'origin'), port: numberField(data, collection, 0, 'port'),
+    target: textField(data, collection, 0, collection === 'listeners' ? 'id' : 'workload') };
+}
+function snapshot(data: Data) {
+  return {
+    data, get id() { return textField(data, 'id'); },
+    get status() { return textField(data, 'status'); },
+    get reason() { return field(data, 'evidence', 'reason'); },
+    get endpoint() { return address(data, 'endpoints'); },
+    get listener() { return address(data, 'listeners'); },
+    get buildGeneration() { return numberField(data, 'buildGeneration'); },
+    get generation() { return textField(data, 'generation'); },
+    get lampGeneration() { return textField(data, 'workloads', 'lamp', 'generation'); },
+  };
+}
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -11,10 +42,10 @@ import { fileURLToPath } from 'node:url';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
-const reference = (key) => '$' + '{' + key + '}';
-const manifest = (data) => ({ apiVersion: 'sandbox/v1alpha1', source: { kind: 'overlay' }, ...data });
-const native = (script, extra) => ({ run: 'native', workload: {}, argv: [process.execPath, script], ...extra });
-const web = (extra) => native('serve.cjs', {
+const reference = (key: string) => '$' + '{' + key + '}';
+const manifest = (data: object) => ({ apiVersion: 'sandbox/v1alpha1', source: { kind: 'overlay' }, ...data });
+const native = (script: string, extra: object = {}) => ({ run: 'native', workload: {}, argv: [process.execPath, script], ...extra });
+const web = (extra: object = {}) => native('serve.cjs', {
   endpoint: { port: 'auto' },
   argv: [process.execPath, 'serve.cjs', reference('services.lamp.hostPort')],
   probe: { kind: 'http', url: reference('services.lamp.origin') + '/ready', timeoutMs: 2_500 },
@@ -40,9 +71,9 @@ const routeChecks = {
   },
 };
 
-async function fixture(t, data, files = {}) {
+async function fixture(t: TestContext, data: object, files: Record<string, string> = {}) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-execution-')));
-  const sessions = [];
+  const sessions: Session[] = [];
   t.after(async () => {
     for (const { child, closed } of sessions) {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
@@ -64,24 +95,26 @@ async function fixture(t, data, files = {}) {
   return { tree, store, authority, sessions };
 }
 
-function command(f, action, ...args) {
+function command(f: Fixture, action: string, ...args: string[]) {
   const child = spawn(process.execPath, [launcher, action, ...args, '--tree', f.tree, '--run-store', f.store,
     ...(action === 'up' ? ['--grant-store', f.authority.grantStore] : []), '--json'], {
     env: { TMPDIR: dirname(f.tree) }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
   let stderr = '';
-  const ready = Promise.withResolvers();
-  child.stdout.setEncoding('utf8').on('data', (data) => {
+  const ready = Promise.withResolvers<Data>();
+  child.stdout.setEncoding('utf8').on('data', (data: string) => {
     stdout += data;
-    try { ready.resolve(JSON.parse(stdout)); } catch {}
+    try { ready.resolve(json(stdout)); } catch {}
   });
-  child.stderr.setEncoding('utf8').on('data', (data) => { stderr += data; });
-  const output = () => { try { return JSON.parse(stdout); } catch {} };
+  child.stderr.setEncoding('utf8').on('data', (data: string) => { stderr += data; });
+  const output = () => { try { return json(stdout); } catch { return undefined; } };
   const deadline = setTimeout(() => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
   }, 25_000).unref();
-  const closed = once(child, 'close').then(([code]) => {
+  const closed = new Promise<number | null>((resolve, reject) => {
+    child.once('error', reject).once('close', resolve);
+  }).then(code => {
     clearTimeout(deadline);
     return { code, stdout, stderr, result: output() };
   });
@@ -89,7 +122,7 @@ function command(f, action, ...args) {
   return { child, closed, ready: ready.promise };
 }
 
-async function until(read, limit = 15_000) {
+async function until<T>(read: () => Promise<T | false | undefined>, limit = 15_000) {
   const end = Date.now() + limit;
   do {
     const result = await read();
@@ -99,42 +132,44 @@ async function until(read, limit = 15_000) {
   assert.fail('Expected runtime state was not reached');
 }
 
-async function up(f) {
+async function up(f: Fixture) {
   const started = command(f, 'up');
-  const result = await Promise.race([
+  const result = snapshot(await Promise.race([
     started.ready,
     started.closed.then(({ code, stderr }) => assert.fail(`up exited ${code}: ${stderr}`)),
-  ]);
+  ]));
   assert.equal(result.status, 'ready');
   return { ...started, result };
 }
 
-async function childFailure(f, code, step) {
+async function childFailure(f: Fixture, code: string, step: string) {
   const result = await command(f, 'up').closed;
   assert.equal(result.code, 1, result.stderr);
-  const error = JSON.parse(result.stderr.trim().split('\n').at(-1)).error;
+  const failure = field(json(present(result.stderr.trim().split('\n').at(-1))), 'error');
+  const error = { code: field(failure, 'code'), step: field(failure, 'step'), log: field(failure, 'log'),
+    runId: textField(failure, 'runId'), get exitCode() { return field(failure, 'exitCode'); } };
   assert.equal(error.code, code, result.stderr);
   assert.equal(error.step, step);
   assert.equal(typeof error.log, 'string');
-  const record = JSON.parse(await readFile(join(f.store, error.runId + '.json'), 'utf8'));
-  assert.equal(record.status, 'failed');
-  assert.ok(record.processes.length);
-  assert.ok(record.processes.every(({ state }) => state === 'removed'));
+  const record = json(await readFile(join(f.store, error.runId + '.json'), 'utf8'));
+  assert.equal(field(record, 'status'), 'failed');
+  assert.ok(listField(record, 'processes').length);
+  assert.ok(listField(record, 'processes').every(item => field(item, 'state') === 'removed'));
   return error;
 }
 
-async function list(f) {
+async function list(f: Fixture) {
   const { code, result, stderr } = await command(f, 'ls').closed;
   assert.equal(code, 0, stderr);
-  return result.runs.at(0);
+  return snapshot(field(present(result), 'runs', 0));
 }
 
-async function contents(endpoint) {
+async function contents(endpoint: {origin: string}) {
   const response = await fetch(endpoint.origin, { signal: AbortSignal.timeout(1_500) });
   return response.text();
 }
 
-test('jobs respect stages, successful dependencies, a skipped conditional and independent warnings', async (t) => {
+void test('jobs respect stages, successful dependencies, a skipped conditional and independent warnings', async (t) => {
   const f = await fixture(t, {
     inputs: { optional: { type: 'boolean', default: false } },
     jobs: {
@@ -154,16 +189,16 @@ test('jobs respect stages, successful dependencies, a skipped conditional and in
   const order = (await readFile(join(f.tree, 'order'), 'utf8')).trim().split('\n');
   assert.deepEqual(order.filter((phase) => phase !== 'warning'), ['first', 'service', 'after']);
   const status = await list(f);
-  assert.equal(status.jobs.skipped.status, 'skipped');
-  assert.equal(status.jobs.warning.status, 'warned');
-  assert.equal(status.jobs.warning.exitCode, 5);
+  assert.equal(field(status.data, 'jobs', 'skipped', 'status'), 'skipped');
+  assert.equal(field(status.data, 'jobs', 'warning', 'status'), 'warned');
+  assert.equal(field(status.data, 'jobs', 'warning', 'exitCode'), 5);
   const down = await command(f, 'down', live.result.id).closed;
   assert.equal(down.code, 0, down.stderr);
-  assert.deepEqual(down.result.issues, []);
+  assert.deepEqual(field(present(down.result), 'issues'), []);
   assert.equal((await live.closed).code, 0);
 });
 
-test('reports job exit, denies its dependent, and succeeds after correcting the job', async (t) => {
+void test('reports job exit, denies its dependent, and succeeds after correcting the job', async (t) => {
   const f = await fixture(t, {
     jobs: {
       compile: { argv: [process.execPath, 'job.cjs'], stage: 'beforeReady', onFailure: 'warn' },
@@ -174,21 +209,21 @@ test('reports job exit, denies its dependent, and succeeds after correcting the 
   const error = await childFailure(f, 'DEPENDENCY_FAILED', 'prepare');
   const logs = await command(f, 'logs', error.runId).closed;
   assert.equal(logs.code, 0, logs.stderr);
-  assert.match(logs.result.text, /synthetic job failure/);
-  assert.equal((await list(f)).jobs.compile.exitCode, 7);
+  assert.match(textField(present(logs.result), 'text'), /synthetic job failure/);
+  assert.equal(field((await list(f)).data, 'jobs', 'compile', 'exitCode'), 7);
   await writeFile(join(f.tree, 'job.cjs'), '');
   const live = await up(f);
-  assert.equal(await contents(live.result.endpoints[0]), 'alive');
+  assert.equal(await contents(live.result.endpoint), 'alive');
   t.diagnostic(`job exit 7, up exit 1, failed run ${error.runId} drained, rerun ${live.result.id} ready`);
 });
 
-test('reports native startup exit with the program exit code', async (t) => {
+void test('reports native startup exit with the program exit code', async (t) => {
   const f = await fixture(t, { services: { lamp: web() } }, { 'serve.cjs': 'process.exit(13);' });
   const early = await childFailure(f, 'WORKLOAD_EXITED', 'lamp');
   assert.equal(early.exitCode, 13);
 });
 
-test('port ownership accepts a server spawned by the native command', async (t) => {
+void test('port ownership accepts a server spawned by the native command', async (t) => {
   const f = await fixture(t, {
     services: { lamp: web({ argv: [process.execPath, 'parent.cjs', reference('services.lamp.hostPort')] }) },
   }, {
@@ -200,17 +235,17 @@ test('port ownership accepts a server spawned by the native command', async (t) 
     'serve.cjs': server,
   });
   const { result } = await up(f);
-  assert.equal(await contents(result.endpoints[0]), 'alive');
+  assert.equal(await contents(result.endpoint), 'alive');
 });
 
-async function foreignListener(t, port, reusePort = false) {
+async function foreignListener(t: TestContext, port: number, reusePort = false) {
   let hits = 0;
   const listener = createServer((_request, response) => {
     hits++;
     response.end('outside the run');
   });
-  t.after(() => new Promise((resolve) => {
-    listener.close(resolve);
+  t.after(() => new Promise<void>((resolve, reject) => {
+    listener.close(error => error ? reject(error) : resolve());
     listener.closeAllConnections();
   }));
   listener.listen({ port, host: '127.0.0.1', reusePort });
@@ -218,7 +253,7 @@ async function foreignListener(t, port, reusePort = false) {
   return () => hits;
 }
 
-test('port ownership refuses readiness when an outside process listens on the assigned port', async (t) => {
+void test('port ownership refuses readiness when an outside process listens on the assigned port', async (t) => {
   const f = await fixture(t, { services: { lamp: web() } }, { 'serve.cjs': `
     require('node:fs').writeFileSync('assigned-port', process.argv[2]);
     setInterval(() => {}, 1_000);
@@ -228,11 +263,11 @@ test('port ownership refuses readiness when an outside process listens on the as
   const hits = await foreignListener(t, Number(port));
   const { code, stderr } = await startup.closed;
   assert.equal(code, 1, stderr);
-  assert.equal(JSON.parse(stderr).error.code, 'ENDPOINT_OWNERSHIP');
+  assert.equal(field(json(stderr), 'error', 'code'), 'ENDPOINT_OWNERSHIP');
   assert.equal(hits(), 0);
 });
 
-test('port ownership detects takeover after readiness and blocks the gateway and checks', async (t) => {
+void test('port ownership detects takeover after readiness and blocks the gateway and checks', async (t) => {
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server
     .replace('http.createServer', 'const app = http.createServer') + `
     const watch = setInterval(() => {
@@ -246,88 +281,91 @@ test('port ownership detects takeover after readiness and blocks the gateway and
   const { result } = await up(f);
   await writeFile(join(f.tree, 'release-port'), '');
   await until(() => readFile(join(f.tree, 'port-closed'), 'utf8').catch(() => undefined));
-  const hits = await foreignListener(t, result.endpoints[0].port);
-  await until(async () => (await list(f)).evidence.reason === 'ENDPOINT_OWNERSHIP');
+  const hits = await foreignListener(t, result.endpoint.port);
+  await until(async () => (await list(f)).reason === 'ENDPOINT_OWNERSHIP');
   const before = hits();
-  const denied = await fetch(result.listeners[0].origin, { signal: AbortSignal.timeout(3_000) });
+  const denied = await fetch(result.listener.origin, { signal: AbortSignal.timeout(3_000) });
   assert.equal(denied.status, 503);
   assert.equal(denied.headers.get('x-sbx-error-code'), 'ENDPOINT_OWNERSHIP');
-  await denied.body.cancel();
-  const upgrade = get(result.listeners[0].origin, {
+  await present(denied.body).cancel();
+  const upgrade = get(result.listener.origin, {
     agent: false, signal: AbortSignal.timeout(3_000), headers: {
       connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13',
       'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
     },
   });
   upgrade.on('upgrade', (_response, socket) => socket.destroy());
-  const [response] = await once(upgrade, 'response');
+  const response = await new Promise<IncomingMessage>((resolve, reject) => upgrade.once('response', resolve).once('error', reject));
   assert.equal(response.statusCode, 503);
   assert.equal(response.headers['x-sbx-error-code'], 'ENDPOINT_OWNERSHIP');
   response.resume();
   const checked = await command(f, 'check', result.id).closed;
   assert.equal(checked.code, 1, checked.stderr);
-  assert.deepEqual(checked.result.checks.map(({ code }) => code), ['ENDPOINT_OWNERSHIP', 'ENDPOINT_OWNERSHIP']);
+  assert.deepEqual(listField(present(checked.result), 'checks').map(item => field(item, 'code')), ['ENDPOINT_OWNERSHIP', 'ENDPOINT_OWNERSHIP']);
   assert.equal((await list(f)).status, 'degraded');
   assert.equal(hits(), before, 'nothing reaches the outside listener once the run has reported it');
 });
 
-test('port ownership preserves check refusal for another run’s endpoint', async (t) => {
+void test('port ownership preserves check refusal for another run’s endpoint', async (t) => {
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server });
   const first = (await up(f)).result;
   const other = (await up(f)).result;
   const { httpAssertion } = await import('../src/run/checks.ts');
-  for (const [phase, foreign] of [['hostEndpoint', other.endpoints[0]], ['listener', other.listeners[0]]]) {
-    const own = phase === 'listener' ? first.listeners[0] : first.endpoints[0];
-    const check = { url: { kind: 'reference', phase, target: own.id ?? own.workload, field: 'origin' } };
-    const actual = await httpAssertion(check, { value: () => foreign.origin }, () => ({
+  for (const [phase, foreign] of [['hostEndpoint', other.endpoint], ['listener', other.listener]] as const) {
+    const own = phase === 'listener' ? first.listener : first.endpoint;
+    const namespace = phase === 'listener' ? 'listeners' : 'services';
+    const check: HttpCheck = { id: 'own', location: { file: 'sandbox.yaml' }, environment: {}, references: [], argv: undefined,
+      url: { kind: 'reference', phase, target: own.target, field: 'origin', path: namespace + '.' + own.target + '.origin',
+        namespace, type: 'string', domain: 'string' } };
+    const actual = await httpAssertion(check, { value: () => foreign.origin, argv: () => assert.fail('unexpected command') }, () => ({
       ...(phase === 'listener' ? foreign : own), current: () => true,
     }), AbortSignal.timeout(3_000), first);
     assert.deepEqual(actual, { code: 'CHECK_IDENTITY' });
   }
 });
 
-test('port ownership rejects a foreign SO_REUSEPORT listener beside the workload on Linux', {
+void test('port ownership rejects a foreign SO_REUSEPORT listener beside the workload on Linux', {
   skip: process.platform !== 'linux',
 }, async (t) => {
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server.replace(
     ".listen(Number(process.argv[2]), '127.0.0.1',", ".listen({ port: Number(process.argv[2]), host: '127.0.0.1', reusePort: true },",
   ) });
   const { result } = await up(f);
-  const hits = await foreignListener(t, result.endpoints[0].port, true);
-  await until(async () => (await list(f)).evidence.reason === 'ENDPOINT_OWNERSHIP');
+  const hits = await foreignListener(t, result.endpoint.port, true);
+  await until(async () => (await list(f)).reason === 'ENDPOINT_OWNERSHIP');
   const before = hits();
-  const reply = await fetch(result.listeners[0].origin, { signal: AbortSignal.timeout(3_000) });
+  const reply = await fetch(result.listener.origin, { signal: AbortSignal.timeout(3_000) });
   assert.equal(reply.status, 503);
   assert.equal(reply.headers.get('x-sbx-error-code'), 'ENDPOINT_OWNERSHIP');
-  await reply.body.cancel();
+  await present(reply.body).cancel();
   assert.equal(hits(), before);
 });
 
-test('a ready native workload that exits is reported as exited, not as unowned', async (t) => {
+void test('a ready native workload that exits is reported as exited, not as unowned', async (t) => {
   const argv = { argv: [process.execPath, '-e', ''], environment: { LAMP: reference('services.lamp.origin') } };
   const f = await fixture(t, { ...routeChecks, checks: { ...routeChecks.checks, argv }, services: { lamp: web() } }, { 'serve.cjs': server + `
     setInterval(() => { if (fs.existsSync('stop-now')) process.exit(3); }, 20);
   ` });
   const { result } = await up(f);
   await writeFile(join(f.tree, 'stop-now'), '');
-  await until(async () => (await list(f)).evidence.reason === 'WORKLOAD_EXITED');
+  await until(async () => (await list(f)).reason === 'WORKLOAD_EXITED');
   assert.equal((await list(f)).status, 'degraded');
-  const reply = await fetch(result.listeners[0].origin, { signal: AbortSignal.timeout(3_000) });
+  const reply = await fetch(result.listener.origin, { signal: AbortSignal.timeout(3_000) });
   assert.equal(reply.status, 503);
   assert.equal(reply.headers.get('x-sbx-error-code'), null);
-  await reply.body.cancel();
+  await present(reply.body).cancel();
   const checked = await command(f, 'check', result.id).closed;
   assert.equal(checked.code, 1, checked.stderr);
-  assert.deepEqual(checked.result.checks.map(({ id, code }) => [id, code]),
+  assert.deepEqual(listField(present(checked.result), 'checks').map(item => [field(item, 'id'), field(item, 'code')]),
     [['direct', 'CHECK_UNAVAILABLE'], ['gateway', 'CHECK_IDENTITY'], ['argv', 'CHECK_UNAVAILABLE']]);
-  assert.equal((await list(f)).evidence.reason, 'WORKLOAD_EXITED');
+  assert.equal((await list(f)).reason, 'WORKLOAD_EXITED');
 });
 
-test('forwarded requests reuse a recent ownership observation', async (t) => {
+void test('forwarded requests reuse a recent ownership observation', async (t) => {
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server });
   const { runWorkloads } = await import('../src/run/runtime.ts');
   const stop = new AbortController();
-  const ready = Promise.withResolvers();
+  const ready = Promise.withResolvers<Ready>();
   let reads = 0;
   const running = runWorkloads({ tree: f.tree }, f.authority, {
     ...f, signal: stop.signal, onReady: ready.resolve, pollMs: 50,
@@ -337,7 +375,7 @@ test('forwarded requests reuse a recent ownership observation', async (t) => {
     const result = await Promise.race([ready.promise, running.then(() => assert.fail('Run stopped before readiness'))]);
     const before = reads;
     for (let i = 0; i < 40; i++) {
-      assert.equal((await contents({ origin: result.listeners[0].origin })), 'alive');
+      assert.equal((await contents({ origin: present(result.listeners[0]).origin })), 'alive');
     }
     assert.ok(reads - before < 10, `40 requests started ${reads - before} lookups`);
   } finally {
@@ -346,11 +384,11 @@ test('forwarded requests reuse a recent ownership observation', async (t) => {
   }
 });
 
-test('port ownership fails closed when the ownership source cannot be read', async (t) => {
+void test('port ownership fails closed when the ownership source cannot be read', async (t) => {
   const f = await fixture(t, { ...routeChecks, services: { lamp: web() } }, { 'serve.cjs': server });
   const { listRuns, runWorkloads } = await import('../src/run/runtime.ts');
   const stop = new AbortController();
-  const ready = Promise.withResolvers();
+  const ready = Promise.withResolvers<Ready>();
   let unreadable = false;
   const running = runWorkloads({ tree: f.tree }, f.authority, {
     ...f, signal: stop.signal, onReady: ready.resolve, pollMs: 50,
@@ -362,17 +400,17 @@ test('port ownership fails closed when the ownership source cannot be read', asy
   try {
     const result = await Promise.race([ready.promise, running.then(() => assert.fail('Run stopped before readiness'))]);
     unreadable = true;
-    await until(async () => (await listRuns(f)).runs[0].status === 'unknown');
-    const denied = await fetch(result.listeners[0].origin, { signal: AbortSignal.timeout(3_000) });
+    await until(async () => (await listRuns(f)).runs[0]?.status === 'unknown');
+    const denied = await fetch(present(result.listeners[0]).origin, { signal: AbortSignal.timeout(3_000) });
     assert.equal(denied.status, 503);
     assert.equal(denied.headers.get('x-sbx-error-code'), 'ENDPOINT_OWNERSHIP');
-    await denied.body.cancel();
+    await present(denied.body).cancel();
     const checked = await command(f, 'check', result.id).closed;
     assert.equal(checked.code, 1, checked.stderr);
-    assert.deepEqual(checked.result.checks.map(({ code }) => code), ['ENDPOINT_OWNERSHIP', 'ENDPOINT_OWNERSHIP']);
+    assert.deepEqual(listField(present(checked.result), 'checks').map(item => field(item, 'code')), ['ENDPOINT_OWNERSHIP', 'ENDPOINT_OWNERSHIP']);
     await until(async () => {
       const [run] = (await listRuns(f)).runs;
-      return run.status === 'unknown' && run.evidence.reason === 'ENDPOINT_OWNERSHIP';
+      return run?.status === 'unknown' && field(json(JSON.stringify(run)), 'evidence', 'reason') === 'ENDPOINT_OWNERSHIP';
     });
     unreadable = false;
     const recovered = await command(f, 'check', result.id).closed;
@@ -383,15 +421,15 @@ test('port ownership fails closed when the ownership source cannot be read', asy
   }
 });
 
-test('preflight rejects an unsupported native binding before allocating a run', async (t) => {
+void test('preflight rejects an unsupported native binding before allocating a run', async (t) => {
   const f = await fixture(t, { services: { lamp: web({ endpoint: { bind: '::1', port: 'auto' } }) } });
   const result = await command(f, 'up').closed;
   assert.equal(result.code, 2, result.stderr);
-  assert.equal(JSON.parse(result.stderr).error.code, 'RUN_UNSUPPORTED');
+  assert.equal(field(json(result.stderr), 'error', 'code'), 'RUN_UNSUPPORTED');
   assert.deepEqual(await readdir(f.store), []);
 });
 
-test('a started dependency can launch its consumer before the provider is healthy', async (t) => {
+void test('a started dependency can launch its consumer before the provider is healthy', async (t) => {
   const f = await fixture(t, {
     services: {
       lamp: web(),
@@ -405,7 +443,7 @@ test('a started dependency can launch its consumer before the provider is health
   assert.equal((await up(f)).result.status, 'ready');
 });
 
-test('probes an owned native TCP listener and retries a reported collision with a fresh port', async (t) => {
+void test('probes an owned native TCP listener and retries a reported collision with a fresh port', async (t) => {
   const f = await fixture(t, { services: { lamp: web({ probe: { kind: 'tcp', timeoutMs: 2_500 } }) } }, {
     'serve.cjs': `
       const fs = require('node:fs');
@@ -419,42 +457,46 @@ test('probes an owned native TCP listener and retries a reported collision with 
   });
   const result = await up(f);
   const first = Number(await readFile(join(f.tree, 'first-port'), 'utf8'));
-  assert.notEqual(result.result.endpoints[0].port, first);
+  assert.notEqual(result.result.endpoint.port, first);
 });
 
-test('reports stale evidence as unknown and an absent owned resource as degraded', async (t) => {
+void test('reports stale evidence as unknown and an absent owned resource as degraded', async (t) => {
   const f = await fixture(t, { services: { lamp: { run: 'container', workload: { image: 'busybox:1.37' } } } });
   const { runWorkloads, listRuns } = await import('../src/run/runtime.ts');
-  const objects = new Map();
-  let resource;
+  interface Item { id: string; labels: Record<string, string>; running: boolean; exitCode: number }
+  const objects = new Map<string, Item>();
+  let resource: string | undefined;
   const engine = {
-    identify: async () => 'fictional-engine',
+    type: 'fake', identify: async () => 'fictional-engine',
+    exec: () => assert.fail('unexpected exec'), logs: async () => '',
+    state: async (id: string) => objects.get(id) ?? null,
     image: async () => ({ id: 'fictional-image', volumes: [] }),
-    plan: async (requests) => requests,
-    async create({ kind, marks: labels }) {
+    plan: async (requests: import('../src/run/runtime-contracts.ts').ResourceRequest[]) => requests,
+    async create({ kind, marks: labels }: import('../src/run/runtime-contracts.ts').ResourceRequest) {
       const id = kind + '-identity';
-      const item = { id, labels, running: kind === 'workload' };
+      const item = { id, labels, running: kind === 'workload', exitCode: 0 };
       objects.set(id, item);
       if (kind === 'workload') resource = id;
       return { id };
     },
-    inspect: async (_kind, id) => objects.get(id) ?? null,
+    inspect: async (_kind: string, id: string) => objects.get(id) ?? null,
     start: async () => [],
-    async remove(_kind, id) { objects.delete(id); },
+    async remove(_kind: string, id: string) { objects.delete(id); },
   };
   const stop = new AbortController();
   const running = runWorkloads({ tree: f.tree }, f.authority, { ...f, engine, signal: stop.signal, pollMs: 50 });
   try {
     await until(async () => (await listRuns(f)).runs[0]?.status === 'ready');
     const stale = (await listRuns({ ...f, clock: () => Date.now() + 60_000 })).runs[0];
+    assert.ok(stale);
     assert.equal(stale.status, 'unknown');
     assert.equal(stale.reason, 'EVIDENCE_STALE');
-    objects.delete(resource);
+    objects.delete(present(resource));
     const degraded = await until(async () => {
       const status = (await listRuns(f)).runs[0];
       return status?.status === 'degraded' && status;
     });
-    assert.equal(degraded.evidence.reason, 'RESOURCE_MISSING');
+    assert.equal(field(json(JSON.stringify(degraded)), 'evidence', 'reason'), 'RESOURCE_MISSING');
   } finally {
     stop.abort();
     await running;
@@ -462,7 +504,7 @@ test('reports stale evidence as unknown and an absent owned resource as degraded
   assert.equal(objects.size, 0);
 });
 
-test('queues mid-build edits, keeps the last good output on failure, and reloads one of two runs', async (t) => {
+void test('queues mid-build edits, keeps the last good output on failure, and reloads one of two runs', async (t) => {
   const data = {
     jobs: { build: {
       argv: [process.execPath, 'build.cjs'], stage: 'build', inputs: ['input'], outputs: ['output'], consumers: ['lamp'],
@@ -480,8 +522,8 @@ test('queues mid-build edits, keeps the last good output on failure, and reloads
   const a = await fixture(t, data, { input: 'first', 'serve.cjs': server, 'build.cjs': build });
   const b = await fixture(t, data, { input: 'other', 'serve.cjs': server, 'build.cjs': build });
   const [one, two] = await Promise.all([up(a), up(b)]);
-  assert.equal(await contents(one.result.endpoints[0]), 'first');
-  assert.equal(await contents(two.result.endpoints[0]), 'other');
+  assert.equal(await contents(one.result.endpoint), 'first');
+  assert.equal(await contents(two.result.endpoint), 'other');
   await writeFile(join(a.tree, 'input'), 'middle');
   await until(async () => (await readFile(join(a.tree, 'building'), 'utf8')) === 'middle');
   await writeFile(join(a.tree, 'input'), 'latest');
@@ -489,40 +531,40 @@ test('queues mid-build edits, keeps the last good output on failure, and reloads
     const state = await list(a);
     return state.status === 'ready' && state.buildGeneration > one.result.buildGeneration && state;
   });
-  assert.equal(await contents(changed.endpoints[0]), 'latest');
-  assert.notEqual(changed.workloads.lamp.generation, one.result.workloads.lamp.generation);
+  assert.equal(await contents(changed.endpoint), 'latest');
+  assert.notEqual(changed.lampGeneration, one.result.lampGeneration);
   await writeFile(join(a.tree, 'input'), 'broken');
   const failed = await until(async () => {
     const state = await list(a);
-    return state.status === 'degraded' && state.evidence.reason === 'BUILD_FAILED' && state;
+    return state.status === 'degraded' && state.reason === 'BUILD_FAILED' && state;
   });
-  assert.equal(failed.jobs.build.exitCode, 4);
+  assert.equal(field(failed.data, 'jobs', 'build', 'exitCode'), 4);
   assert.equal(failed.buildGeneration, changed.buildGeneration);
   assert.equal(await readFile(join(a.tree, 'output'), 'utf8'), 'latest');
-  assert.equal(await contents(failed.endpoints[0]), 'latest');
+  assert.equal(await contents(failed.endpoint), 'latest');
   await writeFile(join(a.tree, 'input'), 'fixed');
   const recovered = await until(async () => {
     const state = await list(a);
     return state.status === 'ready' && state.buildGeneration > changed.buildGeneration && state;
   });
-  assert.equal(await contents(recovered.endpoints[0]), 'fixed');
-  assert.equal(await contents(two.result.endpoints[0]), 'other');
-  assert.equal((await list(b)).workloads.lamp.generation, two.result.workloads.lamp.generation);
+  assert.equal(await contents(recovered.endpoint), 'fixed');
+  assert.equal(await contents(two.result.endpoint), 'other');
+  assert.equal((await list(b)).lampGeneration, two.result.lampGeneration);
   t.diagnostic(`first run build generations ${one.result.buildGeneration} → ${changed.buildGeneration} → ${failed.buildGeneration} on failure → ${recovered.buildGeneration} on recovery`);
 });
 
-test('a live TTL stops the owned process and its loopback endpoint', async (t) => {
+void test('a live TTL stops the owned process and its loopback endpoint', async (t) => {
   const f = await fixture(t, { instance: { ttlSeconds: 4 }, services: { lamp: web() } }, { 'serve.cjs': server });
   const live = await up(f);
   const result = await live.closed;
   assert.equal(result.code, 0, result.stderr);
   assert.equal((await list(f)).status, 'stopped');
-  await assert.rejects(contents(live.result.endpoints[0]));
-  const record = JSON.parse(await readFile(join(f.store, live.result.id + '.json'), 'utf8'));
-  assert.ok(record.processes.every(({ state }) => state === 'removed'));
+  await assert.rejects(contents(live.result.endpoint));
+  const record = json(await readFile(join(f.store, live.result.id + '.json'), 'utf8'));
+  assert.ok(listField(record, 'processes').every(item => field(item, 'state') === 'removed'));
 });
 
-test('GC verifies a native drain after abrupt supervisor exit, including a descendant listener', async (t) => {
+void test('GC verifies a native drain after abrupt supervisor exit, including a descendant listener', async (t) => {
   const launchDescendant = `
     require('node:child_process').spawn(process.execPath, ['descendant.cjs'], { stdio: 'ignore' });
   `;
@@ -543,24 +585,24 @@ test('GC verifies a native drain after abrupt supervisor exit, including a desce
   await live.closed;
   const preview = await until(async () => {
     const { result } = await command(f, 'gc').closed;
-    return result?.candidates.some(({ id, reason }) => id === live.result.id && reason === 'dead');
+    return !!result && listField(result, 'candidates').some(item => field(item, 'id') === live.result.id && field(item, 'reason') === 'dead');
   });
   assert.ok(preview);
   const gc = await command(f, 'gc', '--apply').closed;
   assert.equal(gc.code, 0, gc.stderr);
-  assert.equal(gc.result.results[0].record.status, 'stopped');
-  assert.ok(gc.result.results[0].record.processes.every(({ state }) => state === 'removed'));
+  assert.equal(field(present(gc.result), 'results', 0, 'record', 'status'), 'stopped');
+  assert.ok(listField(present(gc.result), 'results', 0, 'record', 'processes').every(item => field(item, 'state') === 'removed'));
   await assert.rejects(contents({ origin: 'http://127.0.0.1:' + port }));
-  await assert.rejects(contents(live.result.endpoints[0]));
+  await assert.rejects(contents(live.result.endpoint));
 });
 
-test('refuses a build output that would replace sources, before any build runs', async (t) => {
+void test('refuses a build output that would replace sources, before any build runs', async (t) => {
   for (const [name, job, service] of [
     ['an input', { inputs: ['src/main.txt'], outputs: ['src'] }, {}],
     ['a watch path', { inputs: ['input'], outputs: ['src'] }, { watch: ['src/main.txt'] }],
     ['the build directory', { inputs: ['input'], outputs: ['src'], cwd: 'src' }, {}],
     ['the overlay', { inputs: ['input'], outputs: ['sandbox.yaml'] }, {}],
-  ]) {
+  ] as const) {
     await t.test(name, async (t) => {
       const f = await fixture(t, {
         services: { app: native('idle.cjs', service) },
@@ -574,7 +616,7 @@ test('refuses a build output that would replace sources, before any build runs',
       });
       const { code, stderr } = await command(f, 'up').closed;
       assert.equal(code, 2, stderr);
-      assert.equal(JSON.parse(stderr).error.code, 'RUN_UNSUPPORTED');
+      assert.equal(field(json(stderr), 'error', 'code'), 'RUN_UNSUPPORTED');
       await assert.rejects(readFile(join(f.tree, 'ran')), { code: 'ENOENT' });
       assert.equal(await readFile(join(f.tree, 'src', 'main.txt'), 'utf8'), 'original');
     });
