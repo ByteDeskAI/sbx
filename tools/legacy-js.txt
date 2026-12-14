@@ -1,3 +1,2 @@
 test/journal.test.js
-test/runtime.test.js
 test/wiring.test.js
