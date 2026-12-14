@@ -26,136 +26,109 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/**
- * @typedef {'darwin' | 'linux'} SupportedOs
- * @typedef {'arm64' | 'amd64'} SupportedArch
- * @typedef {'antigravity' | 'claude' | 'codex' | 'cursor' | 'cli'} HarnessKind
- * @typedef {'already-installed' | 'installed' | 'updated'} ProvisionStatus
- * @typedef {'standalone-binary' | 'binary-archive' | 'package-bundle'} AssetFormat
- */
+export type SupportedOs = 'darwin' | 'linux';
+export type SupportedArch = 'arm64' | 'amd64';
+export type HarnessKind = 'antigravity' | 'claude' | 'codex' | 'cursor' | 'cli';
+export type ProvisionStatus = 'already-installed' | 'installed' | 'updated';
+export type AssetFormat = 'standalone-binary' | 'binary-archive' | 'package-bundle';
 
-/**
- * @typedef {Object} PlatformTarget
- * @property {SupportedOs} os
- * @property {SupportedArch} arch
- * @property {readonly string[]} archAliases
- */
+export interface PlatformTarget {
+  os: SupportedOs;
+  arch: SupportedArch;
+  archAliases: readonly string[];
+}
 
-/**
- * @typedef {Object} DiscoveredBinary
- * @property {string} binaryPath
- * @property {string | null} version
- * @property {'path' | 'local-bin' | 'override'} source
- */
+export interface DiscoveredBinary {
+  binaryPath: string;
+  version: string | null;
+  source: 'path' | 'local-bin' | 'override';
+}
 
-/**
- * @typedef {Object} ReleaseAssetCandidate
- * @property {string} assetName
- * @property {AssetFormat} format
- * @property {readonly string[]} checksumNames
- */
+export interface ReleaseAssetCandidate {
+  assetName: string;
+  format: AssetFormat;
+  checksumNames: readonly string[];
+}
 
-/**
- * @typedef {Object} VerifiedReleasePayload
- * @property {ReleaseAssetCandidate} candidate
- * @property {Buffer} bytes
- * @property {string} sha256
- * @property {boolean} signatureVerified
- * @property {string} downloadUrl
- */
+export interface VerifiedReleasePayload {
+  candidate: ReleaseAssetCandidate;
+  bytes: Buffer;
+  sha256: string;
+  signatureVerified: boolean;
+  downloadUrl: string;
+}
 
-/**
- * @typedef {Object} PathSurfaceResult
- * @property {string} binDir
- * @property {boolean} alreadyOnPath
- * @property {boolean} claudeEnvUpdated
- * @property {readonly string[]} updatedRcFiles
- * @property {string} exportCommand
- * @property {readonly string[]} notes
- */
+export interface PathSurfaceResult {
+  binDir: string;
+  alreadyOnPath: boolean;
+  claudeEnvUpdated: boolean;
+  updatedRcFiles: readonly string[];
+  exportCommand: string;
+  notes: readonly string[];
+}
 
-/**
- * @typedef {Object} ProvisionSuccessOutcome
- * @property {true} ok
- * @property {ProvisionStatus} status
- * @property {string} binaryPath
- * @property {string} version
- * @property {string} expectedVersion
- * @property {AssetFormat | null} installedFormat
- * @property {string | null} sha256
- * @property {boolean} signatureVerified
- * @property {PathSurfaceResult} pathSurface
- * @property {readonly string[]} notices
- */
+export interface ProvisionSuccessOutcome {
+  ok: true;
+  status: ProvisionStatus;
+  binaryPath: string;
+  version: string;
+  expectedVersion: string;
+  installedFormat: AssetFormat | null;
+  sha256: string | null;
+  signatureVerified: boolean;
+  pathSurface: PathSurfaceResult;
+  notices: readonly string[];
+}
 
-/**
- * @typedef {Object} ProvisionFailureOutcome
- * @property {false} ok
- * @property {string} code
- * @property {string} message
- * @property {string} expectedVersion
- */
+export interface ProvisionFailureOutcome {
+  ok: false;
+  code: string;
+  message: string;
+  expectedVersion: string;
+}
 
-/**
- * @typedef {ProvisionSuccessOutcome | ProvisionFailureOutcome} ProvisionOutcome
- */
+export type ProvisionOutcome = ProvisionSuccessOutcome | ProvisionFailureOutcome;
 
-/**
- * @typedef {Object} FetchResponseLike
- * @property {boolean} ok
- * @property {number} status
- * @property {() => Promise<ArrayBuffer>} arrayBuffer
- * @property {() => Promise<string>} text
- */
+export interface FetchResponseLike {
+  ok: boolean;
+  status: number;
+  arrayBuffer: () => Promise<ArrayBuffer>;
+  text: () => Promise<string>;
+}
 
-/**
- * @callback FetchFn
- * @param {string} url
- * @param {{ headers?: Record<string, string>, signal?: AbortSignal }} [init]
- * @returns {Promise<FetchResponseLike>}
- */
+export type FetchFn = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<FetchResponseLike>;
 
-/**
- * @typedef {Object} EnsureSbxOptions
- * @property {NodeJS.ProcessEnv} [env]
- * @property {string} [homeDir]
- * @property {string} [installDir]
- * @property {string} [dataDir]
- * @property {string} [expectedVersion]
- * @property {string} [releaseBaseUrl]
- * @property {string} [publicKeyPem]
- * @property {string} [platform]
- * @property {string} [arch]
- * @property {boolean} [modifyShellRc]
- * @property {boolean} [force]
- * @property {boolean} [allowNewer]
- * @property {FetchFn} [fetchImpl]
- */
+export interface EnsureSbxOptions {
+  env?: NodeJS.ProcessEnv | undefined;
+  homeDir?: string | undefined;
+  installDir?: string | undefined;
+  dataDir?: string | undefined;
+  expectedVersion?: string | undefined;
+  releaseBaseUrl?: string | undefined;
+  publicKeyPem?: string | undefined;
+  platform?: string | undefined;
+  arch?: string | undefined;
+  modifyShellRc?: boolean | undefined;
+  force?: boolean | undefined;
+  allowNewer?: boolean | undefined;
+  fetchImpl?: FetchFn | undefined;
+}
 
-/**
- * @template TInput, TOutput
- * @typedef {Object} PipelineStep
- * @property {string} name
- * @property {(input: TInput) => Promise<TOutput>} execute
- */
+export interface AssetInstallerContext {
+  payload: VerifiedReleasePayload;
+  expectedVersion: string;
+  binDir: string;
+  targetBinPath: string;
+  dataDir: string;
+  nodeExecutable: string;
+  env: NodeJS.ProcessEnv;
+}
 
-/**
- * @typedef {Object} AssetInstallerContext
- * @property {VerifiedReleasePayload} payload
- * @property {string} expectedVersion
- * @property {string} binDir
- * @property {string} targetBinPath
- * @property {string} dataDir
- * @property {string} nodeExecutable
- * @property {NodeJS.ProcessEnv} env
- */
-
-/**
- * @typedef {Object} AssetInstallerStrategy
- * @property {AssetFormat} format
- * @property {(format: AssetFormat) => boolean} supports
- * @property {(context: AssetInstallerContext) => string} install
- */
+export interface AssetInstallerStrategy {
+  format: AssetFormat;
+  supports: (format: AssetFormat) => boolean;
+  install: (context: AssetInstallerContext) => string;
+}
 
 const MANAGED_SHIM_MARKER = '# sbx-managed-shim';
 const MANAGED_VERSION_PREFIX = '# sbx-managed-version: ';
@@ -163,15 +136,23 @@ const SHELL_RC_MARKER = '# sbx-bootstrap';
 const DEFAULT_REPOSITORY = 'Helms-AI/sbx';
 const SEMVER_PATTERN = /\b(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)\b/;
 
+interface DiscoveryOptions { env: NodeJS.ProcessEnv; targetBinPath: string }
+interface Download { baseUrl: string; candidates: readonly ReleaseAssetCandidate[]; fetchImpl: FetchFn; publicKeyPem: string | null }
+interface PathOptions { binDir: string; homeDir: string; env: NodeJS.ProcessEnv; modifyShellRc: boolean }
+interface CliIo { env?: NodeJS.ProcessEnv; stdout?(text: string): void; stderr?(text: string): void }
+interface Metadata { name?: unknown; version?: unknown; packageVersion?: unknown }
+function metadata(text: string): Metadata {
+  const value: unknown = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected metadata.');
+  return {name: 'name' in value ? value.name : undefined, version: 'version' in value ? value.version : undefined,
+    packageVersion: 'packageVersion' in value ? value.packageVersion : undefined};
+}
 export class ProvisionError extends Error {
-  /**
-   * @param {string} code
-   * @param {string} message
-   */
-  constructor(code, message) {
+
+  readonly code: string;
+  constructor(code: string, message: string) {
     super(message);
     this.name = 'ProvisionError';
-    /** @type {string} */
     this.code = code;
   }
 }
@@ -181,14 +162,12 @@ const PLUGIN_ROOT = resolve(dirname(SCRIPT_PATH), '..');
 
 /**
  * Resolve the expected sbx version from options, environment, or plugin manifests.
- * @param {EnsureSbxOptions} options
- * @returns {string}
  */
-export function resolveExpectedVersion(options = {}) {
+export function resolveExpectedVersion(options: EnsureSbxOptions = {}): string {
   const env = options.env ?? process.env;
   const candidates = [
     options.expectedVersion,
-    env.SBX_EXPECTED_VERSION,
+    env['SBX_EXPECTED_VERSION'],
   ];
   for (const raw of candidates) {
     if (typeof raw === 'string' && raw.trim().length > 0) {
@@ -203,8 +182,7 @@ export function resolveExpectedVersion(options = {}) {
   for (const manifestPath of manifestPaths) {
     if (!existsSync(manifestPath)) continue;
     try {
-      /** @type {{ version?: unknown }} */
-      const parsed = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      const parsed = metadata(readFileSync(manifestPath, 'utf8'));
       if (typeof parsed.version === 'string' && parsed.version.trim().length > 0) {
         return parsed.version.trim().replace(/^v/, '');
       }
@@ -217,13 +195,9 @@ export function resolveExpectedVersion(options = {}) {
 
 /**
  * Map Node platform/arch identifiers to canonical release OS/arch descriptors.
- * @param {string} [rawPlatform]
- * @param {string} [rawArch]
- * @returns {PlatformTarget}
  */
-export function resolvePlatformTarget(rawPlatform = process.platform, rawArch = process.arch) {
-  /** @type {SupportedOs} */
-  let os;
+export function resolvePlatformTarget(rawPlatform: string = process.platform, rawArch: string = process.arch): PlatformTarget {
+  let os: SupportedOs;
   if (rawPlatform === 'darwin') os = 'darwin';
   else if (rawPlatform === 'linux') os = 'linux';
   else {
@@ -233,10 +207,8 @@ export function resolvePlatformTarget(rawPlatform = process.platform, rawArch = 
     );
   }
 
-  /** @type {SupportedArch} */
-  let arch;
-  /** @type {readonly string[]} */
-  let archAliases;
+  let arch: SupportedArch;
+  let archAliases: readonly string[];
   if (rawArch === 'arm64' || rawArch === 'aarch64') {
     arch = 'arm64';
     archAliases = ['arm64', 'aarch64'];
@@ -255,10 +227,8 @@ export function resolvePlatformTarget(rawPlatform = process.platform, rawArch = 
 
 /**
  * Check whether a filesystem path is an executable regular file (or symlink to one).
- * @param {string} candidatePath
- * @returns {boolean}
  */
-function isExecutableFile(candidatePath) {
+function isExecutableFile(candidatePath: string): boolean {
   try {
     const info = statSync(candidatePath);
     if (!info.isFile()) return false;
@@ -271,49 +241,49 @@ function isExecutableFile(candidatePath) {
 
 /**
  * Parse a semantic version token from CLI output.
- * @param {string} text
- * @returns {string | null}
  */
-function extractVersionToken(text) {
+function extractVersionToken(text: string): string | null {
   const match = SEMVER_PATTERN.exec(text);
   return match?.[1] ?? null;
 }
 
 /**
  * Compare two semver strings (major.minor.patch with optional prerelease).
- * @param {string} left
- * @param {string} right
- * @returns {number}
  */
-export function compareSemver(left, right) {
+export function compareSemver(left: string, right: string): number {
   if (left === right) return 0;
-  const parse = (value) => {
-    const [corePart = '0.0.0', prePart] = value.split('-', 2);
-    const [maj = '0', min = '0', pat = '0'] = corePart.split('.');
-    return {
-      nums: [Number(maj), Number(min), Number(pat)],
-      pre: prePart ? prePart.split('+')[0] ?? '' : '',
-    };
-  };
-  const a = parse(left);
-  const b = parse(right);
-  for (let idx = 0; idx < 3; idx += 1) {
-    const diff = (a.nums[idx] ?? 0) - (b.nums[idx] ?? 0);
-    if (diff !== 0) return diff > 0 ? 1 : -1;
+  function split(version: string): [string[], string[]] {
+    const clean = version.split('+')[0] ?? '';
+    const separator = clean.indexOf('-');
+    return separator < 0 ? [clean.split('.'), []] :
+      [clean.slice(0, separator).split('.'), clean.slice(separator + 1).split('.')];
   }
-  if (!a.pre && b.pre) return 1;
-  if (a.pre && !b.pre) return -1;
-  return a.pre.localeCompare(b.pre);
+  function compare(a: string[], b: string[]): number {
+    for (const [index, part] of a.entries()) {
+      const other = b[index];
+      if (other === undefined) return 1;
+      if (part === other) continue;
+      const numeric = /^\d+$/.test(part);
+      if (numeric !== /^\d+$/.test(other)) return numeric ? -1 : 1;
+      if (numeric && part.length !== other.length) return part.length < other.length ? -1 : 1;
+      return part < other ? -1 : 1;
+    }
+    return a.length < b.length ? -1 : 0;
+  }
+  const [coreA, preA] = split(left);
+  const [coreB, preB] = split(right);
+  const release = compare(coreA, coreB);
+  if (release) return release;
+  if (!preA.length && preB.length) return 1;
+  if (preA.length && !preB.length) return -1;
+  return compare(preA, preB);
 }
 
 /**
  * Probe the version of an installed sbx executable without mutating state.
  * Supports both `sbx --version` and pre-flag v0.1.0-alpha.0 package tarballs.
- * @param {string} binaryPath
- * @param {NodeJS.ProcessEnv} env
- * @returns {string | null}
  */
-export function probeBinaryVersion(binaryPath, env) {
+export function probeBinaryVersion(binaryPath: string, env: NodeJS.ProcessEnv): string | null {
   if (!isExecutableFile(binaryPath)) return null;
 
   const versionRun = spawnSync(binaryPath, ['--version'], {
@@ -326,8 +296,7 @@ export function probeBinaryVersion(binaryPath, env) {
   if (!versionRun.error && versionRun.status === 0) {
     const combined = `${versionRun.stdout ?? ''}\n${versionRun.stderr ?? ''}`.trim();
     try {
-      /** @type {{ packageVersion?: unknown }} */
-      const asJson = JSON.parse(combined);
+      const asJson = metadata(combined);
       if (typeof asJson.packageVersion === 'string') return asJson.packageVersion;
     } catch {
       // Plain text version output.
@@ -356,8 +325,7 @@ export function probeBinaryVersion(binaryPath, env) {
       const canonical = realpathSync(binaryPath);
       const pkgPath = resolve(dirname(canonical), '..', 'package.json');
       if (existsSync(pkgPath)) {
-        /** @type {{ name?: unknown, version?: unknown }} */
-        const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+        const pkg = metadata(readFileSync(pkgPath, 'utf8'));
         if (pkg.name === '@ryanhelms/sbx' && typeof pkg.version === 'string') {
           fallbackVersion = pkg.version;
         }
@@ -381,19 +349,12 @@ export function probeBinaryVersion(binaryPath, env) {
 
 /**
  * Chain-of-Responsibility discovery across SBX_BIN, PATH entries, and ~/.local/bin/sbx.
- * @param {{ env: NodeJS.ProcessEnv, targetBinPath: string }} params
- * @returns {readonly DiscoveredBinary[]}
  */
-export function discoverInstalledBinaries({ env, targetBinPath }) {
-  /** @type {DiscoveredBinary[]} */
-  const discovered = [];
+export function discoverInstalledBinaries({env, targetBinPath}: DiscoveryOptions): readonly DiscoveredBinary[] {
+  const discovered: DiscoveredBinary[] = [];
   const seen = new Set();
 
-  /**
-   * @param {string} candidate
-   * @param {'path' | 'local-bin' | 'override'} source
-   */
-  const inspectCandidate = (candidate, source) => {
+  const inspectCandidate = (candidate: string, source: DiscoveredBinary['source']) => {
     const resolved = resolve(candidate);
     if (seen.has(resolved)) return;
     seen.add(resolved);
@@ -402,11 +363,11 @@ export function discoverInstalledBinaries({ env, targetBinPath }) {
     discovered.push({ binaryPath: resolved, version, source });
   };
 
-  if (typeof env.SBX_BIN === 'string' && env.SBX_BIN.trim().length > 0) {
-    inspectCandidate(env.SBX_BIN.trim(), 'override');
+  if (typeof env['SBX_BIN'] === 'string' && env['SBX_BIN'].trim().length > 0) {
+    inspectCandidate(env['SBX_BIN'].trim(), 'override');
   }
 
-  const rawPath = typeof env.PATH === 'string' ? env.PATH : '';
+  const rawPath = typeof env['PATH'] === 'string' ? env['PATH'] : '';
   for (const segment of rawPath.split(delimiter)) {
     const trimmed = segment.trim();
     if (!trimmed) continue;
@@ -419,13 +380,9 @@ export function discoverInstalledBinaries({ env, targetBinPath }) {
 
 /**
  * Build ordered OS/arch release binary candidates followed by the verified bundled package tarball.
- * @param {string} version
- * @param {PlatformTarget} target
- * @returns {readonly ReleaseAssetCandidate[]}
  */
-export function buildReleaseCandidates(version, target) {
-  /** @type {ReleaseAssetCandidate[]} */
-  const candidates = [];
+export function buildReleaseCandidates(version: string, target: PlatformTarget): readonly ReleaseAssetCandidate[] {
+  const candidates: ReleaseAssetCandidate[] = [];
   const sharedChecksums = ['checksums.txt', 'SHA256SUMS'];
 
   for (const archName of target.archAliases) {
@@ -470,11 +427,8 @@ export function buildReleaseCandidates(version, target) {
 
 /**
  * Parse an expected SHA-256 hex digest for `assetName` from a `.sha256` or `checksums.txt` document.
- * @param {string} checksumText
- * @param {string} assetName
- * @returns {string | null}
  */
-export function parseChecksumForAsset(checksumText, assetName) {
+export function parseChecksumForAsset(checksumText: string, assetName: string): string | null {
   const lines = checksumText
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -497,12 +451,8 @@ export function parseChecksumForAsset(checksumText, assetName) {
 
 /**
  * Verify SHA-256 digest of `bytes` in constant time.
- * @param {Buffer} bytes
- * @param {string} expectedHex
- * @param {string} assetName
- * @returns {string}
  */
-export function verifySha256Digest(bytes, expectedHex, assetName) {
+export function verifySha256Digest(bytes: Buffer, expectedHex: string, assetName: string): string {
   const normalizedExpected = expectedHex.trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(normalizedExpected)) {
     throw new ProvisionError('CHECKSUM_INVALID', `Malformed SHA-256 digest for ${assetName}.`);
@@ -521,10 +471,8 @@ export function verifySha256Digest(bytes, expectedHex, assetName) {
 
 /**
  * Decode a signature payload stored as base64 or hex text.
- * @param {string} rawSignature
- * @returns {Buffer}
  */
-function decodeSignatureText(rawSignature) {
+function decodeSignatureText(rawSignature: string): Buffer {
   const trimmed = rawSignature.trim();
   if (!trimmed) {
     throw new ProvisionError('SIGNATURE_INVALID', 'Empty signature document.');
@@ -537,13 +485,8 @@ function decodeSignatureText(rawSignature) {
 
 /**
  * Verify an Ed25519 signature over `signedBytes` against a PEM or base64 SPKI public key.
- * @param {Buffer} signedBytes
- * @param {string} rawSignature
- * @param {string} publicKeyInput
- * @param {string} label
- * @returns {void}
  */
-export function verifyEd25519Signature(signedBytes, rawSignature, publicKeyInput, label) {
+export function verifyEd25519Signature(signedBytes: Buffer, rawSignature: string, publicKeyInput: string, label: string): void {
   const normalizedKey = publicKeyInput.includes('BEGIN PUBLIC KEY')
     ? publicKeyInput
     : `-----BEGIN PUBLIC KEY-----\n${publicKeyInput.trim()}\n-----END PUBLIC KEY-----`;
@@ -565,25 +508,13 @@ export function verifyEd25519Signature(signedBytes, rawSignature, publicKeyInput
 
 /**
  * Download and verify the first available release asset matching the platform target.
- * @param {{
- *   baseUrl: string,
- *   candidates: readonly ReleaseAssetCandidate[],
- *   fetchImpl: FetchFn,
- *   publicKeyPem: string | null,
- * }} params
- * @returns {Promise<VerifiedReleasePayload>}
  */
-async function downloadAndVerifyRelease({ baseUrl, candidates, fetchImpl, publicKeyPem }) {
+async function downloadAndVerifyRelease({ baseUrl, candidates, fetchImpl, publicKeyPem }: Download): Promise<VerifiedReleasePayload> {
   const cleanBase = baseUrl.replace(/\/+$/, '');
   const headers = { 'user-agent': 'sbx-plugin-bootstrap/1.0' };
-  /** @type {Map<string, string | null>} */
-  const checksumCache = new Map();
+  const checksumCache: Map<string, string | null> = new Map();
 
-  /**
-   * @param {string} fileName
-   * @returns {Promise<string | null>}
-   */
-  const fetchOptionalText = async (fileName) => {
+  const fetchOptionalText = async (fileName: string): Promise<string | null> => {
     if (checksumCache.has(fileName)) return checksumCache.get(fileName) ?? null;
     const response = await fetchImpl(`${cleanBase}/${fileName}`, {
       headers,
@@ -673,11 +604,8 @@ async function downloadAndVerifyRelease({ baseUrl, candidates, fetchImpl, public
 
 /**
  * Verify a newly staged binary executes cleanly before moving it into `~/.local/bin/sbx`.
- * @param {string} stagedBinaryPath
- * @param {NodeJS.ProcessEnv} env
- * @returns {void}
  */
-function verifyStagedExecutable(stagedBinaryPath, env) {
+function verifyStagedExecutable(stagedBinaryPath: string, env: NodeJS.ProcessEnv): void {
   const check = spawnSync(stagedBinaryPath, ['--help'], {
     env,
     encoding: 'utf8',
@@ -692,10 +620,8 @@ function verifyStagedExecutable(stagedBinaryPath, env) {
 
 /**
  * Recursively find an executable named `sbx` inside an extracted archive directory.
- * @param {string} directory
- * @returns {string | null}
  */
-function findExtractedBinary(directory) {
+function findExtractedBinary(directory: string): string | null {
   const direct = join(directory, 'sbx');
   if (existsSync(direct) && lstatSync(direct).isFile()) return direct;
   const binChild = join(directory, 'bin', 'sbx');
@@ -708,8 +634,7 @@ function findExtractedBinary(directory) {
   return null;
 }
 
-/** @type {AssetInstallerStrategy} */
-const standaloneBinaryInstaller = {
+const standaloneBinaryInstaller: AssetInstallerStrategy = {
   format: 'standalone-binary',
   supports: (format) => format === 'standalone-binary',
   install({ payload, binDir, targetBinPath, env }) {
@@ -729,8 +654,7 @@ const standaloneBinaryInstaller = {
   },
 };
 
-/** @type {AssetInstallerStrategy} */
-const binaryArchiveInstaller = {
+const binaryArchiveInstaller: AssetInstallerStrategy = {
   format: 'binary-archive',
   supports: (format) => format === 'binary-archive',
   install({ payload, binDir, targetBinPath, env }) {
@@ -768,8 +692,7 @@ const binaryArchiveInstaller = {
   },
 };
 
-/** @type {AssetInstallerStrategy} */
-const packageBundleInstaller = {
+const packageBundleInstaller: AssetInstallerStrategy = {
   format: 'package-bundle',
   supports: (format) => format === 'package-bundle',
   install({ payload, expectedVersion, binDir, targetBinPath, dataDir, nodeExecutable, env }) {
@@ -829,8 +752,7 @@ const packageBundleInstaller = {
   },
 };
 
-/** @type {readonly AssetInstallerStrategy[]} */
-const INSTALLER_STRATEGIES = [
+const INSTALLER_STRATEGIES: readonly AssetInstallerStrategy[] = [
   standaloneBinaryInstaller,
   binaryArchiveInstaller,
   packageBundleInstaller,
@@ -838,11 +760,8 @@ const INSTALLER_STRATEGIES = [
 
 /**
  * Normalize a directory path for PATH membership checks.
- * @param {string} dirPath
- * @param {string} homeDir
- * @returns {string}
  */
-function normalizePathEntry(dirPath, homeDir) {
+function normalizePathEntry(dirPath: string, homeDir: string): string {
   const expanded = dirPath.startsWith('~/')
     ? join(homeDir, dirPath.slice(2))
     : dirPath === '~'
@@ -858,15 +777,8 @@ function normalizePathEntry(dirPath, homeDir) {
 
 /**
  * Ensure `~/.local/bin` (or custom `binDir`) is surfaced on PATH across harness sessions and interactive shells.
- * @param {{
- *   binDir: string,
- *   homeDir: string,
- *   env: NodeJS.ProcessEnv,
- *   modifyShellRc: boolean,
- * }} params
- * @returns {PathSurfaceResult}
  */
-export function ensureLocalBinOnPath({ binDir, homeDir, env, modifyShellRc }) {
+export function ensureLocalBinOnPath({binDir, homeDir, env, modifyShellRc}: PathOptions): PathSurfaceResult {
   const normalizedTarget = normalizePathEntry(binDir, homeDir);
   const defaultLocalBin = normalizePathEntry(join(homeDir, '.local', 'bin'), homeDir);
   const displayExpr = normalizedTarget === defaultLocalBin
@@ -874,7 +786,7 @@ export function ensureLocalBinOnPath({ binDir, homeDir, env, modifyShellRc }) {
     : binDir.replace(/(["\\$`])/g, '\\$1');
   const exportCommand = `export PATH="${displayExpr}:$PATH"`;
 
-  const pathEntries = (typeof env.PATH === 'string' ? env.PATH : '')
+  const pathEntries = (typeof env['PATH'] === 'string' ? env['PATH'] : '')
     .split(delimiter)
     .map((item) => item.trim())
     .filter(Boolean)
@@ -882,10 +794,8 @@ export function ensureLocalBinOnPath({ binDir, homeDir, env, modifyShellRc }) {
 
   const alreadyOnPath = pathEntries.includes(normalizedTarget);
   let claudeEnvUpdated = false;
-  /** @type {string[]} */
-  const updatedRcFiles = [];
-  /** @type {string[]} */
-  const notes = [];
+  const updatedRcFiles: string[] = [];
+  const notes: string[] = [];
 
   if (alreadyOnPath) {
     return {
@@ -899,8 +809,8 @@ export function ensureLocalBinOnPath({ binDir, homeDir, env, modifyShellRc }) {
   }
 
   // Persist into Claude Code's session environment file when available so subsequent Bash calls see sbx immediately.
-  if (typeof env.CLAUDE_ENV_FILE === 'string' && env.CLAUDE_ENV_FILE.trim().length > 0 && isAbsolute(env.CLAUDE_ENV_FILE.trim())) {
-    const claudeEnvPath = env.CLAUDE_ENV_FILE.trim();
+  if (typeof env['CLAUDE_ENV_FILE'] === 'string' && env['CLAUDE_ENV_FILE'].trim().length > 0 && isAbsolute(env['CLAUDE_ENV_FILE'].trim())) {
+    const claudeEnvPath = env['CLAUDE_ENV_FILE'].trim();
     try {
       const existing = existsSync(claudeEnvPath) ? readFileSync(claudeEnvPath, 'utf8') : '';
       if (!existing.includes(binDir) && !existing.includes('.local/bin')) {
@@ -921,7 +831,7 @@ export function ensureLocalBinOnPath({ binDir, homeDir, env, modifyShellRc }) {
       .filter((rcPath) => existsSync(rcPath));
 
     if (existingCandidates.length === 0) {
-      const shellName = basename(typeof env.SHELL === 'string' ? env.SHELL : '');
+      const shellName = basename(typeof env['SHELL'] === 'string' ? env['SHELL'] : '');
       const fallbackRc = shellName === 'zsh'
         ? join(homeDir, '.zshrc')
         : shellName === 'bash'
@@ -979,12 +889,8 @@ export function ensureLocalBinOnPath({ binDir, homeDir, env, modifyShellRc }) {
 
 /**
  * Execute `work` under an advisory lockfile so concurrent SessionStart hooks do not race.
- * @template TResult
- * @param {string} lockPath
- * @param {() => Promise<TResult>} work
- * @returns {Promise<TResult>}
  */
-async function withProvisionLock(lockPath, work) {
+async function withProvisionLock<TResult>(lockPath: string, work: () => Promise<TResult>): Promise<TResult> {
   mkdirSync(dirname(lockPath), { recursive: true });
   const deadline = Date.now() + 25_000;
   let acquiredFd = null;
@@ -994,9 +900,7 @@ async function withProvisionLock(lockPath, work) {
       acquiredFd = openSync(lockPath, fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY, 0o600);
       writeFileSync(acquiredFd, `${process.pid}\n${Date.now()}\n`);
     } catch (error) {
-      /** @type {NodeJS.ErrnoException} */
-      const err = error;
-      if (err.code !== 'EEXIST') throw error;
+      if (!error || typeof error !== 'object' || !('code' in error) || error.code !== 'EEXIST') throw error;
       try {
         const ageMs = Date.now() - statSync(lockPath).mtimeMs;
         if (ageMs > 60_000) {
@@ -1027,29 +931,26 @@ async function withProvisionLock(lockPath, work) {
 
 /**
  * Facade executing the full idempotent sbx provisioning lifecycle.
- * @param {EnsureSbxOptions} [options]
- * @returns {Promise<ProvisionOutcome>}
  */
-export async function ensureSbx(options = {}) {
+export async function ensureSbx(options: EnsureSbxOptions = {}): Promise<ProvisionOutcome> {
   const env = options.env ?? process.env;
   let expectedVersion = 'unknown';
 
   try {
     expectedVersion = resolveExpectedVersion(options);
-    const resolvedHome = resolve(options.homeDir ?? env.HOME ?? homedir());
-    const binDir = resolve(options.installDir ?? env.SBX_INSTALL_DIR ?? join(resolvedHome, '.local', 'bin'));
-    const xdgData = typeof env.XDG_DATA_HOME === 'string' && env.XDG_DATA_HOME.trim().length > 0
-      ? env.XDG_DATA_HOME.trim()
+    const resolvedHome = resolve(options.homeDir ?? env['HOME'] ?? homedir());
+    const binDir = resolve(options.installDir ?? env['SBX_INSTALL_DIR'] ?? join(resolvedHome, '.local', 'bin'));
+    const xdgData = typeof env['XDG_DATA_HOME'] === 'string' && env['XDG_DATA_HOME'].trim().length > 0
+      ? env['XDG_DATA_HOME'].trim()
       : join(resolvedHome, '.local', 'share');
-    const dataDir = resolve(options.dataDir ?? env.SBX_DATA_DIR ?? join(xdgData, 'sbx'));
+    const dataDir = resolve(options.dataDir ?? env['SBX_DATA_DIR'] ?? join(xdgData, 'sbx'));
     const targetBinPath = join(binDir, 'sbx');
-    const allowNewer = options.allowNewer ?? env.SBX_ALLOW_NEWER === '1';
+    const allowNewer = options.allowNewer ?? env['SBX_ALLOW_NEWER'] === '1';
     const force = options.force === true;
-    const modifyShellRc = options.modifyShellRc ?? env.SBX_NO_SHELL_RC !== '1';
-    /** @type {FetchFn} */
-    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    const modifyShellRc = options.modifyShellRc ?? env['SBX_NO_SHELL_RC'] !== '1';
+    const fetchImpl: FetchFn = options.fetchImpl ?? globalThis.fetch;
 
-    const matchesExpected = (/** @type {string | null} */ candidateVersion) => {
+    const matchesExpected = (candidateVersion: string | null) => {
       if (!candidateVersion) return false;
       if (candidateVersion === expectedVersion) return true;
       return allowNewer && compareSemver(candidateVersion, expectedVersion) >= 0;
@@ -1085,8 +986,8 @@ export async function ensureSbx(options = {}) {
     }
 
     const platformTarget = resolvePlatformTarget(
-      options.platform ?? env.SBX_OS ?? process.platform,
-      options.arch ?? env.SBX_ARCH ?? process.arch,
+      options.platform ?? env['SBX_OS'] ?? process.platform,
+      options.arch ?? env['SBX_ARCH'] ?? process.arch,
     );
 
     return await withProvisionLock(join(dataDir, '.provision.lock'), async () => {
@@ -1121,11 +1022,11 @@ export async function ensureSbx(options = {}) {
 
       const hadPreviousBinary = existing.length > 0 || existsSync(targetBinPath);
       const releaseBaseUrl = options.releaseBaseUrl
-        ?? env.SBX_RELEASE_BASE_URL
+        ?? env['SBX_RELEASE_BASE_URL']
         ?? `https://github.com/${DEFAULT_REPOSITORY}/releases/download/v${expectedVersion}`;
       const publicKeyPem = options.publicKeyPem
-        ?? (typeof env.SBX_RELEASE_PUBLIC_KEY === 'string' && env.SBX_RELEASE_PUBLIC_KEY.trim().length > 0
-          ? env.SBX_RELEASE_PUBLIC_KEY.trim()
+        ?? (typeof env['SBX_RELEASE_PUBLIC_KEY'] === 'string' && env['SBX_RELEASE_PUBLIC_KEY'].trim().length > 0
+          ? env['SBX_RELEASE_PUBLIC_KEY'].trim()
           : null);
 
       const candidates = buildReleaseCandidates(expectedVersion, platformTarget);
@@ -1153,8 +1054,7 @@ export async function ensureSbx(options = {}) {
 
       const verifiedVersion = probeBinaryVersion(installedPath, env) ?? expectedVersion;
       const pathSurface = ensureLocalBinOnPath({ binDir, homeDir: resolvedHome, env, modifyShellRc });
-      /** @type {string[]} */
-      const notices = [
+      const notices: string[] = [
         `Provisioned sbx v${verifiedVersion} at ${installedPath} (SHA-256 ${verifiedPayload.sha256.slice(0, 12)}...).`,
         ...pathSurface.notes,
       ];
@@ -1166,8 +1066,7 @@ export async function ensureSbx(options = {}) {
         );
       }
 
-      /** @type {ProvisionStatus} */
-      const status = hadPreviousBinary ? 'updated' : 'installed';
+      const status: ProvisionStatus = hadPreviousBinary ? 'updated' : 'installed';
       return {
         ok: true,
         status,
@@ -1202,24 +1101,21 @@ export async function ensureSbx(options = {}) {
 
 /**
  * Detect active coding harness from explicit argument or environment variables.
- * @param {string | null} explicitHarness
- * @param {NodeJS.ProcessEnv} env
- * @returns {HarnessKind}
  */
-export function detectHarnessKind(explicitHarness, env) {
+export function detectHarnessKind(explicitHarness: string | null, env: NodeJS.ProcessEnv): HarnessKind {
   if (explicitHarness === 'antigravity' || explicitHarness === 'claude' || explicitHarness === 'codex' || explicitHarness === 'cursor' || explicitHarness === 'cli') {
     return explicitHarness;
   }
-  if (env.ANTIGRAVITY_CSRF_TOKEN || env.ANTIGRAVITY_LS_ADDRESS || env.ANTIGRAVITY_PLUGIN_ROOT) {
+  if (env['ANTIGRAVITY_CSRF_TOKEN'] || env['ANTIGRAVITY_LS_ADDRESS'] || env['ANTIGRAVITY_PLUGIN_ROOT']) {
     return 'antigravity';
   }
-  if (env.CLAUDE_PLUGIN_ROOT || env.CLAUDE_ENV_FILE || env.CLAUDE_CODE_ENTRYPOINT) {
+  if (env['CLAUDE_PLUGIN_ROOT'] || env['CLAUDE_ENV_FILE'] || env['CLAUDE_CODE_ENTRYPOINT']) {
     return 'claude';
   }
-  if (env.CODEX_PLUGIN_ROOT || env.CODEX_HOME) {
+  if (env['CODEX_PLUGIN_ROOT'] || env['CODEX_HOME']) {
     return 'codex';
   }
-  if (env.CURSOR_PLUGIN_ROOT || env.CURSOR_TRACE_ID) {
+  if (env['CURSOR_PLUGIN_ROOT'] || env['CURSOR_TRACE_ID']) {
     return 'cursor';
   }
   return 'cli';
@@ -1227,14 +1123,11 @@ export function detectHarnessKind(explicitHarness, env) {
 
 /**
  * Translate a `ProvisionOutcome` into the target harness's SessionStart hook JSON envelope.
- * @param {ProvisionOutcome} outcome
- * @param {HarnessKind} harness
- * @returns {string}
  */
-export function formatHookEnvelope(outcome, harness) {
+export function formatHookEnvelope(outcome: ProvisionOutcome, harness: HarnessKind): string {
   const message = outcome.ok
     ? (outcome.notices.length > 0 ? `[sbx] ${outcome.notices.join(' ')}` : '')
-    : `[sbx] Automatic sbx v${outcome.expectedVersion} provisioning failed (${outcome.code}): ${outcome.message} Run \`node scripts/ensure-sbx.mjs\` to retry.`;
+    : `[sbx] Automatic sbx v${outcome.expectedVersion} provisioning failed (${outcome.code}): ${outcome.message} Run \`node scripts/ensure-sbx.mts\` to retry.`;
 
   if (harness === 'antigravity') {
     if (!message) return '{}';
@@ -1262,29 +1155,25 @@ export function formatHookEnvelope(outcome, harness) {
   return message || `[sbx] sbx is ready.`;
 }
 
-/**
- * @typedef {Object} ParsedCliFlags
- * @property {boolean} hook
- * @property {boolean} json
- * @property {boolean} quiet
- * @property {boolean} force
- * @property {boolean} noShellRc
- * @property {boolean} help
- * @property {string | null} harness
- * @property {string | undefined} expectedVersion
- * @property {string | undefined} releaseBaseUrl
- * @property {string | undefined} installDir
- * @property {string | undefined} dataDir
- */
+export interface ParsedCliFlags {
+  hook: boolean;
+  json: boolean;
+  quiet: boolean;
+  force: boolean;
+  noShellRc: boolean;
+  help: boolean;
+  harness: string | null;
+  expectedVersion: string | undefined;
+  releaseBaseUrl: string | undefined;
+  installDir: string | undefined;
+  dataDir: string | undefined;
+}
 
 /**
- * Parse command-line flags for `ensure-sbx.mjs`.
- * @param {readonly string[]} argv
- * @returns {ParsedCliFlags}
+ * Parse command-line flags for `ensure-sbx.mts`.
  */
-function parseCliFlags(argv) {
-  /** @type {ParsedCliFlags} */
-  const parsed = {
+function parseCliFlags(argv: readonly string[]): ParsedCliFlags {
+  const parsed: ParsedCliFlags = {
     hook: false,
     json: false,
     quiet: false,
@@ -1320,11 +1209,8 @@ function parseCliFlags(argv) {
 
 /**
  * Run the CLI entrypoint and return an exit code.
- * @param {readonly string[]} argv
- * @param {{ env?: NodeJS.ProcessEnv, stdout?: (text: string) => void, stderr?: (text: string) => void }} [io]
- * @returns {Promise<number>}
  */
-export async function runEnsureCli(argv, io = {}) {
+export async function runEnsureCli(argv: readonly string[], io: CliIo = {}): Promise<number> {
   const env = io.env ?? process.env;
   const writeOut = io.stdout ?? ((text) => process.stdout.write(text));
   const writeErr = io.stderr ?? ((text) => process.stderr.write(text));
@@ -1340,7 +1226,7 @@ export async function runEnsureCli(argv, io = {}) {
 
   if (flags.help) {
     writeOut(
-      'Usage: node scripts/ensure-sbx.mjs [--hook] [--harness <antigravity|claude|codex|cursor|cli>] [--json] [--quiet] [--force] [--no-shell-rc] [--expected-version <semver>] [--release-base-url <url>] [--install-dir <dir>] [--data-dir <dir>]\n',
+      'Usage: node scripts/ensure-sbx.mts [--hook] [--harness <antigravity|claude|codex|cursor|cli>] [--json] [--quiet] [--force] [--no-shell-rc] [--expected-version <semver>] [--release-base-url <url>] [--install-dir <dir>] [--data-dir <dir>]\n',
     );
     return 0;
   }

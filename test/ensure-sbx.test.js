@@ -20,11 +20,11 @@ import { fileURLToPath } from 'node:url';
 import {
   ensureSbx,
   resolvePlatformTarget,
-} from '../scripts/ensure-sbx.mjs';
+} from '../scripts/ensure-sbx.mts';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-const ensureScript = join(repoRoot, 'scripts', 'ensure-sbx.mjs');
-const launchScript = join(repoRoot, 'scripts', 'sbx-launch.mjs');
+const ensureScript = join(repoRoot, 'scripts', 'ensure-sbx.mts');
+const launchScript = join(repoRoot, 'scripts', 'sbx-launch.mts');
 
 /**
  * Create a tar.gz archive in `scratchDir` containing the files inside `sourceDir`.
@@ -429,10 +429,10 @@ test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic pr
   ]);
   const antigravityHooks = JSON.parse(antigravityHooksRaw);
   const claudeHooks = JSON.parse(claudeHooksRaw);
-  assert.match(antigravityHooks['sbx-bootstrap'].SessionStart[0].command, /ensure-sbx\.mjs --hook/);
-  assert.match(claudeHooks.hooks.SessionStart[0].hooks[0].command, /ensure-sbx\.mjs" --hook/);
+  assert.match(antigravityHooks['sbx-bootstrap'].SessionStart[0].command, /ensure-sbx\.mts --hook/);
+  assert.match(claudeHooks.hooks.SessionStart[0].hooks[0].command, /ensure-sbx\.mts" --hook/);
   assert.match(skillMarkdown, /## Preflight: Automatic `sbx` Binary Provisioning/);
-  assert.match(skillMarkdown, /scripts\/ensure-sbx\.mjs/);
+  assert.match(skillMarkdown, /scripts\/ensure-sbx\.mts/);
 
   const homeDir = join(scratch, 'home');
   await mkdir(homeDir, { recursive: true });
@@ -482,7 +482,7 @@ test('SessionStart hooks, CLI launcher, and SKILL.md preflight wire automatic pr
   assert.equal(agyHookRun.status, 0, agyHookRun.stderr);
   assert.equal(agyHookRun.stdout.trim(), '{}');
 
-  // 3. Remove binary and verify scripts/sbx-launch.mjs auto-provisions before running `sbx --version`
+  // 3. Remove binary and verify scripts/sbx-launch.mts auto-provisions before running `sbx --version`
   await rm(join(homeDir, '.local', 'bin', 'sbx'));
   const launcherRun = await spawnAsync(
     process.execPath,

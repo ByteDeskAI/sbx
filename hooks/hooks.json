@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT:-.}/scripts/ensure-sbx.mjs\" --hook --harness claude",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT:-.}/scripts/ensure-sbx.mts\" --hook --harness claude",
             "timeout": 30
           }
         ]

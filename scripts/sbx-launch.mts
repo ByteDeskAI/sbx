@@ -4,21 +4,12 @@ import { delimiter } from 'node:path';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ensureSbx } from './ensure-sbx.mjs';
+import { ensureSbx } from './ensure-sbx.mts';
 
-/**
- * @typedef {Object} LauncherExecutionResult
- * @property {number} exitCode
- * @property {NodeJS.Signals | null} signal
- */
+export interface LauncherExecutionResult { exitCode: number; signal: NodeJS.Signals | null }
+interface LaunchOptions {env?: NodeJS.ProcessEnv}
 
-/**
- * Ensure `sbx` is provisioned and execute it with forwarded CLI arguments.
- * @param {readonly string[]} argv
- * @param {{ env?: NodeJS.ProcessEnv }} [options]
- * @returns {Promise<LauncherExecutionResult>}
- */
-export async function launchSbx(argv, options = {}) {
+export async function launchSbx(argv: readonly string[], options: LaunchOptions = {}): Promise<LauncherExecutionResult> {
   const baseEnv = options.env ?? process.env;
   const outcome = await ensureSbx({ env: baseEnv });
   if (!outcome.ok) {
@@ -30,10 +21,10 @@ export async function launchSbx(argv, options = {}) {
 
   const childEnv = { ...baseEnv };
   if (!outcome.pathSurface.alreadyOnPath) {
-    const existingPath = typeof childEnv.PATH === 'string' && childEnv.PATH.length > 0
-      ? `${delimiter}${childEnv.PATH}`
+    const existingPath = typeof childEnv['PATH'] === 'string' && childEnv['PATH'].length > 0
+      ? `${delimiter}${childEnv['PATH']}`
       : '';
-    childEnv.PATH = `${outcome.pathSurface.binDir}${existingPath}`;
+    childEnv['PATH'] = `${outcome.pathSurface.binDir}${existingPath}`;
   }
 
   return await new Promise((resolvePromise, rejectPromise) => {
@@ -42,15 +33,13 @@ export async function launchSbx(argv, options = {}) {
       env: childEnv,
     });
 
-    /** @type {readonly NodeJS.Signals[]} */
-    const forwardedSignals = ['SIGINT', 'SIGTERM'];
-    /** @type {Array<[NodeJS.Signals, () => void]>} */
+    const forwardedSignals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM'];
     const handlers = forwardedSignals.map((sig) => {
       const handler = () => {
         child.kill(sig);
       };
       process.on(sig, handler);
-      return [sig, handler];
+      return [sig, handler] as const;
     });
 
     const cleanupListeners = () => {

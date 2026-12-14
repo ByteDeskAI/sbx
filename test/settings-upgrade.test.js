@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ensureSbx } from '../scripts/ensure-sbx.mjs';
+import { ensureSbx } from '../scripts/ensure-sbx.mts';
 
 const source = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const assets = process.env.SBX_TEST_RELEASE_DIR;
