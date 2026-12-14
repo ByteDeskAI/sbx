@@ -31,7 +31,7 @@ void test('a local cluster runs a workload in its own namespace, reached on 127.
   const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
   const { openRunStore } = await import('../src/run/store.ts');
-  const { downRun, superviseRun } = await import('../src/run/supervisor.js');
+  const { downRun, superviseRun } = await import('../src/run/supervisor.ts');
   const binary = process.env['SBX_TEST_KUBECTL'];
   const context = process.env['SBX_TEST_KUBE_CONTEXT'];
   assert.ok(binary && context);
@@ -209,7 +209,7 @@ checks:
 
     // A namespace is recreated under the recorded name. It has another UID, so it is not the run's.
     const lone = loneRun(await superviseRun({ tree }, authority, {
-      store, engine, processes: undefined, events: undefined, preflight: undefined,
+      store, engine,
     }, ({ run }: Context) => run.create('network', 'private')));
     const again = parseId('network', lone.result);
     await dropNamespace(again.namespace);

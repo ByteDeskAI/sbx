@@ -15,7 +15,7 @@ import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
 } from '../src/run/providers.ts';
 import { kinds, marks as marksOf, objectName } from '../src/run/store.ts';
-import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.js';
+import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { checkCapabilities, resolveProviders } from '../src/wiring/index.ts';
 import { privateSettings } from '../src/wiring/settings.ts';
@@ -87,7 +87,7 @@ async function cluster(t: TestContext, limits = { callMs: 20_000, goneMs: 5_000 
     open: (pin?: Parameters<typeof kubernetesBackend>[1], bounds: Parameters<typeof kubernetesBackend>[2] = limits) => ({ capabilities: () => [...kubernetesCapabilities], ...kubernetesBackend(options, pin, bounds) }),
     enroll: async () => enrollTrust({ tree }, f.authority, reviewData(await reviewTrust({ tree }, authority)).reviewId),
     begin: async (engine: Kubernetes, effect: (context: Context) => Promise<object>) => pair(await superviseRun({ tree }, authority,
-      { store, engine, processes: undefined, events: undefined, preflight: undefined }, effect)),
+      { store, engine }, effect)),
   };
   return f;
 }

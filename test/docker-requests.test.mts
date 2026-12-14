@@ -9,7 +9,6 @@ interface Item {
 type Volumes = Record<string, string[]>;
 interface Scenario { compose: string; overlay?: object; volumes?: Volumes }
 interface Journal { id: string; resources: { kind: string; name: string; intent: DockerIntent }[] }
-interface Stage { run: object; plan: { workloads: (Parameters<typeof workloadHealth>[0] & { active: boolean })[] } }
 function isBody(value: unknown): value is Body {
   return !!value && typeof value === 'object' && !Array.isArray(value) &&
     (!('Name' in value) || typeof value.Name === 'string') &&
@@ -48,7 +47,7 @@ import { fileURLToPath } from 'node:url';
 import { containerLauncher } from '../src/run/containers.js';
 import { dockerBackend } from '../src/run/docker.ts';
 import { workloadHealth } from '../src/run/probes.ts';
-import { downRun, superviseRun } from '../src/run/supervisor.js';
+import { downRun, superviseRun } from '../src/run/supervisor.ts';
 import { runtimeValues } from '../src/run/values.js';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
@@ -229,7 +228,7 @@ async function record(t: TestContext, { compose, overlay, volumes }: Scenario) {
   let sent;
   let journal: Journal;
   try {
-    const started: unknown = await superviseRun({ tree }, authority, { store, engine, events: undefined, processes: undefined, preflight: undefined }, async ({ plan, run }: Stage) => {
+    const started: unknown = await superviseRun({ tree }, authority, { store, engine }, async ({ plan, run }) => {
       const workloads = plan.workloads.filter(({ active, run: runner }) => active && runner === 'container');
       const values = runtimeValues(plan, new Map(workloads.map((workload) => [workload.id, workload])), new Map());
       const containers = containerLauncher(run, engine, values, undefined, undefined, undefined);

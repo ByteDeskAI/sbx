@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openDocker, startFixture, stopFixture } from './fixtures/docker-run.ts';
 import { marks } from '../src/run/store.ts';
-import { collectRuns, startDockerRun } from '../src/run/supervisor.js';
+import { collectRuns, startDockerRun } from '../src/run/supervisor.ts';
 import { manageVolumes } from '../src/run/volumes.ts';
 
 type Exercise = (exec: (argv: string[]) => Promise<string>) => Promise<void>;

@@ -9,7 +9,7 @@ import { readRunLogins } from './logins.js';
 import { readRunLog } from './logs.js';
 import { listRuns, runWorkloads } from './runtime.js';
 import { readRunStatus, watchRunEvents } from './status.js';
-import { collectRuns, downRun } from './supervisor.js';
+import { collectRuns, downRun } from './supervisor.ts';
 import { runVersion, scopedTree } from './store.ts';
 
 const absent = (path) => lstat(path).then(() => false, (error) => {

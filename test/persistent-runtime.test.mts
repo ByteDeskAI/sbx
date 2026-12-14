@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { collectRuns, downRun, startDockerRun } from '../src/run/supervisor.js';
+import { collectRuns, downRun, startDockerRun } from '../src/run/supervisor.ts';
 import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 

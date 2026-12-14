@@ -41,7 +41,7 @@ void test('local Docker publishes on loopback and leaves a foreign sentinel runn
   const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
   const { openRunStore } = await import('../src/run/store.ts');
-  const { downRun } = await import('../src/run/supervisor.js');
+  const { downRun } = await import('../src/run/supervisor.ts');
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-docker-')));
   const authority = {
     launcher: fileURLToPath(new URL('../bin/sbx.js', import.meta.url)),

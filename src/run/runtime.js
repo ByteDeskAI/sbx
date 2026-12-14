@@ -15,7 +15,7 @@ import { launchListeners } from './stages/listeners.js';
 import { awaitReadiness, checkDependencies, health } from './stages/readiness.js';
 import { start } from './stages/start.js';
 import { runVersion } from './store.ts';
-import { superviseRun } from './supervisor.js';
+import { superviseRun } from './supervisor.ts';
 
 export { publicRun, listRuns } from './query.ts';
 
