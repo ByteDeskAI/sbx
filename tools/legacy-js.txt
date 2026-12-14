@@ -7,12 +7,6 @@ src/agent/acp.js
 src/agent/enhance.js
 src/agent/index.js
 src/agent/suggest.js
-src/plan/compiler.js
-src/plan/engines.js
-src/plan/images.js
-src/plan/report.js
-src/plan/runtime.js
-src/plan/walk.js
 src/run/builds.js
 src/run/cli.js
 src/run/containers.js
@@ -76,8 +70,6 @@ test/providers.test.js
 test/recipes.test.js
 test/runtime.test.js
 test/sample-evidence.test.js
-test/seed.test.js
-test/seeders.test.js
 test/settings-upgrade.test.js
 test/sources.test.js
 test/spi.test.js

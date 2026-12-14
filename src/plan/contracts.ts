@@ -2,7 +2,7 @@ import type { Workload as ComposeRow } from '../compose/reader.ts';
 import type { SourceLocation } from '../errors.ts';
 import type { Inventory } from '../sources/index.ts';
 import type { Tree } from '../tree.ts';
-import type { Build, Generate, ValueType, Input, Endpoint, Mounts, Output, Probe, Scalar, Service } from './overlay.ts';
+import type { Build, Check, EngineOptions, Generate, Job, Route, Seed, Tls, ValueType, Input, Endpoint, Mounts, Output, Probe, Scalar, Service } from './overlay.ts';
 import type { ProfileSpec, Provenance } from './expand.ts';
 
 export type Locate = (...keys: (string | number)[]) => SourceLocation;
@@ -74,7 +74,8 @@ export interface Classification {
   cwd?: string;
   watch?: string[];
   image?: string;
-  imageSource?: {source: string};
+  imageSource?: {source: string; version?: string; sha256?: string; capability?: string;
+    context?: {sha256: string; files: number; bytes: number}};
   build?: Build | {context: string; dockerfile: string | undefined};
   mount?: { kind: 'tree'; path: string; target: string; readOnly: true; location: SourceLocation };
 }
@@ -95,7 +96,16 @@ export interface Decision {
   origin: Variable['origin'] | {kind: 'overlay' | 'recipe'}; rule: RuleSource;
   value?: Value | Generated;
 }
-export interface Work extends Classification {
+type Health = Exclude<SourceRow['health'], Probe | undefined>;
+export interface Work extends Omit<Classification, 'endpoint' | 'probe'> {
+  endpoint?: Omit<Endpoint, 'port'> & {port: Endpoint['port'] | Value};
+  probe?: Health | (Omit<Probe, 'url' | 'argv'> & { url?: string | Value; argv?: string[] | Value[] }) | undefined;
+  argvData?: Value[] | undefined;
+  outputValues?: Record<string, { value: Extract<Value, {kind: 'reference'}>; sensitive: boolean; location: SourceLocation }>;
+  stage?: Job['stage'];
+  engineOptions?: EngineOptions;
+  networkAliases?: string[];
+  selection?: Provenance;
   references: Edge[]; active: boolean; recipe?: string;
 }
 export type ResolvedInput = Omit<Input, 'default'> & {
@@ -112,3 +122,59 @@ export type Generated = Generate & { kind: 'generated'; type: 'string'; domain?:
 export interface Literal { kind: 'literal'; value: Scalar; type: Primitive; domain?: ValueType | undefined }
 export type Value = Literal | ({kind: 'reference'} & Reference) |
   {kind: 'template'; type: 'string'; domain: ValueType | undefined; parts: (Reference | string)[]};
+
+export type PlannedJob = Pick<Job, 'stage' | 'inputs' | 'outputs' | 'exclude'> & {
+  id: string; status: 'inactive' | 'skipped' | 'conditional' | 'planned'; enabledBy: Job['enabledBy'];
+  timeoutMs: Job['timeoutMs']; onFailure: NonNullable<Job['onFailure']>; consumers: Job['consumers'];
+  seed: (Seed & Required<Pick<Seed, 'schemas' | 'seed' | 'rows' | 'tables' | 'seeder'>>) | undefined;
+};
+export interface Listener {
+  id: string; location: SourceLocation; bind: string; port: string | number | Value; hostLabel?: string;
+  tls: Tls | {provider: {argv: Value[]; output: {cert: 'file'; key: 'file'; ca: 'file'}}};
+}
+export type PlannedRoute = Omit<Route, 'target'> & {id: string; location: SourceLocation; target: string | undefined};
+export type PlannedCheck = Omit<Check, 'services' | 'url' | 'argv' | 'environment'> & {
+  id: string; location: SourceLocation; references: Edge[]; url: Value | undefined;
+  argv: Value[] | undefined; environment: Record<string, Value>;
+};
+export interface Warning {code: 'ENGINE_OPTIONS_IGNORED'; workload: string; engine: string; location: SourceLocation; message: string}
+
+export type Workload = Omit<Work, 'locations'>;
+export type ContainerScope = Pick<Workload, 'id' | 'ports' | 'storage' | 'mount' | 'imageSource'> & {
+  image: Work['image']; build: Work['build']; networkAliases: Work['networkAliases'];
+};
+interface NativeScope {
+  id: string; cwd: Work['cwd']; executable: string; endpoint: Work['endpoint']; watch: Work['watch'];
+}
+export interface Capabilities {
+  network: {kind: 'private'; lifetime: 'run'} | null;
+  containers: ContainerScope[];
+  native: NativeScope[];
+  listeners: Listener[];
+  routes: PlannedRoute[];
+  jobs: PlannedJob[];
+  probes: {id: string; probe: NonNullable<Work['probe']>}[];
+  checks: {id: string; executable: Scalar | undefined; url: Value | undefined; authenticated: boolean | undefined; mutating: boolean | undefined}[];
+}
+export interface Draft {
+  inventory: PlanInventory;
+  defaults: 'explicit' | 'compose-local';
+  issues: Issue[];
+}
+export interface Compiled extends Draft {
+  version: 1;
+  valid: true;
+  overlay: string | null;
+  frontend?: import('../frontends/contracts.ts').Source;
+  profile: ProfileFields & { name: string | null; defaultProfile?: string; services?: string[] | null; jobs?: string[] };
+  workloads: Workload[];
+  inputs: Record<string, ResolvedInput>;
+  instance: { ttlSeconds: number | undefined; expireWhenTreeVanishes: boolean | undefined; listeners: Listener[] };
+  routes: PlannedRoute[];
+  checks: PlannedCheck[];
+  jobs: PlannedJob[];
+  identities?: string[];
+  warnings?: Warning[];
+  plugins?: import('../plugins/store.ts').Pin[];
+}
+export interface Plan extends Compiled { capabilities: Capabilities }

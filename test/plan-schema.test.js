@@ -6,9 +6,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import schema from '../schema/plan-v1.json' with { type: 'json' };
-import { compilePlan } from '../src/plan/compiler.js';
-import { planReport } from '../src/plan/report.js';
-import { walkPlan } from '../src/plan/walk.js';
+import { compilePlan } from '../src/plan/compiler.ts';
+import { planReport } from '../src/plan/report.ts';
+import { walkPlan } from '../src/plan/walk.ts';
 
 const fixtures = fileURLToPath(new URL('./fixtures/', import.meta.url));
 const apiVersion = 'sandbox/v1alpha1';

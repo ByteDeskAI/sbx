@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import { stringify } from 'yaml';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
-import { compilePlan } from '../src/plan/compiler.js';
-import { planReport } from '../src/plan/report.js';
+import { compilePlan } from '../src/plan/compiler.ts';
+import { planReport } from '../src/plan/report.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
@@ -241,6 +241,8 @@ test('positive profile with service ID list, CLI --input overrides, and unselect
   const cli = invoke(tree, 'plan', ['--profile', 'pair', '--input', 'tier=thorough']);
   assert.equal(cli.status, 0, cli.stderr);
   const parsed = JSON.parse(cli.stdout);
+  assert.equal(parsed.profile.inputs.tier, '[redacted]');
+  assert.ok(!cli.stdout.includes('thorough'));
   assert.deepEqual(parsed.workloads.filter(({ active }) => active).map(({ id }) => id).sort(), ['broker', 'w1', 'w2']);
 
   const badInput = invoke(tree, 'plan', ['--profile', 'pair', '--input', 'tier=unknown']);
