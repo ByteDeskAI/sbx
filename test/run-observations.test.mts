@@ -133,3 +133,78 @@ void test('loopback gateway refuses absent targets and checks revalidate after r
   }
   assert.deepEqual(await httpAssertion({ ...check, url: { kind: 'literal', type: 'string', value: 'invalid' } }, values, () => undefined, signal, run), { code: 'CHECK_IDENTITY' });
 });
+
+void test('recovery requires a complete lifetime observation before declaring a process dead', async t => {
+  const { eligible } = await import('../src/run/recovery.ts');
+  const { ChildProcess } = await import('node:child_process');
+  const { store, run } = await fixture(t);
+  const record = await store.read(run.id);
+  const process = { pid: 15, start: 'first' };
+  record.processes.push({ ...process, state: 'recorded' });
+  const clock = () => 10;
+  assert.equal(await eligible(record, clock, {}), null);
+  for (const managed of [true, false]) {
+    for (const identity of [process, { ...process, pid: 18 }, { ...process, start: 'later' }]) {
+      const observed = await eligible({ ...record, managed }, clock, { workPath: store.workPath, processes: {
+        inspect: async (pid, expected, directory) => {
+          assert.equal(pid, process.pid);
+          assert.equal(expected?.start, process.start);
+          assert.equal(directory, managed ? run.workPath : undefined);
+          return { ...identity, handle: { identity, child: new ChildProcess(), closed: false,
+            drained: Promise.resolve(), exit: Promise.resolve({ spawnFailed: true }) } };
+        },
+        stop: async () => assert.fail('observation cannot signal a process'),
+      } });
+      assert.equal(observed, identity.start === 'later' ? 'dead' : null);
+    }
+  }
+  record.processes = [];
+  record.engine = 'fixture:one';
+  record.resources.push({ kind: 'container', state: 'intent', logical: 'app', token: newIdentity('resource'), name: 'requested' });
+  const engine = { identify: async () => 'fixture:one', inspect: async () => assert.fail('no confirmed ID'),
+    remove: async () => assert.fail('no deletion') };
+  assert.equal(await eligible(record, clock, { engine }), null);
+});
+
+void test('forwarding requires a live target and reuses the same binding after its restart cooldown', async t => {
+  const { forwarders } = await import('../src/run/forwards.ts');
+  const { ChildProcess } = await import('node:child_process');
+  const { run } = await fixture(t);
+  const events: string[] = [];
+  const ports: number[] = [];
+  let running = true;
+  const instance = forwarders({
+    signal: AbortSignal.timeout(5000),
+    run: { workPath: run.workPath, async recordProcess() {}, async retireProcess() { events.push('retire'); },
+      async inspectResource(_, id, observe) {
+        return observe({ id, labels: {} }, { running });
+      } },
+    engine: { async forward(_, __, binding) {
+      ports.push(binding.port);
+      return { executable: 'fixture', args: [], env: {} };
+    } },
+    processes: {
+      async start() {
+        events.push('start');
+        return { identity: { pid: 4, start: 'fixture' }, child: new ChildProcess(), closed: true,
+          drained: Promise.resolve(), exit: Promise.resolve({ code: 0, signal: null }) };
+      },
+      async inspect() { return null; },
+      async stop() { events.push('stop'); },
+      async forget() { events.push('forget'); },
+    },
+  });
+  const port = { target: 8080, protocol: 'tcp' };
+  let now = 3000;
+  t.mock.method(Date, 'now', () => now);
+  const opened = await instance.open('container', [port]);
+  await instance.restore('container', opened);
+  assert.deepEqual(events, ['start']);
+  now += 1000;
+  await instance.restore('container', opened);
+  assert.deepEqual(events, ['start', 'stop', 'retire', 'forget', 'start']);
+  assert.equal(ports[0], ports[1]);
+  running = false;
+  await assert.rejects(instance.open('container', [port]), { code: 'RESOURCE_MISSING' });
+  assert.equal(ports.length, 2);
+});

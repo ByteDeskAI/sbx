@@ -916,3 +916,14 @@ void test('pod start rechecks existence before and after ungating and bounds pen
   await assert.rejects(f.open().start(id, own), coded('ENGINE_TIMEOUT'));
   assert.equal((await f.calls('replace')).length, 1);
 });
+
+void test('an executable with a missing interpreter cannot report cluster readiness', async t => {
+  const f = await cluster(t);
+  const kubectl = join(f.base, 'no-interpreter');
+  await writeFile(kubectl, '#!/' + randomUUID() + '\n', { mode: 0o700 });
+  const provider = openKubectl({ ...f.options, kubectl });
+  const pin = await provider.pin();
+  assert.equal(pin.path, await realpath(kubectl));
+  await assert.rejects(provider.local(), coded('ENGINE_UNAVAILABLE'));
+  assert.deepEqual(await f.calls('get'), []);
+});

@@ -61,3 +61,19 @@ void test('command filtering bounds requests and keeps typed failure evidence ac
   await assert.rejects(enhanceCommandOutput({ ...request, harnessOrFirstAvailable: ['missing', 'unfinished'] }),
     { code: 'AGENT_RESPONSE', message: /missing: AGENT_RESPONSE.*unfinished: AGENT_RESPONSE/ });
 });
+
+void test('ACP cancels during startup and bounds unsupported request names and line lengths', async () => {
+  const { promptAgent } = await import('../src/agent/acp.ts');
+  const script = fileURLToPath(new URL('./fixtures/agents/decisions.mts', import.meta.url));
+  const prompt = 'fixture';
+  const command = [process.execPath, script, 'requests', 'done'];
+  const reply = await promptAgent({ command, prompt });
+  assert.equal(reply.text, 'done');
+  assert.deepEqual(reply.refused, [{ method: 'session/request_permission', count: 1 }, { method: 'other', count: 2 }]);
+  const controller = new AbortController();
+  const starting = promptAgent({ command, prompt, signal: controller.signal });
+  controller.abort();
+  await assert.rejects(starting, { code: 'AGENT_ABORTED' });
+  await assert.rejects(promptAgent({ command: [process.execPath, script, 'reply', 'x'.repeat(2048)],
+    prompt, limits: { messageBytes: 1024 } }), { code: 'AGENT_LIMIT' });
+});

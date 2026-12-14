@@ -12,6 +12,11 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (method === 'initialize') send({ id, result: { protocolVersion: 1 } });
   if (method === 'session/new') send({ id, result: { sessionId: mode === 'missing' ? '' : 'id' } });
   if (method === 'session/prompt') {
+    if (mode === 'requests') {
+      send({ id: 'one', method: 'session/request_permission', params: {} });
+      send({ id: 'two', method: 'a'.repeat(65), params: {} });
+      send({ id: 'three', method: 'unsupported method', params: {} });
+    }
     send({ method: 'session/update', params: { sessionId: 'id',
       update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
     send({ id, result: mode === 'unfinished' ? {} : { stopReason: 'end_turn' } });
