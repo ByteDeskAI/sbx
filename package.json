@@ -28,7 +28,7 @@
     "build": "node tools/build.mts",
     "coverage": "node tools/coverage.mts",
     "typecheck": "node tools/node_modules/typescript/bin/tsc --noEmit && node tools/node_modules/typescript/bin/tsc -p tools/tsconfig.json",
-    "test": "node --test --test-concurrency=4 test/*.test.js test/*.test.mts"
+    "test": "node --test --test-concurrency=4 test/*.test.mts"
   },
   "dependencies": {
     "ajv": "8.20.0",
