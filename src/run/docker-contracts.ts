@@ -104,10 +104,11 @@ export interface Execution { stdout: string; stderr: string }
 export interface Exit extends Execution { code: number }
 export interface Attempt { timeoutMs?: number; signal?: AbortSignal }
 export interface State { running: boolean; exitCode: number; health: string | undefined }
+export type IdentityRead = 'pinned' | 'fresh';
 export interface DockerApi {
   type: EngineName;
   close(): void;
-  identify(): Promise<string>;
+  identify(read?: IdentityRead): Promise<string>;
   image(reference: string): Promise<Image>;
   images(): Promise<string[]>;
   plan(requests: ResourceRequest[]): Promise<DockerIntent[]>;
