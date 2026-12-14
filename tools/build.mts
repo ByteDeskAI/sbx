@@ -33,27 +33,24 @@ export async function stagePackage({ parent }: StageOptions): Promise<string> {
   }
 }
 
-async function checkLegacy(): Promise<void> {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--',
+async function checkSources(): Promise<void> {
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
     'src', 'bin', 'scripts', 'tools', 'test', 'plugins', 'examples'], { cwd: root, encoding: 'utf8' });
-  await checkImports(files.split('\n'));
+  await checkImports(files.split('\0'));
   const fixtures = (await readFile(join(root, 'tools/fixture-js.txt'), 'utf8')).trim().split('\n').filter(Boolean);
-  const scripts = files.split('\n').filter((name) => /\.[cm]?js$/.test(name));
+  const scripts = files.split('\0').filter((name) => /\.[cm]?js$/.test(name));
   for (const name of fixtures) {
     if (!scripts.includes(name) || !name.startsWith('examples/') || !name.endsWith('/next.config.mjs') ||
         await readFile(join(root, name), 'utf8') !== 'export default {};\n') {
       throw new Error('Expected an empty Next.js discovery fixture: ' + name);
     }
   }
-  const current = scripts.filter((name) => !fixtures.includes(name)).sort();
-  const baseline = await readFile(join(root, 'tools/legacy-js.txt'), 'utf8');
-  if (current.join('\n') + '\n' !== baseline) {
-    throw new Error('Write new modules in TypeScript. Remove migrated paths from tools/legacy-js.txt.');
-  }
+  const unexpected = scripts.filter(name => !fixtures.includes(name));
+  if (unexpected.length) throw new Error('Expected TypeScript source in ' + unexpected.join(', '));
 }
 
 if (import.meta.main) {
-  await checkLegacy();
+  await checkSources();
   execFileSync(process.execPath, [compiler, '--project', 'tools/tsconfig.json'], { cwd: root, stdio: 'inherit' });
   const output = await stagePackage({ parent: join(root, 'dist') });
   console.log(output);

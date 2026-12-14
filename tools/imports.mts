@@ -34,14 +34,13 @@ function reachable(graph: DependencyMap, root: string): ReadonlySet<string> {
   return found;
 }
 
-// During migration every newly typed module must be outside all runtime cycles.
+// Reject runtime cycles, including dynamic imports. Type-only edges have no runtime dependency.
 export async function checkImports(paths: readonly string[]): Promise<void> {
   const graph = new Map<string, ReadonlySet<string>>();
   for (const path of paths.filter((file) => /^(?:bin|src)\/.*\.[cm]?[jt]s$/.test(file))) {
     graph.set(path, imports(path, await readFile(path, 'utf8')));
   }
   for (const path of graph.keys()) {
-    if (!path.endsWith('.ts')) continue;
     const dependencies = reachable(graph, path);
     if (dependencies.has(path)) throw new Error('Runtime dependency cycle involving ' + path);
     if (path.startsWith('src/domain/')) {
