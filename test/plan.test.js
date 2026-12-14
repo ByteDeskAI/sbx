@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const bin = join(project, 'bin', 'sbx.js');
+const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures');
 const apiVersion = 'sandbox/v1alpha1';
 const overlay = (fields = {}) => ({ apiVersion, ...fields });

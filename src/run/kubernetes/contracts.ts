@@ -1,4 +1,4 @@
-import type { ResourceRequest, Expected } from '../providers.js';
+import type { ResourceRequest, Expected } from '../providers.ts';
 import type { Distribution } from './images.ts';
 import type { Kind, Intent, Marks } from './intents.ts';
 import type { Command, Pin } from './kubectl.ts';

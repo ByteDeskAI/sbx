@@ -1,6 +1,6 @@
 import type { Launch } from '../run/child-protocol.ts';
 import type { ProcessAdapter, ProcessHandle } from '../run/processes.ts';
-import type { WorkloadRequest } from '../run/providers.js';
+import type { WorkloadRequest } from '../run/providers.ts';
 
 export type { ProcessHandle };
 export type Kind = 'network' | 'volume' | 'container';

@@ -1,3 +1,5 @@
+import type { IdentityRead } from './docker-contracts.ts';
+import { permitsCapability } from './capabilities.ts';
 import { lstat } from 'node:fs/promises';
 import { defaultRunStore } from '../stores.ts';
 import { openRunStore } from '../store/index.ts';
@@ -41,7 +43,7 @@ interface VerifiedVolume extends VolumeRecord {
 }
 
 interface VolumeInspector {
-  identify(): Promise<unknown>;
+  identify(read?: IdentityRead): Promise<unknown>;
   inspect(kind: 'volume', name: string): Promise<unknown>;
 }
 
@@ -89,8 +91,7 @@ async function defaultProfile(tree: string): Promise<string | null> {
 async function openEngine(tree: string, profile: string | null, values: VolumeOptions): Promise<VolumeEngine> {
   const providers = await resolveProviders({ tree, ...(profile === null ? {} : { profile }), flags: engineFlags(values) });
   const { runtime } = providers;
-  if (!('instance' in runtime) || !runtime.instance || typeof runtime.instance !== 'object' ||
-      !('type' in runtime.instance) || runtime.instance.type !== 'docker') {
+  if (!permitsCapability(runtime.instance.type, runtime.capabilities, 'persistent-volumes')) {
     throw new RunError('PROVIDER_CAPABILITY', 'Select a Docker runtime.');
   }
   const engine = providers.open('runtime');
@@ -133,7 +134,7 @@ export async function manageVolumes({ values, positionals: [action, source] }: V
         throw new RunError('VOLUME_CONFIRM', 'Confirm the exact volume ID returned by inspect.');
       }
       if (record.lease) throw new RunError('VOLUME_BUSY', 'A run still holds this volume.');
-      if (await engine.identify() !== identity) throw new RunError('ENGINE_CHANGED', 'The volume engine changed.');
+      if (await engine.identify('fresh') !== identity) throw new RunError('ENGINE_CHANGED', 'The volume engine changed.');
       const { name, marks } = volumeIntent(record);
       await engine.remove('volume', name, { id: name, labels: marks, stamp: record.stamp });
       if (await engine.inspect('volume', name) !== null) throw new RunError('REMOVE_FAILED', 'Volume removal is unconfirmed.');

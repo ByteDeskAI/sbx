@@ -25,7 +25,7 @@ interface Exit { code: number | null; stderr: string; result: unknown }
 interface Reply { status: number | undefined; headers: IncomingHttpHeaders; body: string }
 type Prepare = (base: string, tree: string) => Promise<Buffer | void>;
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name: string) => '${' + name + '}';
 const web = {
   run: 'native', workload: {}, argv: [process.execPath, 'serve.cjs'], endpoint: { port: 'auto' },
