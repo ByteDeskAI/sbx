@@ -54,7 +54,7 @@ export interface Current {
   exports?: PrivateOutput;
   settings?: Record<string, string>;
 }
-export interface SeedReport { seed: number; tables: {schema: string; table: string; status: string; constraint?: string}[] }
+import type { Report as SeedReport } from '../../seed/contracts.ts';
 export interface JobState { status: string; at?: number; reason?: string; exitCode?: number | null | undefined }
 export interface Generation { generation: string; pid?: number | undefined; id?: string | undefined }
 interface Summary {

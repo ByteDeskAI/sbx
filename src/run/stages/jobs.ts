@@ -1,5 +1,5 @@
 import type { Execute } from '../../seed/client.ts';
-import type { SeedReport } from './contracts.ts';
+import type { Report as SeedReport } from '../../seed/contracts.ts';
 import type { Context, Workload, Current } from './contracts.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { seedDatabase } from '../../seed/index.ts';
