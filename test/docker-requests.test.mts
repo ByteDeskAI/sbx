@@ -366,6 +366,8 @@ async function responseFixture(t: TestContext) {
     peer.end(Buffer.concat([Buffer.from('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n'), stream.bytes]));
   });
   await new Promise<void>(resolve => server.listen(socket, resolve));
+  let connections = 0;
+  server.on('connection', () => { connections++; });
   const api = dockerBackend(socket);
   t.after(() => {
     api.close();
@@ -373,7 +375,7 @@ async function responseFixture(t: TestContext) {
   });
   const respond = (path: string, value: EngineReply['value'], status = 200) => { routes.set(path, { value, status }); };
   respond('/containers/json', [{ Id: id, State: 'running', Labels: expected.labels, Ports: null }]);
-  return { api, calls, deletes, respond, id, expected, execId, stream };
+  return { api, calls, deletes, respond, id, expected, execId, stream, connections: () => connections };
 }
 
 function frame(channel: number, text: string): Buffer {
@@ -383,6 +385,21 @@ function frame(channel: number, text: string): Buffer {
   header.writeUInt32BE(data.length, 4);
   return Buffer.concat([header, data]);
 }
+
+void test('a queued request fails without reconnecting after an oversized Docker response', { timeout: 15000 }, async t => {
+  const { api, respond, id, calls, connections } = await responseFixture(t);
+  respond('/containers/json', Buffer.alloc(2 * 1024 * 1024 + 1));
+  const oversized = api.inspect('container', id);
+  const queued = api.inspect('container', id);
+  await Promise.all([
+    assert.rejects(oversized, { code: 'ENGINE_RESPONSE' }),
+    assert.rejects(queued, { code: 'ENGINE_UNAVAILABLE' }),
+    assert.rejects(api.inspect('container', id), { code: 'ENGINE_UNAVAILABLE' }),
+  ]);
+  await assert.rejects(api.inspect('container', id), { code: 'ENGINE_UNAVAILABLE' });
+  assert.equal(connections(), 1);
+  assert.deepEqual(calls, ['/containers/json']);
+});
 
 void test('Docker reads framed logs and refuses inconsistent state or a replacement identity', async t => {
   const { api, respond, id, expected } = await responseFixture(t);
