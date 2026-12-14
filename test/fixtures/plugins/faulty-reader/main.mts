@@ -11,7 +11,10 @@ type Reply = { id: Id; result: object } | { id: Id; error: { code: number; messa
 const send = (msg: Reply | { id: number; method: string; params: object }) => write(JSON.stringify({ jsonrpc: '2.0', ...msg }));
 const row = { id: 'web', role: 'service', argv: ['serve'], location: { file: 'Procfile', line: 1 } };
 
+let reads = 0;
 const faults: Record<string, (id: Id) => void> = {
+  refuse: (id) => send({ id, error: { code: -32602, message: 'Empty input' } }),
+  changing: (id) => send({ id, result: { workloads: ++reads === 1 ? [row] : [] } }),
   garbage: () => write('this is not JSON'),
   oversize: (id) => send({ id, result: { workloads: [{ ...row, argv: ['x'.repeat(64 * 1024)] }] } }),
   schema: (id) => send({ id, result: { workloads: [{ ...row, privileged: true }] } }),
@@ -47,5 +50,6 @@ createInterface({ input: process.stdin }).on('line', (line: string) => {
     return send({ id, result: { protocolVersion: mode === 'version' ? 2 : 1, name, methods: mode === 'methods' ? [] : ['read'] } });
   }
   if (method === 'read') return (faults[mode] ?? ((to) => send({ id: to, result: { workloads: [row] } })))(id);
+  if (mode === 'accept-unknown') return send({ id, result: {} });
   return send({ id, error: { code: -32601, message: 'Unknown method' } });
 });
