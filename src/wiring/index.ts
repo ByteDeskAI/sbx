@@ -9,7 +9,7 @@ import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
 import { evidenceRegistry, runtimeRegistry } from '../plugins/runtime.ts';
 import { isLocated, meets, reopenProvider, requireLocal, requiredCapabilities, runtimeProviders } from '../run/providers.js';
-import { executableIdentity } from '../trust/identity.js';
+import { executableIdentity } from '../trust/identity.ts';
 import { readTree } from '../tree.ts';
 import { machineSettings, optionErrors, readSettings, schemaLocation } from './settings.ts';
 
@@ -215,13 +215,9 @@ export async function pinExecutables({ registry, root }: Wire.Wiring,
     if (typeof options[key] !== 'string') {
       fail('PROVIDER_EXECUTABLE', `The ${type} provider "${name}" needs "${key}": an absolute path to the program.`, location);
     }
-    const identity: unknown = await executableIdentity(options[key], 'PROVIDER_EXECUTABLE', (real: string) => {
+    const identity = await executableIdentity(options[key], 'PROVIDER_EXECUTABLE', (real: string) => {
       if (isWithin(root, real)) fail('PROVIDER_EXECUTABLE', `The "${key}" of a provider must live outside the tree.`, location);
     }, location);
-    if (!identity || typeof identity !== 'object' || !('path' in identity) || typeof identity.path !== 'string' ||
-        !('sha256' in identity) || typeof identity.sha256 !== 'string') {
-      fail('PROVIDER_EXECUTABLE', 'Missing executable identity.', location);
-    }
     pins[key] = { path: identity.path, sha256: identity.sha256 };
   }
   return Object.keys(pins).length ? pins : undefined;

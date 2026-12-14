@@ -3,7 +3,7 @@ import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
 import { createRegistry } from '../providers/registry.ts';
 import { discoverHarnesses, invokeSpiAgent, listInvocationTargets } from '../spi/contracts.ts';
-import { executableIdentity } from '../trust/identity.js';
+import { executableIdentity } from '../trust/identity.ts';
 import { readSettings } from '../wiring/settings.ts';
 import { promptAgent } from './acp.js';
 

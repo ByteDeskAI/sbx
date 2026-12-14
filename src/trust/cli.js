@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline';
 import { defaultGrantStore } from '../stores.js';
 import { resolveProviders } from '../wiring/index.ts';
 import { checkTrust, enrollTrust, reviewTrust, revokeTrust } from './index.js';
-import { deny } from './identity.js';
+import { deny } from './identity.ts';
 
 async function operatorInput(prompt) {
   if (!process.stdin.isTTY) deny('TRUST_OPERATOR_REQUIRED', 'Grant changes require an operator terminal.');
