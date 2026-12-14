@@ -1,4 +1,4 @@
-import { newIdentity } from '../src/domain/identity.ts';
+import { inertRun } from './fixtures/inert-run.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,6 @@ import schema from '../schema/plan-v1.json' with { type: 'json' };
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { runtimeValues } from '../src/run/values.ts';
-import type { Run } from '../src/run/controller.ts';
 import { containerLauncher, validateContainer } from '../src/run/containers.ts';
 import { runtimeProviders, supports } from '../src/run/providers.ts';
 import { checkCapabilities } from '../src/wiring/index.ts';
@@ -72,12 +71,7 @@ void test('persistent mounts survive plan reporting and cannot enter the run all
   assert.ok(workload);
   assert.throws(() => validateContainer(workload, undefined), refusal);
   const unexpected = (): never => assert.fail('Unqualified storage must fail before effects');
-  const run: Run = {
-    id: newIdentity('run'), generation: newIdentity('generation'), expiresAt: null, logPath: '', workPath: '',
-    emit: unexpected, saveIdentities: unexpected, stopRequested: unexpected, update: unexpected,
-    inspectResource: unexpected, resources: unexpected, pinEngine: unexpected, attachVolume: unexpected,
-    create: unexpected, startContainer: unexpected, recordProcess: unexpected, retireProcess: unexpected,
-  };
+  const run = inertRun(unexpected);
   const values = runtimeValues(plan, new Map(), new Map());
   const engine = { type: 'unsupported', image: unexpected };
   await assert.rejects(containerLauncher(run, engine, values).start(workload), refusal);

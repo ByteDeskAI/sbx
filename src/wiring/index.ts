@@ -293,7 +293,7 @@ export function asProcesses(runtime: Wire.Opened): Wire.Processes {
 }
 
 /** Fails with `PROVIDER_CAPABILITY` when the plan needs something a bound provider type cannot do. */
-export function checkCapabilities(plan: Wire.CapabilityPlan, bound: Wire.Bindings): void {
+export function checkCapabilities(plan: Wire.CapabilityPlan, bound: Wire.CapabilityBindings): void {
   const needs: { capability: string; workload: string; port: Wire.Port; alternatives?: string[] }[] = [
     ...requiredCapabilities(plan).map((need) => ({ ...need, port: 'runtime' as const })),
     ...(plan.capabilities?.native ?? []).slice(0, 1)

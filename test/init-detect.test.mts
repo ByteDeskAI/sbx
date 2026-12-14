@@ -1,10 +1,24 @@
+import type { RuntimeFactory } from '../src/plugins/runtime-port.ts';
+import { runtimeProviders } from '../src/run/providers.ts';
+import type { Kind, Tier } from '../src/detect/facts.ts';
+import type { Proposal, Decision } from '../src/detect/proposal.ts';
+import { executableIdentity } from '../src/trust/identity.ts';
+import { DiscoveryError } from '../src/errors.ts';
+type Scan = NonNullable<Parameters<typeof scanMachine>[0]>;
+const choice = (decision: Decision) => {
+  assert.ok(!('candidates' in decision));
+  return decision;
+};
+import type { TestContext } from 'node:test';
+import type { Machine } from '../src/detect/machine.ts';
+import { present, field, json, objectField, listField } from './json.mts';
 import assert from 'node:assert/strict';
 import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import first from '../schema/sandbox-v1alpha1.json' with { type: 'json' };
 import second from '../schema/sandbox-v1alpha2.json' with { type: 'json' };
@@ -28,16 +42,16 @@ import { FakeEngine } from './conformance/fakes.ts';
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures');
-const ref = (name) => '$' + '{' + name + '}';
+const ref = (name: string) => '$' + '{' + name + '}';
 const marker = 'tripwire-value-51c0de';
 
-async function temporary(t) {
+async function temporary(t: TestContext) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'sbx-init-detect-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
 }
 
-async function treeOf(t, files, base) {
+async function treeOf(t: TestContext, files: Record<string, string>, base?: string) {
   const tree = join(await temporary(t), 'tree');
   await mkdir(tree);
   if (base) await cp(join(fixtures, 'detect', base), tree, { recursive: true });
@@ -49,23 +63,23 @@ async function treeOf(t, files, base) {
 }
 
 // A machine with Docker running, Node 20.11 on PATH and the two service images already local.
-const engine = { port: 'runtime', instance: 'docker', type: 'docker', status: 'ready', capabilities: ['containers', 'images', 'mount'] };
-const node = (version) => ({ node: { path: '/opt/tools/bin/node', version } });
-const machineOf = (changes = {}) => ({
+const engine: Machine['engines'][number] = { port: 'runtime', instance: 'docker', type: 'docker', status: 'ready', capabilities: ['containers', 'images', 'mount'] };
+const node = (version: string) => ({ node: { path: '/opt/tools/bin/node', version } });
+const machineOf = (changes: Partial<Machine> = {}): Machine => ({
   version: 1, engines: [engine], runtimes: node('20.11.1'), managers: {}, images: ['postgres:16', 'redis:7'], ...changes,
 });
-const propose = (tree, changes, options = {}) => {
-  const calls = [];
-  const scan = async (request) => (calls.push(request), machineOf(changes));
+const propose = (tree: string, changes: Partial<Machine> = {}, options: Partial<Parameters<typeof proposeOverlay>[0]> = {}) => {
+  const calls: Scan[] = [];
+  const scan = async (request: Scan = {}) => (calls.push(request), machineOf(changes));
   return proposeOverlay({ tree, envTemplates: true, scan, ...options }).then((result) => ({ ...result, calls }));
 };
-const worked = (t, files = {}) => treeOf(t, {
+const worked = (t: TestContext, files: Record<string, string> = {}) => treeOf(t, {
   '.env.example': `DATABASE_URL=${marker}\nREDIS_URL=\nSTRIPE_SECRET_KEY=${marker}\n`, ...files,
 }, 'worked');
-const codes = ({ decisions }) => decisions.map(({ code }) => code);
-const rules = ({ matching }) => Object.fromEntries(matching.map(({ item, rule }) => [item, rule]));
-const raw = (kind, fields, tier, detector, file, line = 1) => ({ ...fact(kind, fields, { path: file }, line), tier, detector });
-const version = (value, tier, detector, file) => raw('runtime-version', { runtime: 'node', version: value }, tier, detector, file);
+const codes = ({ decisions }: Proposal) => decisions.map(({ code }) => code);
+const rules = ({ matching }: Proposal) => Object.fromEntries(matching.map(({ item, rule }) => [item, rule]));
+const raw = <K extends Kind>(kind: K, fields: Parameters<typeof fact<K>>[1], tier: Tier, detector: string, file: string, line = 1) => ({ ...fact(kind, fields, { path: file }, line), tier, detector });
+const version = (value: string, tier: Tier, detector: string, file: string) => raw('runtime-version', { runtime: 'node', version: value }, tier, detector, file);
 
 const workedDraft = `# Drafted by sbx init --detect from the files named below. Nothing was run.
 # Review every line. A line marked REVIEW is a guess. Then run trust review and enroll.
@@ -106,7 +120,7 @@ environment:
   # DECISION NEEDED: STRIPE_SECRET_KEY (from .env.example). Choose drop, or bind to a fake.
 `;
 
-test('runtime versions that continue each other, or satisfy a range, agree, and the most specific one is kept', () => {
+void test('runtime versions that continue each other, or satisfy a range, agree, and the most specific one is kept', () => {
   assert.equal(reconcileVersions(['20', '20.11.1']), '20.11.1');
   assert.equal(reconcileVersions(['3.12.4', '3.12', '3']), '3.12.4');
   assert.equal(reconcileVersions(['>=20', '20.11']), '20.11');
@@ -123,7 +137,7 @@ test('runtime versions that continue each other, or satisfy a range, agree, and 
     satisfies('3.12.4', '3.12'), satisfies('3.11.9', '3.12')], [true, true, false, true, true, false]);
 });
 
-test('merge keeps the most specific agreeing runtime version with all of its evidence, and still raises real conflicts', () => {
+void test('merge keeps the most specific agreeing runtime version with all of its evidence, and still raises real conflicts', () => {
   const facts = [
     version('20', 'configured', 'runtime-versions', '.nvmrc'), version('20.11.1', 'configured', 'runtime-versions', '.tool-versions'),
     version('>=20', 'configured', 'plug-in', 'engines.json'), version('20.11', 'inferred', 'lockfile-hints', 'package-lock.json'),
@@ -131,18 +145,19 @@ test('merge keeps the most specific agreeing runtime version with all of its evi
   ];
   for (const order of [facts, [...facts].reverse()]) {
     const { facts: [merged], decisions } = mergeFacts(order);
+    assert.ok(merged);
     assert.deepEqual(decisions, []);
     assert.deepEqual([merged.version, merged.tier, merged.conflicts], ['20.11.1', 'configured', undefined]);
     assert.deepEqual(merged.evidence.map(({ file }) => file), ['.nvmrc', '.tool-versions', 'engines.json']);
     // A lower fact that the kept version continues agrees with it. One that names another version does not.
     assert.deepEqual(merged.overridden.map(({ version: value, agrees }) => [value, agrees]), [['20.11', true], ['18', false]]);
   }
-  const python = [['3.12', '.python-version'], ['3.12.4', '.tool-versions']]
+  const python = ([['3.12', '.python-version'], ['3.12.4', '.tool-versions']] as const)
     .map(([value, file]) => raw('runtime-version', { runtime: 'python', version: value }, 'configured', 'runtime-versions', file));
-  assert.equal(mergeFacts(python).facts[0].version, '3.12.4');
+  assert.equal(mergeFacts(python).facts[0]?.version, '3.12.4');
 
-  const split = mergeFacts([facts[0], version('18', 'configured', 'github-actions-services', 'ci.yml')]);
-  assert.equal(split.facts[0].version, undefined);
+  const split = mergeFacts([present(facts[0]), version('18', 'configured', 'github-actions-services', 'ci.yml')]);
+  assert.equal(split.facts[0]?.version, undefined);
   assert.deepEqual(split.decisions.map(({ code, fields, candidates }) => [code, fields, candidates.map(({ version: value }) => value)]),
     [['DETECT_CONFLICT', ['version'], ['18', '20']]]);
   // Only runtime versions are reconciled. Two images of one service are still two choices.
@@ -151,7 +166,7 @@ test('merge keeps the most specific agreeing runtime version with all of its evi
   assert.deepEqual(images.decisions.map(({ code }) => code), ['DETECT_CONFLICT']);
 });
 
-test('the worked example drafts the overlay of the design, with evidence on every line, and it compiles to a plan', async (t) => {
+void test('the worked example drafts the overlay of the design, with evidence on every line, and it compiles to a plan', async (t) => {
   const tree = await worked(t);
   const result = await propose(tree);
   assert.equal(result.version, 1);
@@ -183,30 +198,31 @@ test('the worked example drafts the overlay of the design, with evidence on ever
     ['DATABASE_URL', 'environment', undefined, 'env-connection'], ['REDIS_URL', 'environment', undefined, 'env-connection'],
   ]);
   const [web, postgres] = result.matching;
+  assert.ok(web && postgres);
   assert.equal(web.why, 'web: native, because Node 20.11.1 is installed and .nvmrc asks for 20.');
   assert.deepEqual([web.facts, web.machine], [[{ file: 'package.json', line: 6, tier: 'configured' }], ['node 20.11.1 at /opt/tools/bin/node']]);
   assert.deepEqual([postgres.facts, postgres.machine],
     [[{ file: '.github/workflows/ci.yml', line: 14, tier: 'declared' }], ['postgres:16 is local on docker']]);
-  assert.deepEqual(result.decisions.map(({ code, item, kind }) => [code, item, kind]), [['DETECT_ENVIRONMENT', 'STRIPE_SECRET_KEY', 'environment']]);
+  assert.deepEqual(result.decisions.map(choice).map(({ code, item, kind }) => [code, item, kind]), [['DETECT_ENVIRONMENT', 'STRIPE_SECRET_KEY', 'environment']]);
   assert.deepEqual(result.unresolved, result.decisions);
   for (const { code } of result.decisions) assert.ok(decisionCodes.includes(code), code);
   // The scan was asked once, for the images the facts name and the runtime images of the fallback.
-  assert.deepEqual(result.calls.map(({ tree: root, repositories }) => [root, repositories.includes('postgres'), repositories.includes('redis'),
-    repositories.includes('node')]), [[tree, true, true, true]]);
+  assert.deepEqual(result.calls.map(({ tree: root, repositories }) => [root, repositories?.includes('postgres'), repositories?.includes('redis'),
+    repositories?.includes('node')]), [[tree, true, true, true]]);
 
   // The text and the data are one overlay.
   assert.deepEqual(result.overlay, toData(decodeYaml(result.draft, 'draft.yaml')));
-  assert.deepEqual(result.overlay.services.web, {
+  assert.deepEqual(field(result.overlay, 'services', 'web'), {
     run: 'native', argv: ['npm', 'run', 'dev', '--', '--port', ref('services.web.hostPort')], endpoint: { port: 'auto' },
     needs: ['migrate', 'redis'],
   });
-  assert.deepEqual(result.overlay.source, { kind: 'detected' });
+  assert.deepEqual(field(result.overlay, 'source'), { kind: 'detected' });
   // Every line that holds a choice from a file names the file, the line and the tier.
   const cited = result.draft.split('\n').filter((row) => /^\s+(?:run|stage): /.test(row) || /^\s+# (?:REVIEW: )?evidence/.test(row));
   assert.equal(cited.length, 7);
   for (const row of cited) assert.match(row, /# (?:REVIEW: )?evidence: \S+:\d+ \((?:declared|configured|inferred)\)/, row);
   // A guess is marked for review. A declared or configured choice is not.
-  assert.deepEqual(result.draft.split('\n').filter((row) => row.includes('REVIEW:')).map((row) => /evidence: (\S+)/.exec(row)[1]),
+  assert.deepEqual(result.draft.split('\n').filter((row) => row.includes('REVIEW:')).map((row) => /evidence: (\S+)/.exec(row)?.[1]),
     ['.env.example:1', '.env.example:2']);
 
   // Written, the overlay is found by the planner and compiles with no other input.
@@ -221,10 +237,10 @@ test('the worked example drafts the overlay of the design, with evidence on ever
     ['redis', 'container', 'long-running', 'redis:7', 'overlay'], ['migrate', 'native', 'job', undefined, 'job'],
   ]);
   assert.deepEqual(plan.jobs.map(({ id, stage, status }) => [id, stage, status]), [['migrate', 'beforeReady', 'planned']]);
-  const env = (id) => Object.fromEntries(plan.workloads.find((workload) => workload.id === id).environment.map(({ key, value }) => [key, value]));
+  const env = (id: string) => Object.fromEntries(present(plan.workloads.find((workload) => workload.id === id)).environment.map(({ key, value }) => [key, value]));
   assert.deepEqual(Object.keys(env('web')), ['DATABASE_URL', 'REDIS_URL']);
   assert.deepEqual(Object.keys(env('migrate')), ['DATABASE_URL', 'REDIS_URL']);
-  assert.deepEqual(env('postgres').POSTGRES_PASSWORD, {
+  assert.deepEqual(env('postgres')['POSTGRES_PASSWORD'], {
     kind: 'reference', path: 'generated.pg-password', namespace: 'generated', target: undefined, field: 'pg-password', phase: 'generated',
     type: 'string', domain: 'string',
   });
@@ -232,17 +248,18 @@ test('the worked example drafts the overlay of the design, with evidence on ever
   ajv.addSchema(planSchema);
   for (const [name, value] of [['compiled', plan], ['report', planReport(plan, true)]]) {
     const validate = ajv.getSchema(`${planSchema.$id}#/definitions/${name}`);
-    assert.ok(validate(JSON.parse(JSON.stringify(value))), `${name}: ${ajv.errorsText(validate.errors)}`);
+    assert.ok(validate);
+    assert.ok(validate(json(JSON.stringify(value))), `${name}: ${ajv.errorsText(validate.errors)}`);
   }
 
   // The plan was compiled from the overlay alone. Changing or removing the files detection read changes nothing.
   await rm(join(tree, '.nvmrc'));
   await rm(join(tree, '.github'), { recursive: true });
   await writeFile(join(tree, 'package.json'), '{"scripts": {"dev": "another-server"}}');
-  assert.deepEqual(JSON.parse(JSON.stringify(await compilePlan({ tree }))), JSON.parse(JSON.stringify(plan)));
+  assert.deepEqual(json(JSON.stringify(await compilePlan({ tree }))), json(JSON.stringify(plan)));
 });
 
-test('a generated value is absent from the plan, the report and the review, and is one fresh value in each run', async (t) => {
+void test('a generated value is absent from the plan, the report and the review, and is one fresh value in each run', async (t) => {
   const tree = await worked(t);
   await initDetected({ tree, envTemplates: true, scan: async () => machineOf() }, true);
   const plan = await compilePlan({ tree });
@@ -250,27 +267,28 @@ test('a generated value is absent from the plan, the report and the review, and 
   const endpoints = new Map([['postgres', [{ host: '127.0.0.1', port: 41001 }]], ['redis', [{ host: '127.0.0.1', port: 41002 }]],
     ['web', [{ host: '127.0.0.1', port: 41003 }]]]);
   const runs = [1, 2].map(() => runtimeValues(plan, workloads, endpoints));
-  const [password, other] = runs.map((values) => values.environment(workloads.get('postgres')).POSTGRES_PASSWORD);
+  const [password, other] = runs.map((values) => values.environment(present(workloads.get('postgres')))['POSTGRES_PASSWORD']);
+  assert.ok(password && other);
   assert.match(password, /^[a-f0-9]{48}$/);
   assert.notEqual(password, other);
-  const [values] = runs;
+  const values = present(runs[0]);
   // Present at run time, the same for the service and for everything that connects to it, and redacted from logs.
   for (const id of ['web', 'migrate']) {
-    assert.deepEqual(values.environment(workloads.get(id)), {
+    assert.deepEqual(values.environment(present(workloads.get(id))), {
       DATABASE_URL: `postgres://postgres:${password}@127.0.0.1:41001/postgres`, REDIS_URL: 'redis://127.0.0.1:41002',
     });
   }
-  assert.deepEqual(values.argv(workloads.get('web').argvData, workloads.get('web')), ['npm', 'run', 'dev', '--', '--port', '41003']);
+  assert.deepEqual(values.argv(present(workloads.get('web')).argvData, present(workloads.get('web'))), ['npm', 'run', 'dev', '--', '--port', '41003']);
   assert.deepEqual(values.secrets, [password]);
 
   // Tool identities for the review. The guard never runs these files.
   const base = dirname(tree);
-  const [grantStore, tools] = ['grants', 'tools'].map((name) => join(base, name));
+  const [grantStore, tools] = [join(base, 'grants'), join(base, 'tools')];
   await Promise.all([grantStore, tools].map((path) => mkdir(path, { mode: 0o700 })));
   for (const name of ['npm', 'npx']) await writeFile(join(tools, name), '#!/bin/sh\nexit 40\n', { mode: 0o700 });
   const review = await reviewTrust({ tree }, { launcher: bin, grantStore, executableDirs: [tools] });
-  assert.ok(review.capabilities.some(({ kind, id, scope }) => kind === 'environment' && id === 'postgres' && scope.key === 'POSTGRES_PASSWORD'));
-  assert.ok(!review.capabilities.some(({ kind, scope }) => kind === 'mount' && scope.kind === 'tree'));
+  assert.ok(review.capabilities.some(({ kind, id, scope }) => kind === 'environment' && id === 'postgres' && scope['key'] === 'POSTGRES_PASSWORD'));
+  assert.ok(!review.capabilities.some(({ kind, scope }) => kind === 'mount' && scope['kind'] === 'tree'));
   for (const text of [plan, planReport(plan, true), review].map((value) => JSON.stringify(value))) {
     for (const secret of [password, other]) assert.ok(!text.includes(secret));
     assert.doesNotMatch(text, /[a-f0-9]{48}(?![a-f0-9])(?<![a-f0-9]{49})/);
@@ -278,13 +296,15 @@ test('a generated value is absent from the plan, the report and the review, and 
   assert.ok(JSON.stringify(plan).includes('generated.pg-password'));
 
   // The run accepts the plan: the job and the app find their tools through the grant.
-  const executables = ['web', 'migrate'].map((id) => ({ id, phase: 'native', path: join(tools, id === 'web' ? 'npm' : 'npx') }));
+  const executables = await Promise.all(['web', 'migrate'].map(async id => ({
+    id, phase: 'native', ...await executableIdentity(join(tools, id === 'web' ? 'npm' : 'npx'), 'TRUST_EXECUTABLE', path => assert.equal(dirname(path), tools)),
+  })));
   const prepared = prepareRuntime(plan, executables, new FakeEngine());
   assert.deepEqual(prepared.order.map(({ id }) => id), ['postgres', 'redis', 'migrate', 'web']);
   assert.equal(prepared.mounts.size, 0);
 });
 
-test('init --detect --write creates a private file once and never replaces an overlay', async (t) => {
+void test('init --detect --write creates a private file once and never replaces an overlay', async (t) => {
   const tree = await worked(t);
   const scan = async () => machineOf();
   const first = await initDetected({ tree, scan }, true);
@@ -294,14 +314,14 @@ test('init --detect --write creates a private file once and never replaces an ov
   assert.equal((await stat(path)).mode & 0o777, 0o600);
   assert.equal((await stat(join(tree, '.sbx'))).mode & 0o077, 0);
   await assert.rejects(initDetected({ tree, envTemplates: true, scan }, true),
-    (error) => error.code === 'CONFIG_EXISTS' && error.location.file === '.sbx/sandbox.yaml');
+    (error) => error instanceof DiscoveryError && error.code === 'CONFIG_EXISTS' && error.location?.file === '.sbx/sandbox.yaml');
   assert.equal(await readFile(path, 'utf8'), saved);
   // Without --write nothing is touched, and the proposal is still given.
   assert.equal((await initDetected({ tree, scan }, false)).written, undefined);
 
   // Any overlay the tree already holds stops the write, wherever it is.
   const other = await worked(t, { 'sandbox.yaml': 'apiVersion: sandbox/v1alpha1\n' });
-  await assert.rejects(initDetected({ tree: other, scan }, true), (error) => error.code === 'CONFIG_EXISTS' && error.location.file === 'sandbox.yaml');
+  await assert.rejects(initDetected({ tree: other, scan }, true), (error) => error instanceof DiscoveryError && error.code === 'CONFIG_EXISTS' && error.location?.file === 'sandbox.yaml');
   assert.deepEqual((await readdir(other)).includes('.sbx'), false);
   // A link in place of the folder would send the file out of the tree.
   const linked = await worked(t);
@@ -318,7 +338,7 @@ test('init --detect --write creates a private file once and never replaces an ov
   assert.deepEqual((await readdir(dirname(dangling))).includes('elsewhere.yaml'), false);
 });
 
-test('no value of a secret reaches the proposal, the draft or the written overlay', async (t) => {
+void test('no value of a secret reaches the proposal, the draft or the written overlay', async (t) => {
   const tree = await worked(t, {
     '.env': `STRIPE_SECRET_KEY=${marker}\n`,
     '.env.example': `DATABASE_URL=postgres://app:${marker}@db.invalid/app\nSTRIPE_SECRET_KEY="${marker}"\nexport API_TOKEN=${marker}\n`,
@@ -331,7 +351,7 @@ test('no value of a secret reaches the proposal, the draft or the written overla
   const saved = await readFile(join(tree, '.sbx/sandbox.yaml'), 'utf8');
   for (const text of [JSON.stringify(result), saved]) assert.ok(!text.includes(marker));
   // Key names are kept. Each one without a safe binding is a decision, and none carries a value.
-  assert.deepEqual(result.decisions.map(({ code, item }) => [code, item]),
+  assert.deepEqual(result.decisions.map(choice).map(({ code, item }) => [code, item]),
     [['DETECT_ENVIRONMENT', 'API_TOKEN'], ['DETECT_ENVIRONMENT', 'STRIPE_SECRET_KEY']]);
   assert.match(saved, /POSTGRES_PASSWORD: "\$\{generated\.pg-password\}"/);
   assert.match(saved, /# DECISION NEEDED: API_TOKEN \(from \.env\.example\)\. Choose drop, or bind to a fake\./);
@@ -341,70 +361,70 @@ test('no value of a secret reaches the proposal, the draft or the written overla
   assert.deepEqual(closed.decisions, []);
 });
 
-test('the app runs natively only with the right runtime, and otherwise falls back or becomes a decision', async (t) => {
+void test('the app runs natively only with the right runtime, and otherwise falls back or becomes a decision', async (t) => {
   const tree = await worked(t);
   const old = await propose(tree, { runtimes: node('18.19.0') });
-  assert.deepEqual([rules(old).web, codes(old).includes('DETECT_RUNTIME_VERSION')], ['native-runtime', true]);
-  const decision = old.decisions.find(({ code }) => code === 'DETECT_RUNTIME_VERSION');
+  assert.deepEqual([rules(old)['web'], codes(old).includes('DETECT_RUNTIME_VERSION')], ['native-runtime', true]);
+  const decision = choice(present(old.decisions.find(({ code }) => code === 'DETECT_RUNTIME_VERSION')));
   assert.deepEqual([decision.item, decision.runtime, decision.wanted, decision.found], ['web', 'node', '20', '18.19.0']);
   assert.match(decision.message, /^Node 18\.19\.0 is installed and \.nvmrc asks for 20\. Install Node 20 or make node:20 local .* sbx installs nothing\.$/);
   assert.match(old.draft, /run: native +# evidence: package\.json:6 \(configured\); DECISION NEEDED: node 18\.19\.0 does not match \.nvmrc:1/);
-  assert.equal(old.matching[0].why, 'web: undecided, because Node 18.19.0 is installed and .nvmrc asks for 20.');
+  assert.equal(old.matching[0]?.why, 'web: undecided, because Node 18.19.0 is installed and .nvmrc asks for 20.');
 
   const missing = await propose(tree, { runtimes: {} });
-  assert.deepEqual(missing.decisions.filter(({ code }) => code.startsWith('DETECT_RUNTIME')).map(({ code, runtime, wanted }) => [code, runtime, wanted]),
+  assert.deepEqual(missing.decisions.filter(({ code }) => code.startsWith('DETECT_RUNTIME')).map(choice).map(({ code, runtime, wanted }) => [code, runtime, wanted]),
     [['DETECT_RUNTIME_MISSING', 'node', '20']]);
-  assert.deepEqual(missing.matching[0].machine, ['node is not on PATH']);
+  assert.deepEqual(missing.matching[0]?.machine, ['node is not on PATH']);
 
   // The runtime image is used only when it is already local and the engine can mount the tree.
   const fallback = await propose(tree, { runtimes: {}, images: ['postgres:16', 'redis:7', 'node:20'] });
-  assert.deepEqual([rules(fallback).web, fallback.matching[0].runner], ['runtime-image', 'container']);
-  assert.equal(fallback.matching[0].why, 'web: container node:20 with the tree mounted read-only, because Node is not installed.');
-  assert.deepEqual(fallback.overlay.services.web, {
+  assert.deepEqual([rules(fallback)['web'], fallback.matching[0]?.runner], ['runtime-image', 'container']);
+  assert.equal(fallback.matching[0]?.why, 'web: container node:20 with the tree mounted read-only, because Node is not installed.');
+  assert.deepEqual(field(fallback.overlay, 'services', 'web'), {
     run: 'container', image: 'node:20', mount: { path: '.', target: '/workspace' },
     argv: ['npm', 'run', 'dev', '--', '--port', '3000', '--hostname', '0.0.0.0'], endpoint: { port: 3000 }, needs: ['postgres', 'redis'],
   });
   // It is never silent: the mount is a decision, the line is marked, and the job has no runner to share.
   assert.deepEqual(codes(fallback), ['DETECT_MOUNT', 'DETECT_JOB', 'DETECT_ENVIRONMENT']);
-  assert.match(fallback.decisions[0].message, /mounted read-only at \/workspace\. The container can read every file there\./);
+  assert.match(present(fallback.decisions[0]).message, /mounted read-only at \/workspace\. The container can read every file there\./);
   assert.match(fallback.draft, /mount: \{path: "\.", target: \/workspace\} +# REVIEW: gives the container this directory of the tree, read-only/);
   assert.match(fallback.draft, /DATABASE_URL: "postgres:\/\/postgres:\$\{generated\.pg-password\}@\$\{services\.postgres\.host\}:\$\{services\.postgres\.port\}\/postgres"/);
-  assert.equal(fallback.overlay.jobs, undefined);
+  assert.equal(objectField(fallback.overlay)['jobs'], undefined);
   for (const changes of [
     { runtimes: {}, images: ['postgres:16', 'redis:7', 'node:22'] },
     { runtimes: {}, images: ['node:20'], engines: [{ ...engine, capabilities: ['containers', 'images'] }] },
-    { runtimes: {}, images: [], engines: [{ ...engine, status: 'missing', code: 'ENGINE_SOCKET_REQUIRED' }] },
+    { runtimes: {}, images: [], engines: [{ ...engine, status: 'missing' as const, code: 'ENGINE_SOCKET_REQUIRED' }] },
   ]) {
     const result = await propose(tree, changes);
     assert.ok(codes(result).includes('DETECT_RUNTIME_MISSING') && !codes(result).includes('DETECT_MOUNT'), JSON.stringify(changes));
-    assert.equal(result.overlay.services.web.mount, undefined);
+    assert.equal(objectField(result.overlay, 'services', 'web')['mount'], undefined);
   }
 });
 
-test('a backing service runs from its recipe at the named version, the nearest local one, or becomes a decision', async (t) => {
+void test('a backing service runs from its recipe at the named version, the nearest local one, or becomes a decision', async (t) => {
   const tree = await worked(t);
   const nearest = await propose(tree, { images: ['postgres:14', 'postgres:15.4', 'postgres:18-alpine', 'docker.io/library/redis:7'] });
-  assert.deepEqual([rules(nearest).postgres, rules(nearest).redis], ['service-nearest', 'service-recipe']);
-  assert.equal(nearest.overlay.services.postgres.image, 'postgres:15.4');
-  assert.deepEqual(nearest.decisions.filter(({ code }) => code !== 'DETECT_ENVIRONMENT').map(({ code, item, wanted, nearest: image }) =>
+  assert.deepEqual([rules(nearest)['postgres'], rules(nearest)['redis']], ['service-nearest', 'service-recipe']);
+  assert.equal(field(nearest.overlay, 'services', 'postgres', 'image'), 'postgres:15.4');
+  assert.deepEqual(nearest.decisions.filter(({ code }) => code !== 'DETECT_ENVIRONMENT').map(choice).map(({ code, item, wanted, nearest: image }) =>
     [code, item, wanted, image]), [['DETECT_VERSION_NEAREST', 'postgres', 'postgres:16', 'postgres:15.4']]);
   assert.match(nearest.draft, /DECISION NEEDED: postgres:16 is not local, this is the nearest\n +image: postgres:15\.4/);
 
   const absent = await propose(tree, { images: ['redis:7'] });
-  assert.deepEqual(absent.decisions.filter(({ code }) => code !== 'DETECT_ENVIRONMENT').map(({ code, item, image }) => [code, item, image]),
+  assert.deepEqual(absent.decisions.filter(({ code }) => code !== 'DETECT_ENVIRONMENT').map(choice).map(({ code, item, image }) => [code, item, image]),
     [['DETECT_IMAGE_NOT_LOCAL', 'postgres', 'postgres:16']]);
-  assert.match(absent.decisions[0].message, /sbx never pulls an image/);
+  assert.match(present(absent.decisions[0]).message, /sbx never pulls an image/);
   // The proposal is still drafted in full, for a person to settle.
-  assert.equal(absent.overlay.services.postgres.image, 'postgres:16');
+  assert.equal(field(absent.overlay, 'services', 'postgres', 'image'), 'postgres:16');
 
   const unbound = await propose(tree, { images: [], engines: [{ port: 'runtime', type: 'docker', status: 'missing', code: 'ENGINE_SOCKET_REQUIRED' }] });
-  assert.deepEqual(unbound.decisions.filter(({ code }) => code === 'PROVIDER_UNBOUND').map(({ items, engine: type, reason }) => [items, type, reason]),
+  assert.deepEqual(unbound.decisions.filter(({ code }) => code === 'PROVIDER_UNBOUND').map(choice).map(({ items, engine: type, reason }) => [items, type, reason]),
     [[['postgres', 'redis'], 'docker', 'ENGINE_SOCKET_REQUIRED']]);
-  assert.match(unbound.decisions.find(({ code }) => code === 'PROVIDER_UNBOUND').message, /Set up docker: pass --docker-socket/);
+  assert.match(present(unbound.decisions.find(({ code }) => code === 'PROVIDER_UNBOUND')).message, /Set up docker: pass --docker-socket/);
   assert.ok(!codes(unbound).includes('DETECT_IMAGE_NOT_LOCAL'));
 });
 
-test('other needs: an image no recipe knows, an outside API, a shell command, a job with no command and an ambiguous key', async (t) => {
+void test('other needs: an image no recipe knows, an outside API, a shell command, a job with no command and an ambiguous key', async (t) => {
   const tree = await treeOf(t, {
     'package.json': JSON.stringify({ scripts: { start: 'node server.js' }, dependencies: { '@aws-sdk/client-s3': '3', mongodb: '6', mysql2: '3' } }, null, 2),
     '.github/workflows/ci.yml': 'jobs:\n  test:\n    services:\n      mongo:\n        image: mongo:7\n',
@@ -413,19 +433,19 @@ test('other needs: an image no recipe knows, an outside API, a shell command, a 
   });
   const result = await propose(tree, { runtimes: node('22.3.0'), images: ['mongo:7', 'mysql:8.4'] });
   assert.deepEqual(rules(result), { web: 'native-runtime', mongo: 'service-image', mysql: 'service-nearest', MONGO_URL: 'env-connection' });
-  assert.deepEqual(result.decisions.map(({ code, item }) => [code, item]), [
+  assert.deepEqual(result.decisions.map(choice).map(({ code, item }) => [code, item]), [
     ['DETECT_VERSION_NEAREST', 'mysql'], ['DETECT_EXTERNAL_API', 's3'], ['DETECT_JOB', 'migrate'],
     ['DETECT_ENVIRONMENT', 'DATABASE_URL'], ['DETECT_ENVIRONMENT', 'PORT'],
   ]);
-  assert.match(result.decisions[3].message, /^DATABASE_URL \(from \.env\.example\) could mean mongo or mysql\. Choose one\.$/);
+  assert.match(present(result.decisions[3]).message, /^DATABASE_URL \(from \.env\.example\) could mean mongo or mysql\. Choose one\.$/);
   // No file names the version, so the runtime is taken as it is. No framework names a port flag, so PORT is suggested.
-  assert.equal(result.matching[0].why, 'web: native, because Node 22.3.0 is installed and the repo names no version.');
-  assert.deepEqual(result.overlay.services, {
+  assert.equal(result.matching[0]?.why, 'web: native, because Node 22.3.0 is installed and the repo names no version.');
+  assert.deepEqual(field(result.overlay, 'services'), {
     web: { run: 'native', argv: ['npm', 'run', 'start'], endpoint: { port: 'auto' }, needs: ['mongo', 'mysql'] },
     mongo: { run: 'container', image: 'mongo:7', endpoint: { port: 27017 } },
     mysql: { run: 'container', image: 'mysql:8.4', endpoint: { port: 3306 } },
   });
-  assert.deepEqual(result.overlay.environment, [
+  assert.deepEqual(field(result.overlay, 'environment'), [
     { services: ['web'], bind: { MONGO_URL: `mongodb://127.0.0.1:${ref('services.mongo.hostPort')}`, PORT: ref('services.web.hostPort') } },
     { services: ['mysql'], bind: { MYSQL_ROOT_PASSWORD: ref('generated.mysql-password') } },
   ]);
@@ -439,13 +459,13 @@ test('other needs: an image no recipe knows, an outside API, a shell command, a 
   const shell = await treeOf(t, { Procfile: 'web: bundle exec rails s -p $PORT && echo done\n', 'compose.yaml':
     'services:\n  api:\n    image: example.invalid/api:1\n' });
   const hard = await propose(shell, { images: [] });
-  assert.deepEqual(hard.decisions.map(({ code, item }) => [code, item]), [['DETECT_IMAGE_NOT_LOCAL', 'api'], ['DETECT_COMMAND', 'web']]);
-  assert.deepEqual([rules(hard), hard.overlay.services], [{ api: 'declared-image' }, { api: { run: 'container', image: 'example.invalid/api:1' } }]);
+  assert.deepEqual(hard.decisions.map(choice).map(({ code, item }) => [code, item]), [['DETECT_IMAGE_NOT_LOCAL', 'api'], ['DETECT_COMMAND', 'web']]);
+  assert.deepEqual([rules(hard), field(hard.overlay, 'services')], [{ api: 'declared-image' }, { api: { run: 'container', image: 'example.invalid/api:1' } }]);
   assert.deepEqual([argvOf('npm run dev'), argvOf('a && b'), argvOf('echo $HOME'), argvOf('x; y'), argvOf(''), argvOf('a "b c"')],
     [['npm', 'run', 'dev'], undefined, undefined, undefined, undefined, undefined]);
 });
 
-test('--app drafts one app of a monorepo, and without it the choice stays open', async (t) => {
+void test('--app drafts one app of a monorepo, and without it the choice stays open', async (t) => {
   const files = {
     'apps/shop/package.json': JSON.stringify({ scripts: { dev: 'vite' }, devDependencies: { vite: '5' } }, null, 2),
     'apps/shop/.nvmrc': '20\n', 'apps/shop/.env.example': 'REDIS_URL=\n',
@@ -454,21 +474,24 @@ test('--app drafts one app of a monorepo, and without it the choice stays open',
   };
   const tree = await treeOf(t, files);
   const open = await propose(tree);
-  assert.deepEqual(open.decisions.filter(({ kind }) => kind === 'app').map(({ code, candidates }) => [code, candidates.map(({ path }) => path)]),
+  assert.deepEqual(open.decisions.filter(decision => 'candidates' in decision && decision.kind === 'app').map(decision => {
+    assert.ok('candidates' in decision);
+    return [decision.code, decision.candidates.map(({ path }) => path)];
+  }),
     [['DETECT_CONFLICT', ['apps/desk', 'apps/shop']]]);
   const chosen = await propose(tree, {}, { app: 'apps/shop' });
   assert.deepEqual([chosen.app, chosen.decisions], ['apps/shop', []]);
-  assert.deepEqual(chosen.overlay.services.web, {
+  assert.deepEqual(field(chosen.overlay, 'services', 'web'), {
     run: 'native', argv: ['npm', 'run', 'dev', '--', '--port', ref('services.web.hostPort')], cwd: 'apps/shop', endpoint: { port: 'auto' },
     needs: ['redis'],
   });
-  assert.deepEqual(chosen.overlay.environment, [{ services: ['web'], bind: { REDIS_URL: `redis://127.0.0.1:${ref('services.redis.hostPort')}` } }]);
+  assert.deepEqual(field(chosen.overlay, 'environment'), [{ services: ['web'], bind: { REDIS_URL: `redis://127.0.0.1:${ref('services.redis.hostPort')}` } }]);
   await initDetected({ tree, app: 'apps/shop', envTemplates: true, scan: async () => machineOf() }, true);
-  assert.equal((await compilePlan({ tree })).workloads.find(({ id }) => id === 'web').cwd, 'apps/shop');
+  assert.equal((await compilePlan({ tree })).workloads.find(({ id }) => id === 'web')?.cwd, 'apps/shop');
   await assert.rejects(propose(tree, {}, { app: '../outside' }), { code: 'PATH_OUTSIDE_TREE' });
 });
 
-test('the machine scan never runs anything from the tree, and asks each tool only for its version', async (t) => {
+void test('the machine scan never runs anything from the tree, and asks each tool only for its version', async (t) => {
   const tree = await worked(t);
   const base = dirname(tree);
   const fired = join(base, 'fired');
@@ -479,7 +502,7 @@ test('the machine scan never runs anything from the tree, and asks each tool onl
     for (const name of ['node', 'npm', 'python3', 'go']) await writeFile(join(tree, directory, name), trap, { mode: 0o755 });
   }
   // Outside the tree: a folder that is a link into it, a folder whose tool is a link into it, and one real tool.
-  const [alias, linked, real, configHome] = ['alias', 'linked', 'real', 'config'].map((name) => join(base, name));
+  const [alias, linked, real, configHome] = [join(base, 'alias'), join(base, 'linked'), join(base, 'real'), join(base, 'config')];
   await symlink(join(tree, 'bin'), alias);
   await Promise.all([linked, real, configHome].map((path) => mkdir(path)));
   await symlink(join(tree, 'bin/node'), join(linked, 'node'));
@@ -504,44 +527,50 @@ test('the machine scan never runs anything from the tree, and asks each tool onl
   await assert.rejects(stat(fired), { code: 'ENOENT' });
 
   // With a recording runner: fixed names, fixed arguments, a path that is never in the tree.
-  const asked = [];
-  const run = async (path, args, directories) => (asked.push([path, args, directories]), 'tool 1.2.3\n');
+  const asked: Parameters<NonNullable<Scan['run']>>[] = [];
+  const run: NonNullable<Scan['run']> = async (path, args, directories) => (asked.push([path, args, directories]), 'tool 1.2.3\n');
   const full = await scanMachine({ tree, env: { PATH }, wiring: { configHome }, run });
   assert.deepEqual(asked, [[join(real, 'node'), ['--version'], [linked, real]]]);
   assert.deepEqual(full.runtimes, { node: { path: join(real, 'node'), version: '1.2.3' } });
   for (const { names, args } of [...Object.values(runtimeTools), ...Object.values(managerTools)]) {
-    assert.ok(names.every((name) => /^[a-z0-9]+$/.test(name)) && args.length === 1 && ['--version', 'version'].includes(args[0]));
+    assert.ok(names.every((name) => /^[a-z0-9]+$/.test(name)) && args.length === 1 && ['--version', 'version'].includes(present(args[0])));
   }
   await assert.rejects(stat(fired), { code: 'ENOENT' });
 
   // A proposal built from a given machine runs nothing at all.
-  const env = process.env.PATH;
-  process.env.PATH = PATH;
-  t.after(() => { process.env.PATH = env; });
+  const env = process.env['PATH'];
+  process.env['PATH'] = PATH;
+  t.after(() => { process.env['PATH'] = env; });
   const result = await propose(tree, { runtimes: {} });
-  process.env.PATH = env;
+  process.env['PATH'] = env;
   assert.equal(result.calls.length, 1);
   await assert.rejects(stat(fired), { code: 'ENOENT' });
 });
 
-test('the scan asks a ready engine who it is and which images it holds, and creates nothing', async (t) => {
+void test('the scan asks a ready engine who it is and which images it holds, and creates nothing', async (t) => {
   const tree = await worked(t);
   const configHome = join(dirname(tree), 'config');
   await mkdir(join(configHome, 'sbx'), { recursive: true });
   await writeFile(join(configHome, 'sbx/config.yaml'), 'apiVersion: sbx.config/v1alpha1\nproviders:\n  desk: {type: fake}\nbindings:\n  runtime: desk\n');
-  const engines = [];
-  const open = (change) => () => {
-    const opened = new FakeEngine();
-    opened.images = async () => ['postgres:16', 'postgres:15', 'docker.io/library/redis:7', 'example.invalid/other:1', 'postgres:16'];
+  const engines: FakeEngine[] = [];
+  type Change = (opened: FakeEngine) => void;
+  const open = (change?: Change) => () => {
+    const opened = Object.assign(new FakeEngine(), { images: async () => ['postgres:16', 'postgres:15', 'docker.io/library/redis:7', 'example.invalid/other:1', 'postgres:16'] });
     opened.close = () => opened.calls.push('close');
     change?.(opened);
     engines.push(opened);
-    return opened;
+    const unexpected = (): never => assert.fail('scan attempted a runtime operation');
+    return {
+      type: opened.type, capabilities: () => opened.capabilities(), identify: () => opened.identify(),
+      images: opened.images, close: () => opened.close(), image: unexpected, plan: unexpected,
+      create: unexpected, inspect: unexpected, find: unexpected, start: unexpected, state: unexpected,
+      exec: unexpected, logs: unexpected, remove: unexpected,
+    };
   };
-  const registryOf = (change) => {
-    const registry = createRegistry('runtime', ['open']);
+  const registryOf = (change?: Change) => {
+    const registry = createRegistry<RuntimeFactory>('runtime', ['open']);
     registry.register({ type: 'fake', workloads: 'container', capabilities: ['containers', 'images'], open: open(change) });
-    registry.register({ type: 'native', workloads: 'native', capabilities: ['processes'], open: () => ({ type: 'native' }) });
+    registry.register(runtimeProviders.get('native'));
     return registry;
   };
   const registry = registryOf();
@@ -551,40 +580,39 @@ test('the scan asks a ready engine who it is and which images it holds, and crea
     port: 'runtime', instance: 'desk', type: 'fake', capabilities: ['containers', 'images'], status: 'ready', identity: 'fake:engine-one',
   }]);
   assert.deepEqual(machine.images, ['docker.io/library/redis:7', 'postgres:15', 'postgres:16']);
-  assert.deepEqual([engines.length, engines[0].calls, engines[0].mutations, engines[0].objects.size], [1, ['identify', 'close'], [], 0]);
+  assert.deepEqual([engines.length, engines[0]?.calls, engines[0]?.mutations, engines[0]?.objects.size], [1, ['identify', 'close'], [], 0]);
   // An engine that does not answer is reported, with its code, and is still closed.
   const offline = registryOf((opened) => {
     opened.identify = async () => { throw new RunError('ENGINE_UNAVAILABLE', 'The engine did not answer.'); };
   });
   const down = await scanMachine({ tree, env: { PATH: '' }, run, wiring: { configHome, registry: offline } });
   assert.deepEqual(down.engines.map(({ status, code }) => [status, code]), [['missing', 'ENGINE_UNAVAILABLE']]);
-  assert.deepEqual([down.images, engines[1].calls], [[], ['close']]);
+  assert.deepEqual([down.images, engines[1]?.calls], [[], ['close']]);
 });
 
-test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) => {
+void test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) => {
   // The schema is v1alpha1 with the explicit v1alpha2 additions and nothing else.
   const expected = structuredClone(first);
   const added = second.definitions;
   Object.assign(expected, { title: second.title, description: second.description });
   expected.properties.apiVersion = { const: 'sandbox/v1alpha2' };
-  expected.properties.defaultProfile = second.properties.defaultProfile;
-  expected.properties.templates = second.properties.templates;
-  expected.properties.source.properties.kind = {
+  Object.assign(expected.properties, { defaultProfile: second.properties.defaultProfile, templates: second.properties.templates });
+  Object.assign(expected.properties.source.properties, { kind: {
     description: second.properties.source.properties.kind.description, enum: ['compose', 'overlay', 'plugin', 'detected'],
-  };
-  expected.properties.source.if = { properties: { kind: { enum: ['overlay', 'detected'] } } };
-  for (const name of ['templateId', 'templateMounts', 'treeMount', 'inlineRoute', 'serviceRoute', 'inlineCheck', 'serviceCheck', 'templateService']) {
-    expected.definitions[name] = added[name];
+  } });
+  Object.assign(expected.properties.source, { if: { properties: { kind: { enum: ['overlay', 'detected'] } } } });
+  for (const name of ['templateId', 'templateMounts', 'treeMount', 'inlineRoute', 'serviceRoute', 'inlineCheck', 'serviceCheck', 'templateService'] as const) {
+    Object.assign(expected.definitions, { [name]: added[name] });
   }
-  expected.definitions.mounts.items.properties.lifecycle = { enum: ['run', 'persistent'] };
-  expected.definitions.service.properties.use = { $ref: '#/definitions/id' };
-  expected.definitions.service.properties.mount = { $ref: '#/definitions/treeMount' };
-  expected.definitions.service.properties.route = { $ref: '#/definitions/serviceRoute' };
-  expected.definitions.service.properties.check = { $ref: '#/definitions/serviceCheck' };
-  expected.definitions.profile = added.profile;
-  expected.definitions.check.properties.services = { $ref: '#/definitions/ids' };
-  expected.definitions.rule.properties.services.oneOf.splice(1, 0, added.rule.properties.services.oneOf[1]);
-  expected.definitions.env = { description: added.env.description, ...first.definitions.env };
+  Object.assign(expected.definitions.mounts.items.properties, { lifecycle: { enum: ['run', 'persistent'] } });
+  Object.assign(expected.definitions.service.properties, {
+    use: { $ref: '#/definitions/id' }, mount: { $ref: '#/definitions/treeMount' },
+    route: { $ref: '#/definitions/serviceRoute' }, check: { $ref: '#/definitions/serviceCheck' },
+  });
+  Object.assign(expected.definitions.check.properties, { services: { $ref: '#/definitions/ids' } });
+  const choices: object[] = expected.definitions.rule.properties.services.oneOf;
+  choices.splice(1, 0, present(added.rule.properties.services.oneOf[1]));
+  Object.assign(expected.definitions, { profile: added.profile, env: { description: added.env.description, ...first.definitions.env } });
   assert.deepEqual(second, expected);
   assert.deepEqual(added.treeMount.required, ['path', 'target']);
   assert.equal(added.treeMount.additionalProperties, false);
@@ -604,9 +632,9 @@ test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) =>
 
   // What v1alpha2 adds is refused under v1alpha1.
   const tree = await treeOf(t, {});
-  const overlay = (apiVersion, fields) => writeFile(join(tree, 'sandbox.yaml'), JSON.stringify({ apiVersion, ...fields }));
+  const overlay = (apiVersion: string, fields: object) => writeFile(join(tree, 'sandbox.yaml'), JSON.stringify({ apiVersion, ...fields }));
   const lamp = { run: 'native', argv: ['lamp'] };
-  const additions = [
+  const additions: [object, string][] = [
     [{ source: { kind: 'detected' }, services: { lamp } }, 'INVALID_OVERLAY'],
     [{ source: { kind: 'overlay' }, services: { lamp: { ...lamp, workload: { env: { A: 'lit' } } } }, environment: [{ services: ['lamp'], drop: ['A'] }] }, 'INVALID_OVERLAY'],
     [{ source: { kind: 'overlay' }, services: { lamp: { run: 'container', image: 'lamp:1', workload: {}, mount: { path: '.', target: '/w' } } } },
@@ -627,7 +655,7 @@ test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) =>
 
   // A detected overlay is still checked like any other: a rule for an unknown workload, a path field on
   // the source, a generated value where it cannot be kept private, and a malformed name are all refused.
-  const detected = (fields) => overlay('sandbox/v1alpha2', { source: { kind: 'detected' }, services: { lamp }, ...fields });
+  const detected = (fields: object) => overlay('sandbox/v1alpha2', { source: { kind: 'detected' }, services: { lamp }, ...fields });
   for (const [fields, code] of [
     [{ environment: [{ services: ['moth'], bind: { A: 'b' } }] }, 'STALE_SELECTOR'],
     [{ source: { kind: 'detected', path: 'compose.yaml' } }, 'INVALID_OVERLAY'],
@@ -635,49 +663,50 @@ test('sandbox/v1alpha2 adds to v1alpha1 and changes nothing in it', async (t) =>
     [{ environment: [{ services: ['lamp'], bind: { A: ref('generated.Not_A_Name') } }] }, 'INVALID_REFERENCE'],
     [{ services: { lamp: { ...lamp, endpoint: { port: ref('generated.a') } } } }, 'INVALID_REFERENCE'],
     [{ services: { lamp: { ...lamp, mount: { path: '.', target: '/w' } } } }, 'INVALID_RUNNER_FIELD'],
-  ]) {
+  ] as const) {
     await detected(fields);
     await assert.rejects(compilePlan({ tree }), { code }, JSON.stringify(fields));
   }
 });
 
-test('init keeps its earlier behavior, and the detection flags belong to --detect', async (t) => {
+void test('init keeps its earlier behavior, and the detection flags belong to --detect', async (t) => {
   const tree = await worked(t);
   const config = join(dirname(tree), 'config');
   await mkdir(config);
-  const saved = { PATH: process.env.PATH, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  const saved = { PATH: process.env['PATH'], XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'] };
   // The command scans the real machine. An empty PATH and empty settings keep that to nothing.
   Object.assign(process.env, { PATH: '', XDG_CONFIG_HOME: config });
   t.after(() => {
     for (const [name, value] of Object.entries(saved)) value === undefined ? delete process.env[name] : process.env[name] = value;
   });
-  const run = async (...argv) => {
-    const out = [];
-    const err = [];
+  const run = async (...argv: string[]) => {
+    const out: string[] = [];
+    const err: string[] = [];
     const exitCode = await dispatch(commands, argv, { launcher: bin, out: (text) => out.push(text), err: (text) => err.push(text) });
-    return { exitCode, result: out.length ? JSON.parse(out[0]) : undefined, error: err.length ? JSON.parse(err[0]).error : undefined };
+    return { exitCode, result: out.length ? objectField(json(present(out[0]))) : {},
+      error: err.length ? field(json(present(err[0])), 'error', 'code') : undefined };
   };
   for (const argv of [['init', '--app', 'apps'], ['init', '--env-templates'], ['init', '--docker-socket', '/s'],
     ['init', '--detect', '--config', 'sandbox.yaml'], ['init', '--detect', '--compose', 'compose.yaml'], ['init', '--detect', 'extra']]) {
-    assert.deepEqual([(await run(...argv, '--tree', tree)).error?.code, argv.join(' ')], ['INVALID_ARGUMENT', argv.join(' ')]);
+    assert.deepEqual([(await run(...argv, '--tree', tree)).error, argv.join(' ')], ['INVALID_ARGUMENT', argv.join(' ')]);
   }
   const printed = await run('init', '--detect', '--env-templates', '--tree', tree);
   assert.equal(printed.exitCode, 0);
   assert.deepEqual(Object.keys(printed.result), ['version', 'tree', 'apiVersion', 'file', 'draft', 'overlay', 'proposal', 'matching', 'decisions',
     'unresolved', 'machine', 'warnings', 'limits']);
-  assert.deepEqual([printed.result.version, printed.result.machine.runtimes, printed.result.machine.engines[0].status], [1, {}, 'missing']);
-  assert.deepEqual(printed.result.decisions.map(({ code }) => code), ['DETECT_RUNTIME_MISSING', 'PROVIDER_UNBOUND', 'DETECT_ENVIRONMENT']);
+  assert.deepEqual([field(printed.result, 'version'), field(printed.result, 'machine', 'runtimes'), field(printed.result, 'machine', 'engines', 0, 'status')], [1, {}, 'missing']);
+  assert.deepEqual(listField(printed.result, 'decisions').map(item => field(item, 'code')), ['DETECT_RUNTIME_MISSING', 'PROVIDER_UNBOUND', 'DETECT_ENVIRONMENT']);
   assert.deepEqual(await readdir(tree), (await readdir(tree)).filter((name) => name !== '.sbx'));
   const written = await run('init', '--detect', '--write', '--tree', tree);
-  assert.deepEqual([written.exitCode, written.result.written], [0, '.sbx/sandbox.yaml']);
-  assert.equal((await run('init', '--detect', '--write', '--tree', tree)).error.code, 'CONFIG_EXISTS');
+  assert.deepEqual([written.exitCode, written.result['written']], [0, '.sbx/sandbox.yaml']);
+  assert.equal((await run('init', '--detect', '--write', '--tree', tree)).error, 'CONFIG_EXISTS');
 
   // Plain init: the same result keys, the same file, the same version as before.
   const plain = await treeOf(t, { 'compose.yaml': 'services:\n  glaze: {image: "redis:alpine"}\n' });
   const draft = await run('init', '--tree', plain);
   assert.deepEqual(draft.result, { version: 1, overlay: { apiVersion: 'sandbox/v1alpha1', source: { kind: 'compose', path: 'compose.yaml' },
     defaults: 'compose-local' }, unresolved: [] });
-  assert.equal((await run('init', '--write', '--tree', plain)).result.written, 'sandbox.yaml');
+  assert.equal((await run('init', '--write', '--tree', plain)).result['written'], 'sandbox.yaml');
   assert.match(await readFile(join(plain, 'sandbox.yaml'), 'utf8'), /^apiVersion: sandbox\/v1alpha1\n/);
   await chmod(join(plain, 'sandbox.yaml'), 0o644);
 });
