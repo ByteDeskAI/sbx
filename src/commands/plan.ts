@@ -1,4 +1,4 @@
-import type { CapabilityPlan } from '../wiring/bindings.ts';
+import type { Plan } from '../plan/contracts.ts';
 import { hasStatus, reportValue, rows } from './result.ts';
 import type { Action, Values } from './dispatch.ts';
 import { readInventory } from '../inventory.ts';
@@ -7,17 +7,10 @@ import { failures, flag, list, text } from './options.ts';
 const source = { tree: text, compose: text };
 const plan = { ...source, config: text, profile: text, input: list, 'plugin-store': text };
 
-interface Plan extends CapabilityPlan { readonly profile: { readonly name: string | null } }
-function validPlan(value: unknown): value is Plan {
-  return !!value && typeof value === 'object' && 'profile' in value && !!value.profile &&
-    typeof value.profile === 'object' && 'name' in value.profile &&
-    (value.profile.name === null || typeof value.profile.name === 'string');
-}
 async function report(values: Values, explain?: boolean, check?: typeof checkProviders) {
-  const { compilePlan } = await import('../plan/compiler.js');
-  const { planReport } = await import('../plan/report.js');
-  const plan: unknown = await compilePlan(values);
-  if (!validPlan(plan)) throw new TypeError('Expected a compiled profile.');
+  const { compilePlan } = await import('../plan/compiler.ts');
+  const { planReport } = await import('../plan/report.ts');
+  const plan = await compilePlan(values);
   await check?.(plan, values);
   return reportValue(planReport(plan, explain));
 }
@@ -95,7 +88,7 @@ export const planCommands: Action[] = [
           suggest, suggestFiles, harness, harnessOrFirstAvailable, agentSettings: machine,
         }, values.write));
       }
-      const { initOverlay } = await import('../plan/compiler.js');
+      const { initOverlay } = await import('../plan/compiler.ts');
       return initOverlay(values, values.write);
     },
     failure: failures.plan,
