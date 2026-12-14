@@ -9,7 +9,7 @@ description: Discover runtime inputs from repository files, draft and validate s
 
 ## Preflight: Automatic `sbx` Binary Provisioning
 
-The `sbx` plugin automatically runs `scripts/ensure-sbx.mjs` during `SessionStart` to ensure the matching `sbx` release is installed at `~/.local/bin/sbx` (`0755`) and `~/.local/bin` is surfaced on `PATH`.
+The `sbx` plugin automatically runs `scripts/ensure-sbx.mts` during `SessionStart` to ensure the matching `sbx` release is installed at `~/.local/bin/sbx` (`0755`) and `~/.local/bin` is surfaced on `PATH`.
 
 **Before running any `sbx` command**, verify `sbx` is reachable in the current shell and invoke the idempotent bootstrap script automatically if `sbx` is missing:
 
@@ -17,14 +17,14 @@ The `sbx` plugin automatically runs `scripts/ensure-sbx.mjs` during `SessionStar
 export PATH="$HOME/.local/bin:$PATH"
 if ! command -v sbx >/dev/null 2>&1; then
   PLUGIN_DIR="${CLAUDE_PLUGIN_ROOT:-${ANTIGRAVITY_PLUGIN_ROOT:-${CODEX_PLUGIN_ROOT:-$(cd "$(dirname "<path-to-this-SKILL.md>")/../.." && pwd)}}}"
-  node "$PLUGIN_DIR/scripts/ensure-sbx.mjs"
+  node "$PLUGIN_DIR/scripts/ensure-sbx.mts"
 fi
 sbx --version
 ```
 
 - Replace `<path-to-this-SKILL.md>` with the exact absolute path of this `SKILL.md` file when plugin root environment variables are unset.
-- You can also invoke `node "$PLUGIN_DIR/scripts/sbx-launch.mjs" <args...>` directly, which runs `ensure-sbx.mjs` first and forwards all arguments to the verified `sbx` executable.
-- Never install unverified binaries manually; `scripts/ensure-sbx.mjs` verifies SHA-256 checksums (and release signatures when configured) before atomically installing `~/.local/bin/sbx`.
+- You can also invoke `node "$PLUGIN_DIR/scripts/sbx-launch.mts" <args...>` directly, which runs `ensure-sbx.mts` first and forwards all arguments to the verified `sbx` executable.
+- Never install unverified binaries manually; `scripts/ensure-sbx.mts` verifies SHA-256 checksums (and release signatures when configured) before atomically installing `~/.local/bin/sbx`.
 
 ## Core Workflow
 

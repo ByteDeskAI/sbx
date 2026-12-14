@@ -21,10 +21,10 @@ it again the same way and compares it byte for byte. `test/init-detect.test.js` 
 These need no engine.
 
 ```sh
-./bin/sbx.js detect --tree examples/07-detected-nextjs-prisma --env-templates
-./bin/sbx.js validate --tree examples/07-detected-nextjs-prisma
-./bin/sbx.js plan --explain --tree examples/07-detected-nextjs-prisma
-./bin/sbx.js init --detect --env-templates --tree examples/07-detected-nextjs-prisma
+./bin/sbx.ts detect --tree examples/07-detected-nextjs-prisma --env-templates
+./bin/sbx.ts validate --tree examples/07-detected-nextjs-prisma
+./bin/sbx.ts plan --explain --tree examples/07-detected-nextjs-prisma
+./bin/sbx.ts init --detect --env-templates --tree examples/07-detected-nextjs-prisma
 ```
 
 `detect` exits 0 with no decisions. Its facts, shortened:

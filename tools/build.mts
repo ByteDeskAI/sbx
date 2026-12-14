@@ -1,6 +1,7 @@
+import manifest from '../package.json' with { type: 'json' };
 import { checkImports } from './imports.mts';
 import { execFileSync } from 'node:child_process';
-import { chmod, cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,10 +19,12 @@ export async function stagePackage({ parent }: StageOptions): Promise<string> {
   try {
     execFileSync(process.execPath, [compiler, '--project', 'tsconfig.json', '--outDir', stage],
       { cwd: root, stdio: 'inherit' });
-    for (const name of ['schema', 'src/recipes/builtin', 'README.md', 'package.json',
+    for (const name of ['schema', 'src/recipes/builtin', 'README.md',
       'capabilities.json', 'LICENSE', 'NOTICE.md', 'node_modules']) {
       await cp(join(root, name), join(stage, name), { recursive: true, verbatimSymlinks: true });
     }
+    const installed = { ...manifest, bin: { ...manifest.bin, sbx: './bin/sbx.js' } };
+    await writeFile(join(stage, 'package.json'), JSON.stringify(installed, null, 2) + '\n');
     await chmod(join(stage, 'bin/sbx.js'), 0o755);
     return stage;
   } catch (error) {

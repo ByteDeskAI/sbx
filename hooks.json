@@ -4,7 +4,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "node ./scripts/ensure-sbx.mjs --hook --harness antigravity",
+        "command": "node ./scripts/ensure-sbx.mts --hook --harness antigravity",
         "timeout": 30
       }
     ]

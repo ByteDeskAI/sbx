@@ -21,7 +21,7 @@ interface AgentSettings {
   readonly command?: readonly string[];
   readonly allow?: readonly string[];
 }
-interface Harness extends AgentSettings { readonly target?: string }
+export interface Harness extends AgentSettings { readonly target?: string }
 export interface SpiSettings {
   readonly discovery?: boolean;
   readonly invocation?: boolean;

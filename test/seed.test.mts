@@ -1,3 +1,4 @@
+import type { Attempt, Publication } from '../src/run/docker-contracts.ts';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -10,20 +11,20 @@ import { promisify } from 'node:util';
 import { compilePlan } from '../src/plan/compiler.ts';
 import { planReport } from '../src/plan/report.ts';
 import { checkRun } from '../src/run/checks.ts';
-import { readRunLog } from '../src/run/logs.js';
-import { runWorkloads } from '../src/run/runtime.js';
+import { readRunLog } from '../src/run/logs.ts';
+import { runWorkloads } from '../src/run/runtime.ts';
 import type { TestContext } from 'node:test';
 import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
 import type { Report } from '../src/seed/contracts.ts';
 import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
-import { downRun } from '../src/run/supervisor.js';
+import { downRun } from '../src/run/supervisor.ts';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import type { Table, Column, Seeder } from '../src/seed/contracts.ts';
 import { capabilityData, counts, downData, logData, errorData, loginData, openJournal, type Login } from './seed-contracts.ts';
 import { RunError } from '../src/run/errors.ts';
 
-const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const ref = (name: string) => '$' + '{identities.lark.' + name + '}';
 const column = (name: string, type: string, fields: Partial<Column> = {}): Column => ({ name, type, notNull: true, ...fields });
 const table = (name: string, columns: Column[], fields: Partial<Table> = {}): Table => ({ schema: 'public', name, columns, ...fields });
@@ -187,6 +188,9 @@ function fakeEngine() {
   Object.assign(model[5], { kind: 'p', foreignDescendant: true });
   model[7].foreignKeys = [fk(['token'], 'filled', ['token'])];
   const engine = {
+    type: 'fake',
+    logs: async () => '',
+    state: async () => ({running:true, exitCode:0}),
     identify: async () => 'fake:owned',
     image: async () => ({ id: 'image', volumes: [] }),
     plan: async (requests: SeedRequest[]) => requests.map((request) => ({ ...request, sealed: ['argv', 'env', 'health'] })),
@@ -196,9 +200,9 @@ function fakeEngine() {
       return { id };
     },
     inspect: async (_kind: string, id: string) => objects.get(id) ?? null,
-    start: async (_id: string): Promise<object[]> => [],
+    start: async (_id: string): Promise<Publication[]> => [],
     remove: async (_kind: string, id: string) => { objects.delete(id); },
-    async exec(id: string, expected: { id: string; labels: object }, argv: string[], _command: Parameters<Execute>[1]): Promise<ExecutionOutput> {
+    async exec(id: string, expected: { id: string; labels: object }, argv: string[], _command?: Attempt): Promise<ExecutionOutput> {
       const object = objects.get(id);
       assert.ok(object?.request.env);
       assert.equal(object.id, expected.id);
@@ -371,7 +375,9 @@ async function heldSeed(t: TestContext) {
   const reached = Promise.withResolvers<void>();
   const answer = Promise.withResolvers<void>();
   let calls = 0;
-  engine.exec = async (_id, _expected, _argv, { signal }) => {
+  engine.exec = async (_id, _expected, _argv, options) => {
+    const signal = options?.signal;
+    assert.ok(signal);
     const reply = (data: object | boolean) => ({ code: 0, stdout: JSON.stringify(data), stderr: '' });
     if (calls++ === 0) return reply([table('stones', [column('token', 'int4')], { oid: 40, kind: 'r' })]);
     const aborted = Promise.withResolvers<never>();
@@ -408,7 +414,7 @@ void test('down during a seed command removes everything', { timeout: 30_000 }, 
   void running.catch(() => {});
   t.after(() => stop.abort());
   await reached;
-  const { issues } = downData(await downRun({ store: f.store, tree: f.tree, engine, id: undefined }));
+  const { issues } = downData(await downRun({ store: f.store, tree: f.tree, engine }));
   assert.deepEqual(issues, []);
   await running;
   assert.equal(objects.size, 0);
@@ -420,7 +426,7 @@ function writable(value: unknown): value is Filter {
 }
 
 void test('identity log redaction handles passwords split between chunks', async () => {
-  const { redactLogStream } = await import('../src/run/logs.js');
+  const { redactLogStream } = await import('../src/run/logs.ts');
   const chunks: Buffer[] = [];
   const write: unknown = redactLogStream((chunk: Buffer) => chunks.push(chunk), ['invented-iris-password']);
   assert.ok(writable(write));

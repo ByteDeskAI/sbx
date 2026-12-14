@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { openRunStore } from '../src/run/store.ts';
 import { volumeIntent, volumeKey, type VolumeRecord } from '../src/run/volume-registry.ts';
 
-const cli = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
+const cli = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const overlay = new URL('./fixtures/compatibility/sandbox.yaml', import.meta.url);
 type Interruption = 'lost reply before deletion' | 'lost reply after deletion' | 'crash after acknowledgement';
 interface CommandResult {

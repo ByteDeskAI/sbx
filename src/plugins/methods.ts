@@ -1,4 +1,4 @@
-import type { Intent, ResourceRequest } from '../run/providers.js';
+import type { Intent, ResourceRequest } from '../run/providers.ts';
 export interface ReaderRow {
   id: string;
   location: { file: string; line: number; column?: number };
