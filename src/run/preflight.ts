@@ -1,44 +1,66 @@
+import type { SourceLocation } from '../errors.ts';
+import type { Plan, Workload, Edge, Generated, PlannedJob, Value } from '../plan/contracts.ts';
+import type { ApprovedPlan, Mount } from '../trust/contracts.ts';
+import type { Engine } from './containers.ts';
+export type Build = PlannedJob & {inputs: string[]; exclude: string[]; outputs: string[]};
+export interface Prepared {
+  root: string;
+  order: Workload[];
+  workloads: Map<string, Workload>;
+  jobs: Map<string, PlannedJob>;
+  paths: Map<string, string>;
+  completed: Set<string>;
+  watched: Set<string>;
+  outputs: string[];
+  reloadClosure(ids: Iterable<string>): Workload[];
+  routeTargets: Map<string, string>;
+  mounts: Map<string, Omit<Mount, 'id'>>;
+  builds: Build[];
+}
 import { join, resolve } from 'node:path';
 import { RunError } from './errors.ts';
 import { isWithin } from '../files.ts';
-import { validateContainer } from './containers.js';
+import { validateContainer } from './containers.ts';
 import { fixtureFields } from './exports.ts';
 import { validateProbe } from './probes.ts';
 import { supports } from './providers.ts';
 import { references, unsupported } from './values.ts';
 
-export const edgesOf = (workload) => [...workload.dependencies, ...workload.references];
-export const targetOf = (edge) => edge.effectiveTarget ?? edge.target;
+export const edgesOf = (workload: Workload): Edge[] => [...workload.dependencies, ...workload.references];
+export const targetOf = (edge: Edge): string => edge.effectiveTarget ?? edge.target;
 const managedEnv = new Set(['HOME', 'TMPDIR', 'TMP', 'TEMP', 'SBX_RUN_ID', 'SBX_HOST', 'SBX_PORT',
   'SBX_BUILD_STAGE', 'SBX_FIXTURE_EXPORTS', 'SBX_TLS_DIR', 'SBX_TLS_OUTPUT']);
 
 // Publishing and restoring replace each output as a whole, so an output must not hold anything the run reads.
-function protectSources(plan, root, workloads, builds) {
+function protectSources(plan: Plan, root: string, workloads: Workload[], builds: Build[]): void {
+  const {source} = plan.inventory;
   const sources = [
-    plan.overlay, plan.inventory.source.path, ...plan.inventory.source.files ?? [],
-    ...plan.instance.listeners.flatMap(({ tls }) => tls === 'off' || tls.provider ? [] : Object.values(tls)),
+    plan.overlay, 'path' in source ? source.path : undefined, ...('files' in source ? source.files : []),
+    ...plan.instance.listeners.flatMap(({ tls }) => tls === 'off' || tls.provider || !('cert' in tls) ? [] : [tls.cert, tls.key, tls.ca]),
     ...Object.values(plan.inputs).filter(({ type }) => type === 'file')
       .flatMap(({ default: path, value: chosen, values }) => [path, chosen, ...values]),
-    ...workloads.flatMap(({ watch, environmentFiles }) => [...watch ?? [], ...(environmentFiles ?? []).map(({ path }) => path)]),
-    ...builds.flatMap(({ id, inputs }) => [...inputs, workloads.find((workload) => workload.id === id).cwd]),
-  ].filter(Boolean).map((path) => resolve(root, path));
+    ...workloads.flatMap(({ watch }) => watch ?? []),
+    ...plan.inventory.workloads.flatMap(({environmentFiles}) => environmentFiles.map(({path}) => path)),
+    ...builds.flatMap(({ id, inputs }) => [...inputs, workloads.find((workload) => workload.id === id)?.cwd]),
+  ].filter((path): path is string => typeof path === 'string' && !!path).map((path) => resolve(root, path));
   for (const { id, outputs } of builds) {
     if (outputs.some((output) => sources.some((source) => isWithin(output, source)))) {
       unsupported('A build output cannot contain a build input or directory, a watched path, or a file the plan reads.',
-        workloads.find((workload) => workload.id === id).location);
+        workloads.find((workload) => workload.id === id)?.location);
     }
   }
 }
 
-export function prepareRuntime(plan, executables, engine, granted = []) {
-  const workloads = new Map(plan.workloads.filter(({ active, run }) => active && ['native', 'container', 'seed'].includes(run))
+export function prepareRuntime(plan: Plan, executables: ApprovedPlan['executables'], engine?: Engine,
+  granted: Mount[] = []): Prepared {
+  const workloads = new Map(plan.workloads.filter(({ active, run }) => active && run && ['native', 'container', 'seed'].includes(run))
     .map((workload) => [workload.id, workload]));
   const jobs = new Map(plan.jobs.filter(({ status }) => status !== 'inactive').map((job) => [job.id, job]));
   const paths = new Map(executables.map(({ id, phase, path }) => [phase + ':' + id, path]));
   const root = plan.inventory.tree.root;
-  const skipped = (id) => jobs.get(id)?.status === 'skipped';
+  const skipped = (id: string) => jobs.get(id)?.status === 'skipped';
   const scheduled = [...workloads.values()].filter(({ id }) => !skipped(id));
-  const completed = new Set();
+  const completed = new Set<string>();
   for (const workload of scheduled) {
     for (const edge of edgesOf(workload)) {
       const target = workloads.get(targetOf(edge));
@@ -47,23 +69,24 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
     if (workload.role === 'job' && workload.run === 'container') completed.add(workload.id);
   }
 
-  function validateReferences(data, location, run, inputOnly = false) {
+  function validateReferences(data: (Value | Generated | string | undefined)[], location: SourceLocation,
+    run: string | undefined, inputOnly = false): void {
     for (const part of data.flatMap(references)) {
       if (inputOnly && part.phase !== 'input') unsupported('A certificate provider may only reference plan inputs.', location);
-      if (part.phase === 'input' && plan.inputs[part.field].value === undefined && plan.inputs[part.field].default === undefined) {
+      if (part.phase === 'input' && plan.inputs[part.field]?.value === undefined && plan.inputs[part.field]?.default === undefined) {
         unsupported('Provide a default or --input value for each input the run uses.', location);
       }
-      if (run === 'container' && part.phase === 'input' && plan.inputs[part.field].type === 'file') {
+      if (run === 'container' && part.phase === 'input' && plan.inputs[part.field]?.type === 'file') {
         unsupported('A host file input cannot be passed into a container without an approved mount.', location);
       }
       if (['hostEndpoint', 'containerEndpoint', 'output'].includes(part.phase) &&
-          (skipped(part.target) || completed.has(part.target) || workloads.get(part.target)?.role === 'job')) {
+          (!part.target || skipped(part.target) || completed.has(part.target) || workloads.get(part.target)?.role === 'job')) {
         unsupported('A one-shot or skipped workload cannot supply a live runtime value.', location);
       }
     }
   }
   const usesHostProcesses = scheduled.some(({ run }) => run === 'native') ||
-    plan.instance.listeners.some(({ tls }) => tls.provider) || plan.checks.some(({ argv }) => argv);
+    plan.instance.listeners.some(({ tls }) => tls !== 'off' && tls.provider) || plan.checks.some(({ argv }) => argv);
   if (usesHostProcesses && !['darwin', 'linux'].includes(process.platform)) {
     unsupported('Native process groups require macOS or Linux.');
   }
@@ -71,21 +94,21 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
     if (bind !== '127.0.0.1' || port !== 'auto') {
       unsupported('Listeners require automatically assigned ports on 127.0.0.1.', location);
     }
-    if (!tls.provider) continue;
+    if (tls === 'off' || !tls.provider) continue;
     if (!paths.has('certificateProvider:' + id)) unsupported('Resolve the certificate provider through the grant.', location);
     validateReferences(tls.provider.argv, location, 'native', true);
   }
   const routeTargets = new Map(plan.workloads.map(({ id, replacement }) => [id, replacement ?? id]));
   for (const { target, location } of plan.routes) {
     if (!target) continue;
-    const workload = workloads.get(routeTargets.get(target));
+    const workload = workloads.get(routeTargets.get(target) ?? target);
     if (!workload || workload.role === 'job' || skipped(workload.id) || completed.has(workload.id) ||
         workload.run === 'native' && workload.probe?.kind !== 'http' ||
         workload.run === 'container' && workload.ports.filter(({ protocol }) => protocol === 'tcp').length !== 1) {
       unsupported('A gateway route needs one live TCP publication or a native HTTP readiness probe.', location);
     }
   }
-  if (plan.checks.length > 32) unsupported('Declare at most 32 checks per run.', plan.checks[32].location);
+  if (plan.checks.length > 32) unsupported('Declare at most 32 checks per run.', plan.checks[32]?.location);
   for (const { id, argv, environment, url, location } of plan.checks) {
     if (argv && !paths.has('check:' + id)) unsupported('Resolve the check executable through the grant.', location);
     if (Object.keys(environment).some((key) => managedEnv.has(key))) {
@@ -93,9 +116,9 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
     }
     validateReferences([url, ...argv ?? [], ...Object.values(environment)], location, 'check');
   }
-  const outputs = [];
-  const builds = [];
-  const mounts = new Map();
+  const outputs: string[] = [];
+  const builds: Build[] = [];
+  const mounts: Prepared['mounts'] = new Map();
   for (const workload of scheduled) {
     const { id, location, endpoint, probe } = workload;
     const job = jobs.get(id);
@@ -113,7 +136,7 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
       if (workload.mount) {
         // A host directory reaches a container only as the exact row the grant holds.
         const source = join(root, workload.mount.path);
-        const mount = granted.find((row) => row.id === id && row.source === source && row.target === workload.mount.target);
+        const mount = granted.find((row) => row.id === id && row.source === source && row.target === workload.mount?.target);
         if (!mount || !isWithin(root, source)) {
           throw new RunError('TRUST_MOUNT', 'The mount capability is outside the approved grant.', { location });
         }
@@ -138,7 +161,7 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
     const data = [
       ...workload.argvData ?? [], ...probe?.argv?.filter((arg) => typeof arg === 'object') ?? [], probe?.url,
       ...workload.environment.map(({ value }) => value),
-      ...Object.values(workload.outputValues).map(({ value }) => value),
+      ...Object.values(workload.outputValues ?? {}).map(({ value }) => value),
     ];
     validateReferences(data, location, workload.run);
     for (const edge of edgesOf(workload)) {
@@ -149,7 +172,7 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
       }
     }
     if (job?.stage === 'build') {
-      const local = (key) => (job[key] ?? []).map((path) => join(root, path));
+      const local = (key: 'inputs' | 'exclude' | 'outputs') => (job[key] ?? []).map((path) => join(root, path));
       const build = { ...job, inputs: local('inputs'), exclude: local('exclude'), outputs: local('outputs') };
       for (const output of build.outputs) {
         if (output === root || outputs.some((other) => isWithin(output, other) || isWithin(other, output))) {
@@ -161,9 +184,9 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
     }
   }
   protectSources(plan, root, [...workloads.values()], builds);
-  const order = [];
-  const visited = new Set();
-  function visit(workload) {
+  const order: Workload[] = [];
+  const visited = new Set<string>();
+  function visit(workload: Workload): void {
     if (skipped(workload.id) || visited.has(workload.id)) return;
     visited.add(workload.id);
     for (const edge of edgesOf(workload)) {
@@ -175,8 +198,8 @@ export function prepareRuntime(plan, executables, engine, granted = []) {
   scheduled.forEach(visit);
 
   const watched = new Set(order.filter(({ watch, role }) => watch?.length && role !== 'job').map(({ id }) => id));
-  const reloadRoots = new Set([...watched, ...builds.flatMap(({ consumers }) => consumers)]);
-  function reloadClosure(ids) {
+  const reloadRoots = new Set([...watched, ...builds.flatMap(({ consumers }) => consumers ?? [])]);
+  function reloadClosure(ids: Iterable<string>): Workload[] {
     const selected = new Set(ids);
     for (const workload of order) {
       if (edgesOf(workload).some((edge) => selected.has(targetOf(edge)) &&

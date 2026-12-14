@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { launchContainers } from '../../src/run/containers.js';
+import { launchContainers } from '../../src/run/containers.ts';
 import { runtimeProviders } from '../../src/run/providers.ts';
 import { superviseRun } from '../../src/run/supervisor.ts';
 
