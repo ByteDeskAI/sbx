@@ -80,7 +80,7 @@ async function stage(t: TestContext) {
  *
  * @param {string} name Shown in test names.
  * @param {object} options
- * @param {object} options.source The source, as registered in src/secrets/index.js.
+ * @param {object} options.source The source, as registered in src/secrets/index.ts.
  */
 export function secretConformance(name: string, { source, skip = false }: Options): void {
   void describe(`secret conformance: ${name}`, { skip, timeout: 60_000 }, () => {
