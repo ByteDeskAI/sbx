@@ -54,14 +54,6 @@ test/engine-options.test.js
 test/ensure-sbx.test.js
 test/examples.test.js
 test/fixtures/agents/agent.js
-test/fixtures/plugins/faulty-reader/main.js
-test/fixtures/plugins/sample-check/main.js
-test/fixtures/plugins/sample-evidence/darwin.js
-test/fixtures/plugins/sample-evidence/main.js
-test/fixtures/plugins/sample-image/main.js
-test/fixtures/plugins/sample-pack/main.js
-test/fixtures/plugins/sample-runtime/main.js
-test/fixtures/plugins/sample-seeder/main.js
 test/fixtures/procfile-app/server.js
 test/frontends.test.js
 test/init-detect.test.js

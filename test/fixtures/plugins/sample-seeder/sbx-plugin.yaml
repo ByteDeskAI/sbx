@@ -2,4 +2,4 @@ apiVersion: sbx.plugin/v1alpha1
 name: sample-seeder
 kind: seeder
 version: 0.1.0
-command: [node, main.js, ok]
+command: [node, main.mts, ok]
