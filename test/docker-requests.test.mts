@@ -496,3 +496,24 @@ void test('a removed volume that reappears without its marks cannot be deleted b
   }
   assert.deepEqual(deletes, []);
 });
+
+void test('Docker rejects ambiguous local volume creation and invalid daemon replies', async t => {
+  const { api, respond, id, expected, deletes } = await responseFixture(t);
+  const name = 'workbench-run-' + 'a'.repeat(36) + '-' + 'b'.repeat(36);
+  const [intent] = await api.plan([{ kind: 'volume', name, marks: expected.labels }]);
+  assert.ok(intent);
+  for (const patch of [{ Name: 'another' }, { Driver: 'other' }, { CreatedAt: null }, { CreatedAt: '' }]) {
+    respond('/volumes/create', { Name: name, Driver: 'local', CreatedAt: 'today', ...patch }, 201);
+    await assert.rejects(api.create(intent), { code: 'ENGINE_RESPONSE' });
+  }
+  respond('/containers/json', {});
+  await assert.rejects(api.inspect('container', id), { code: 'ENGINE_RESPONSE' });
+  const privatePort = { PrivatePort: 80, Type: 'tcp' };
+  respond('/containers/' + id + '/start', '', 204);
+  for (const ports of [[privatePort], [{ ...privatePort, PublicPort: 7777 }]]) {
+    respond('/containers/json', [{ Id: id, State: 'running', Labels: expected.labels, Ports: ports }]);
+    if ('PublicPort' in (ports[0] ?? {})) await assert.rejects(api.start(id, expected), { code: 'ENGINE_RESPONSE' });
+    else assert.deepEqual(await api.start(id, expected), []);
+  }
+  assert.deepEqual(deletes, []);
+});

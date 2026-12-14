@@ -7,9 +7,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RunError } from '../src/run/errors.ts';
 import { forwarders } from '../src/run/forwards.ts';
-import { canonicalImage, distribution, imageOnNodes, loadCommand } from '../src/run/kubernetes/images.ts';
+import { canonicalImage, distribution, imageOnNodes, loadCommand, missingImage } from '../src/run/kubernetes/images.ts';
 import { kubernetesBackend, kubernetesCapabilities } from '../src/run/kubernetes/index.ts';
-import { localServer } from '../src/run/kubernetes/kubectl.ts';
+import { localServer, openKubectl } from '../src/run/kubernetes/kubectl.ts';
 import { checkIntent, kubernetesEngineOptions, parseId } from '../src/run/kubernetes/manifests.ts';
 import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
@@ -828,4 +828,60 @@ void test('Kubernetes distinguishes command exit codes from transport failures a
   });
   await assert.rejects(api.exec(id, own, ['true']), coded('OWNERSHIP_MISMATCH'));
   assert.equal((await f.calls('exec')).length, 3);
+});
+
+void test('local kubectl discovery rejects incomplete configuration and bounded transport failures', async t => {
+  const f = await cluster(t);
+  const scenario = (name: string) => writeFile(join(f.base, 'state.json.scenario'), name);
+  for (const options of [{}, { ...f.options, context: '' }, { ...f.options, kubeconfig: 'relative' },
+    { ...f.options, kubectl: join(f.base, 'missing') }]) {
+    await assert.rejects(openKubectl(options).pin(), coded('ENGINE_KUBECTL'));
+  }
+  for (const name of ['bad-view', 'bad-json', 'overflow']) {
+    await scenario(name);
+    await assert.rejects(openKubectl(f.options).local(), coded(name === 'bad-view' ? 'ENGINE_UNAVAILABLE' : 'ENGINE_RESPONSE'));
+  }
+  await scenario('');
+  await f.update(state => { state.config = {}; });
+  await assert.rejects(openKubectl({ kubectl: f.kubectl, context: 'test' }).local(), coded('ENGINE_RESPONSE'));
+  await f.update(state => { state.config = view(); });
+  const api = f.open();
+  for (const name of ['offline', 'malformed', 'bad-response']) {
+    await scenario(name);
+    await assert.rejects(api.find('network', { id: 'test' }), coded(name === 'offline' ? 'ENGINE_UNAVAILABLE' : 'ENGINE_RESPONSE'));
+  }
+  assert.equal(distribution([{ spec: { providerID: 'k3s://local' } }]).name, 'k3s');
+  assert.equal(loadCommand('test', { name: 'k3s' }), 'k3d image import test');
+  assert.equal(loadCommand('test', { name: 'minikube', cluster: 'dev' }), 'minikube image load test --profile dev');
+  assert.match(missingImage('test', distribution([])).message, /Load it into the cluster first/);
+});
+
+void test('policy and service errors, bounded gate conflicts and asynchronous deletion remain distinct', async t => {
+  const f = await cluster(t, { callMs: 20000, goneMs: 0 });
+  const scenario = (name: string) => writeFile(join(f.base, 'state.json.scenario'), name);
+  const api = f.open();
+  await scenario('networkpolicies');
+  await assert.rejects(make(api, named('network')), /without its network policy/);
+  await scenario('');
+  const network = await make(api, named('network'));
+  const pod = workload(network.id);
+  await scenario('services');
+  await assert.rejects(make(api, pod), coded('ENGINE_OPERATION'));
+  await scenario('');
+  const { id } = await make(api, pod);
+  const own = expected(pod, id);
+  await scenario('malformed');
+  await assert.rejects(api.inspect('container', id), coded('ENGINE_RESPONSE'));
+  await scenario('conflict');
+  await assert.rejects(api.start(id, own), coded('ENGINE_OPERATION'));
+  assert.equal((await f.calls('replace')).length, 4);
+  await scenario('');
+  await api.start(id, own);
+  await scenario('log-error');
+  assert.equal(await api.logs(id, own), '');
+  await scenario('retained');
+  await assert.rejects(api.remove('container', id, own), coded('ENGINE_TIMEOUT'));
+  await scenario('gone');
+  await api.remove('container', id, own);
+  assert.equal((await f.calls('delete')).length, 2);
 });

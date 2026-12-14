@@ -603,3 +603,32 @@ void test('TLS options pin the loopback port and use the managed host for certif
   assert.equal(plain.servername, undefined);
   assert.equal(plain.ca, undefined);
 });
+
+void test('in-process TLS gateway validates its name and streams HTTP/2 bodies to loopback', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sbx-gateway-identity-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const ca = (await tlsFiles(root, root)).toString();
+  const material = { ca, cert: await readFile(join(root, 'cert.pem'), 'utf8'), key: await readFile(join(root, 'key.pem'), 'utf8') };
+  const signal = AbortSignal.timeout(12000);
+  await assert.rejects(startGateway({ ...listener, hostLabel: 'wrong' }, [], identity, material, () => undefined, signal),
+    { code: 'TLS_IDENTITY' });
+  const upstream = await openLoopback(createServer((req, res) => req.pipe(res)));
+  t.after(() => upstream.close());
+  const gateway = await startGateway(listener, [{ listener: 'ui', target: 'test', match: { kind: 'prefix', path: '/' } }],
+    identity, material, () => ({ port: upstream.port, current: () => true, failure: () => undefined }), signal);
+  const client = connect(gateway.origin, { ca });
+  t.after(async () => { client.destroy(); await gateway.close(); });
+  const stream = client.request({ ':method': 'POST', ':path': '/body' }, { signal });
+  stream.end('echoed payload');
+  let body = '';
+  stream.setEncoding('utf8');
+  for await (const chunk of stream) body += chunk;
+  assert.equal(body, 'echoed payload');
+  const wrong = client.request({ ':authority': 'wrong.invalid' }, { signal });
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    wrong.once('response', headers => resolve(headers[':status'])).once('error', reject);
+    wrong.end();
+  });
+  wrong.resume();
+  assert.equal(status, 421);
+});
