@@ -22,8 +22,7 @@
     "erasableSyntaxOnly": true,
     "resolveJsonModule": true,
     "rewriteRelativeImportExtensions": true,
-    "allowJs": true,
-    "checkJs": false,
+    "allowJs": false,
     "rootDir": ".",
     "outDir": "./dist/package"
   },
