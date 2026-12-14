@@ -1,7 +1,7 @@
 {
   "spiVersion": "0.2",
   "plugin": "@ryanhelms/sbx",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "provides": [
     {
       "contract": "context-provider@1",
