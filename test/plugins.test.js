@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { commands, dispatch } from '../src/commands/index.ts';
-import { compilePlan } from '../src/plan/compiler.js';
+import { compilePlan } from '../src/plan/compiler.ts';
 import { conformanceSuites, testPlugin } from '../src/plugins/check.ts';
 import { pluginLimits, startPlugin } from '../src/plugins/host.ts';
 import { readManifest } from '../src/plugins/manifest.ts';

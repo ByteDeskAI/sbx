@@ -75,7 +75,7 @@ export interface CapabilityPlan {
   capabilities?: {
     containers?: readonly Container[];
     native?: readonly Workload[];
-    probes?: readonly (Workload & {probe?: {disabled?: boolean}})[];
-    jobs?: readonly (Workload & {seed?: object})[];
+    probes?: readonly (Workload & {probe?: {disabled?: boolean | string; kind?: string}})[];
+    jobs?: readonly (Workload & {seed?: object | undefined})[];
   };
 }

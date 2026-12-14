@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { Ajv } from 'ajv';
 import schema from '../schema/plan-v1.json' with { type: 'json' };
-import { compilePlan } from '../src/plan/compiler.js';
-import { planReport } from '../src/plan/report.js';
+import { compilePlan } from '../src/plan/compiler.ts';
+import { planReport } from '../src/plan/report.ts';
 import { containerLauncher, validateContainer } from '../src/run/containers.js';
 import { runtimeProviders, supports } from '../src/run/providers.js';
 import { checkCapabilities } from '../src/wiring/index.ts';
@@ -19,7 +19,7 @@ interface Workload { id: string; storage: Mount[] }
 interface Plan { workloads: Workload[]; capabilities: { containers: Workload[] } }
 const ajv = new Ajv({ strictRequired: false, strictTypes: false });
 const validate = ajv.compile<Plan>(schema);
-function checkedPlan(value: unknown): Plan {
+function checkedPlan<T extends Plan>(value: T): T {
   assert.ok(validate(value), ajv.errorsText(validate.errors));
   return value;
 }

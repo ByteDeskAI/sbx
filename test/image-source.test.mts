@@ -10,8 +10,8 @@ import manifestSchema from '../schema/plugin-v1alpha1.json' with { type: 'json' 
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { snapshotContext } from '../src/images/context.ts';
 import { imageSources, imageNeeds, imageSource, checkImageCapabilities, requireImageCapability } from '../src/images/index.ts';
-import { compilePlan } from '../src/plan/compiler.js';
-import { planReport } from '../src/plan/report.js';
+import { compilePlan } from '../src/plan/compiler.ts';
+import { planReport } from '../src/plan/report.ts';
 import { testPlugin } from '../src/plugins/check.ts';
 import { pluginImageSource } from '../src/plugins/image.ts';
 import { ports } from '../src/plugins/protocol.ts';
@@ -144,7 +144,8 @@ void test('an image plug-in is used only when installed, tested and named, and t
   assert.equal(tested.selectable, true);
   assert.equal(tested.skipped.length, 2);
 
-  const plan = imagePlan(await compilePlan({ tree: box.tree, plugins: box.plugins }));
+  const compiled = await compilePlan({ tree: box.tree, plugins: box.plugins });
+  const plan = imagePlan(compiled);
   const [web] = plan.workloads;
   assert.ok(web && plan.plugins[0]);
   const context = await snapshotContext(box.tree);
@@ -154,7 +155,7 @@ void test('an image plug-in is used only when installed, tested and named, and t
   assert.deepEqual(context, { sha256: context.sha256, files: 2, bytes: (await readFile(join(box.tree, 'sandbox.yaml'))).length + 16 });
   assert.deepEqual(plan.capabilities.containers[0]?.imageSource, web.imageSource);
   const valid = new Ajv({ strict: true, strictTypes: false, strictRequired: false }).compile(planSchema);
-  assert.equal(valid(planReport(plan, false)), true, JSON.stringify(valid.errors));
+  assert.equal(valid(planReport(compiled, false)), true, JSON.stringify(valid.errors));
 
   // The row a person approves: the plug-in, what it does, the network and the exact context.
   const review = reviewData(await reviewTrust({ tree: box.tree }, box.authority));

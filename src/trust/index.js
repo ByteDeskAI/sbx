@@ -1,7 +1,7 @@
 import { dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandName } from '../branding.ts';
-import { compilePlan } from '../plan/compiler.js';
+import { compilePlan } from '../plan/compiler.ts';
 import { detectedVersion, readOverlay } from '../plan/config.ts';
 import { readTree } from '../tree.ts';
 import { builtinProviders } from '../wiring/index.ts';
