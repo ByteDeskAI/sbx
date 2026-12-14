@@ -15,7 +15,7 @@ import type { Report } from '../src/seed/contracts.ts';
 import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
 import * as mysql from '../src/seed/mysql.ts';
 import * as sqlite from '../src/seed/sqlite.ts';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import { planData, populateData } from './seed-contracts.ts';
 
@@ -508,7 +508,7 @@ void test('a run uses the seeder the plan chose, from a repo recipe or the overl
 // database container, found through the exact container ID in the run journal.
 const docker = { skip: process.env['SBX_TEST_DOCKER'] !== '1', timeout: 240_000 };
 const socket = process.env['SBX_TEST_DOCKER_SOCKET'] ?? '/var/run/docker.sock';
-const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
+const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.ts')];
 const migrationJob = (store: string, workload: string, argv: string[]) => `
   import { dockerBackend } from ${JSON.stringify(modules[0])};
   import { marks, openRunStore } from ${JSON.stringify(modules[1])};
@@ -529,7 +529,7 @@ const migrationJob = (store: string, workload: string, argv: string[]) => `
 // Runs the fixture twice on the real engine. Each run returns the seed report and the table contents.
 async function seededTwice(_t: TestContext, f: Fixture, workload: string, dump: string[]) {
   const { dockerBackend } = await import('../src/run/docker.ts');
-  const { marks } = await import('../src/run/store.js');
+  const { marks } = await import('../src/run/store.ts');
   const runs = [];
   for (let iteration = 0; iteration < 2; iteration++) {
     const engine = dockerBackend(socket);

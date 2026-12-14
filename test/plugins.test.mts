@@ -28,8 +28,8 @@ import { ports } from '../src/plugins/protocol.ts';
 import { addPlugin as install, installedPlugin, listPlugins, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
 import { readSource, sourceReaders } from '../src/sources/index.ts';
-import { defaultPluginStore } from '../src/stores.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { defaultPluginStore } from '../src/stores.ts';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.js');

@@ -14,9 +14,9 @@ import { checkIntent, kubernetesEngineOptions, parseId } from '../src/run/kubern
 import {
   builtinVersion, engineOptionErrors, missingCapabilities, requiredCapabilities, runtimeProviders,
 } from '../src/run/providers.js';
-import { kinds, marks as marksOf, objectName } from '../src/run/store.js';
+import { kinds, marks as marksOf, objectName } from '../src/run/store.ts';
 import { collectRuns, downRun, superviseRun } from '../src/run/supervisor.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { checkCapabilities, resolveProviders } from '../src/wiring/index.ts';
 import { privateSettings } from '../src/wiring/settings.ts';
 
@@ -456,6 +456,7 @@ void test('a changed cluster identity blocks cleanup, and the journal alone reop
   // What `up` records: the instance, its options and the pinned kubectl.
   f.authority.providers = {
     runtime: { instance: 'kind-dev', type: 'kubernetes', version: builtinVersion, options: f.options, executables: { kubectl: pin } },
+    processes: { instance: 'native', type: 'native', version: builtinVersion, options: {} },
   };
   await f.enroll();
   const launch = async ({ run: journal }: Context) => {

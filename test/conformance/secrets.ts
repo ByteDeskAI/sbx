@@ -21,7 +21,7 @@ import { readRunLogins } from '../../src/run/logins.js';
 import { readRunLog } from '../../src/run/logs.js';
 import { listRuns, runWorkloads } from '../../src/run/runtime.js';
 import { readRunStatus } from '../../src/run/status.js';
-import { enrollTrust, reviewTrust } from '../../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../../src/trust/index.ts';
 import { FakeEngine, withTripwires } from './fakes.ts';
 
 const launcher = fileURLToPath(new URL('../../bin/sbx.js', import.meta.url));

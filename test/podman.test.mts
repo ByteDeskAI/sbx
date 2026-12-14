@@ -14,7 +14,7 @@ import { doctor } from '../src/run/doctor.js';
 import { podmanBackend, podmanEngineOptions, podmanFloor } from '../src/run/podman.ts';
 import { builtinVersion, engineOptionErrors, reopenProvider, runtimeProviders } from '../src/run/providers.js';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { engineFlags, resolveProviders } from '../src/wiring/index.ts';
 import { testProviders } from '../src/wiring/report.ts';
 

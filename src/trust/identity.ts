@@ -1,3 +1,11 @@
+import type { BigIntStats } from 'node:fs';
+import type { Tree } from '../tree.ts';
+import type { SourceLocation } from '../errors.ts';
+
+export interface Identity { path: string; device: string; inode: string; owner: number }
+export interface Executable extends Identity { sha256: string }
+export type Checkout = {kind: 'directory'; root: Identity} | {kind: 'git'; root: Identity; common: Identity};
+type CheckPath = (path: string) => void;
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, lstat, open, realpath, stat } from 'node:fs/promises';
@@ -5,54 +13,55 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
 
-export function deny(code, message, location) {
+export function deny(code: string, message: string, location?: SourceLocation): never {
   throw new DiscoveryError(code, message, location);
 }
 
-export function digest(value) {
-  const data = JSON.stringify(value, (_key, item) => {
+export function digest<T>(value: T): string {
+  const data = JSON.stringify(value, (_key: string, item: unknown): unknown => {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) return item;
-    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+    const fields: [string, unknown][] = Object.entries(item);
+    return Object.fromEntries(fields.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
   });
   return createHash('sha256').update(data ?? 'undefined').digest('hex');
 }
 
-function identity(path, info) {
+function identity(path: string, info: BigIntStats): Identity {
   return { path, device: String(info.dev), inode: String(info.ino), owner: Number(info.uid) };
 }
 
-export const sameIdentity = (a, b) => digest(a) === digest(b);
+export const sameIdentity = <A, B>(a: A, b: B): boolean => digest(a) === digest(b);
 
-export function operatorId() {
+export function operatorId(): number {
   if (!process.getuid) deny('TRUST_PLATFORM', 'The trust store requires POSIX ownership and permissions.');
   return process.getuid();
 }
 
-export async function ownedDirectory(path, code) {
+export async function ownedDirectory(path: string, code: string): Promise<Identity> {
   if (typeof path !== 'string' || !isAbsolute(path)) deny(code, 'An absolute directory path is required.');
   try {
     const canonical = await realpath(path);
     const info = await stat(canonical, { bigint: true });
     if (info.isDirectory() && Number(info.uid) === operatorId()) return identity(canonical, info);
   } catch (error) {
-    if (!['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP'].includes(error.code)) throw error;
+    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string' || !['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP'].includes(error.code)) throw error;
   }
   deny(code, 'The selected directory must exist and belong to the operator.');
 }
 
-export async function resolveExecutableDirectory(path) {
+export async function resolveExecutableDirectory(path: string): Promise<string> {
   if (typeof path === 'string' && isAbsolute(path)) {
     try {
       const canonical = await realpath(path);
       if ((await stat(canonical)).isDirectory()) return canonical;
     } catch (error) {
-      if (!['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP'].includes(error.code)) throw error;
+      if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string' || !['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP'].includes(error.code)) throw error;
     }
   }
   deny('TRUST_EXECUTABLE', 'An executable directory must be an existing absolute path.');
 }
 
-export async function identifyCheckout(tree) {
+export async function identifyCheckout(tree: Tree): Promise<Checkout> {
   const root = await ownedDirectory(tree.root, 'TRUST_CHECKOUT');
   if (root.path !== tree.root) deny('TRUST_CHECKOUT', 'The checkout root changed.');
   if (tree.kind === 'directory') return { kind: 'directory', root };
@@ -78,8 +87,8 @@ export async function identifyCheckout(tree) {
   return { kind: 'git', root: primary, common };
 }
 
-export async function verifyLocation(tree, linkedRoots) {
-  if (!tree.git?.linked) return;
+export async function verifyLocation(tree: Tree, linkedRoots: readonly Identity[]): Promise<void> {
+  if (tree.kind !== 'git' || !tree.git.linked) return;
   for (const region of linkedRoots) {
     if (!isWithin(region.path, tree.root)) continue;
     const live = await ownedDirectory(region.path, 'TRUST_WORKTREE_LOCATION');
@@ -90,13 +99,13 @@ export async function verifyLocation(tree, linkedRoots) {
   });
 }
 
-export function outsideCheckouts(path, roots, code) {
+export function outsideCheckouts(path: string, roots: readonly string[], code: string): void {
   if (roots.some((root) => isWithin(root, path))) {
     deny(code, 'Use an operator-controlled path outside the enrolled checkout roots.');
   }
 }
 
-export async function executableIdentity(candidate, code, allowedPath, location) {
+export async function executableIdentity(candidate: string, code: string, allowedPath: CheckPath, location?: SourceLocation): Promise<Executable> {
   try {
     const path = await realpath(candidate);
     allowedPath(path);
@@ -106,7 +115,10 @@ export async function executableIdentity(candidate, code, allowedPath, location)
       const before = await file.stat({ bigint: true });
       if (before.isFile()) {
         const hash = createHash('sha256');
-        for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk);
+        for await (const chunk of file.createReadStream({ autoClose: false })) {
+          if (!Buffer.isBuffer(chunk)) throw new TypeError('Expected file bytes.');
+          hash.update(chunk);
+        }
         const after = await file.stat({ bigint: true });
         const current = await stat(path, { bigint: true });
         if (await realpath(candidate) === path && before.ctimeNs === after.ctimeNs &&
@@ -118,12 +130,12 @@ export async function executableIdentity(candidate, code, allowedPath, location)
       await file.close();
     }
   } catch (error) {
-    if (!['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP', 'EPERM'].includes(error.code)) throw error;
+    if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string' || !['ENOENT', 'ENOTDIR', 'EACCES', 'ELOOP', 'EPERM'].includes(error.code)) throw error;
   }
   deny(code, 'The executable is unavailable or changed during verification.', location);
 }
 
-export async function resolveExecutable(command, directories, roots, location) {
+export async function resolveExecutable(command: string, directories: readonly string[], roots: readonly string[], location?: SourceLocation): Promise<Executable> {
   const absolute = isAbsolute(command);
   if ((!absolute && basename(command) !== command) || command === '.' || command === '..') {
     deny('TRUST_EXECUTABLE', 'Use a pinned host executable and pass checkout scripts as arguments.', location);
@@ -134,6 +146,7 @@ export async function resolveExecutable(command, directories, roots, location) {
     try {
       await access(candidate, constants.X_OK);
     } catch (error) {
+      if (!(error instanceof Error) || !('code' in error)) throw error;
       if (error.code === 'ENOENT' || error.code === 'ENOTDIR') continue;
       if (error.code === 'EACCES') break;
       throw error;

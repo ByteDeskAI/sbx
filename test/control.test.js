@@ -14,9 +14,9 @@ import { checkRun } from '../src/run/checks.ts';
 import { callControl } from '../src/run/control.js';
 import { runWorkloads } from '../src/run/runtime.js';
 import { readRunStatus, watchRunEvents } from '../src/run/status.js';
-import { openRunStore } from '../src/run/store.js';
+import { openRunStore } from '../src/run/store.ts';
 import { downRun } from '../src/run/supervisor.js';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));
 const ref = (name) => '$' + '{identities.lark.' + name + '}';

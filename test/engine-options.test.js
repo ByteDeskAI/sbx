@@ -15,8 +15,8 @@ import { engineOptionErrors, runtimeProviders } from '../src/run/providers.js';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { containerLauncher } from '../src/run/containers.js';
 import { runtimeValues } from '../src/run/values.js';
-import { resolveCapabilities } from '../src/trust/capabilities.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { resolveCapabilities } from '../src/trust/capabilities.ts';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
 const launcher = fileURLToPath(new URL('../bin/sbx.js', import.meta.url));

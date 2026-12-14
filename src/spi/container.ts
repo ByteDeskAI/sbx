@@ -9,7 +9,7 @@ import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { DiscoveryError } from '../errors.ts';
 import { isWithin } from '../files.ts';
-import { executableIdentity } from '../trust/identity.js';
+import { executableIdentity } from '../trust/identity.ts';
 
 export const spiWireVersion = '0.2';
 
@@ -259,10 +259,7 @@ export async function invokeExecTransport<P extends object>(descriptor: Descript
   };
   let executable: string;
   try {
-    const verified: unknown = await executableIdentity(execCfg.command, 'SPI_UNAVAILABLE', checkOutside);
-    if (!verified || typeof verified !== 'object' || !('path' in verified) || typeof verified.path !== 'string') {
-      throw new DiscoveryError('SPI_UNAVAILABLE', 'Provider has no verified executable.');
-    }
+    const verified = await executableIdentity(execCfg.command, 'SPI_UNAVAILABLE', checkOutside);
     executable = verified.path;
     for (const arg of (execCfg.args ?? [])) {
       if (typeof arg === 'string' && isAbsolute(arg)) checkOutside(arg);

@@ -17,7 +17,7 @@ import type { Execute, ExecutionOutput } from '../src/seed/client.ts';
 import type { Report } from '../src/seed/contracts.ts';
 import { reviewData, readyData, readRecord, stopped, scope, type Active, type SeedRequest } from './seed-contracts.ts';
 import { downRun } from '../src/run/supervisor.js';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import type { Table, Column, Seeder } from '../src/seed/contracts.ts';
 import { capabilityData, counts, downData, logData, errorData, loginData, openJournal, type Login } from './seed-contracts.ts';
@@ -153,7 +153,8 @@ void test('seed job is reviewable and a CLI seed number does not change approval
   assert.equal(plan.capabilities.jobs[0].seed.database, 'kiln');
   const review = await f.approve();
   assert.equal(scope(review).database, 'kiln');
-  await checkTrust({ ...f, seed: 77 }, f.authority);
+  const seeded = { ...f, seed: 77 };
+  await checkTrust(seeded, f.authority);
   f.overlay.jobs.populate.seed.rows = 3;
   await f.save();
   await assert.rejects(checkTrust(f, f.authority), { code: 'TRUST_SEED' });
@@ -477,7 +478,7 @@ void test('Postgres accepts migrated rows, keeps an app login, and repeats rows 
   skip: process.env['SBX_TEST_DOCKER'] !== '1', timeout: 90_000,
 }, async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
-  const { marks } = await import('../src/run/store.js');
+  const { marks } = await import('../src/run/store.ts');
   const { seedDatabase } = await import('../src/seed/postgres.ts');
   const socket = process.env['SBX_TEST_DOCKER_SOCKET'] ?? '/var/run/docker.sock';
   const preflight = dockerBackend(socket);
@@ -524,7 +525,7 @@ void test('Postgres accepts migrated rows, keeps an app login, and repeats rows 
 \\! ignored" VALUES ('é''\\path'), ('$seed$'), ('flint'), ('opal');
   `;
   // The fixture's own jobs connect through the exact container ID already in the run journal.
-  const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.js')];
+  const modules = [import.meta.resolve('../src/run/docker.ts'), import.meta.resolve('../src/run/store.ts')];
   const f = await fixture(t, {
     identities: { lark: {} },
     services: { kiln: {

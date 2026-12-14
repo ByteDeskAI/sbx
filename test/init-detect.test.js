@@ -22,7 +22,7 @@ import { createRegistry } from '../src/providers/registry.ts';
 import { RunError } from '../src/run/errors.ts';
 import { prepareRuntime } from '../src/run/preflight.js';
 import { runtimeValues } from '../src/run/values.js';
-import { reviewTrust } from '../src/trust/index.js';
+import { reviewTrust } from '../src/trust/index.ts';
 import { FakeEngine } from './conformance/fakes.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));

@@ -11,7 +11,7 @@ import { runTool } from '../src/frontends/host.ts';
 import { frontendFor, frontends } from '../src/frontends/index.ts';
 import { renderReport } from '../src/frontends/report.ts';
 import { compilePlan } from '../src/plan/compiler.ts';
-import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.js');

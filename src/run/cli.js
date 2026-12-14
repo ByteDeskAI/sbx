@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { DiscoveryError } from '../errors.ts';
 import { readOverlay } from '../plan/config.ts';
-import { defaultGrantStore, defaultRunStore } from '../stores.js';
+import { defaultGrantStore, defaultRunStore } from '../stores.ts';
 import { engineFlags, instanceOptions, loadWiring, openInstance, resolvePort, resolveProviders } from '../wiring/index.ts';
 import { checkRun } from './checks.ts';
 import { RunError } from './errors.ts';
@@ -10,7 +10,7 @@ import { readRunLog } from './logs.js';
 import { listRuns, runWorkloads } from './runtime.js';
 import { readRunStatus, watchRunEvents } from './status.js';
 import { collectRuns, downRun } from './supervisor.js';
-import { runVersion, scopedTree } from './store.js';
+import { runVersion, scopedTree } from './store.ts';
 
 const absent = (path) => lstat(path).then(() => false, (error) => {
   if (error.code === 'ENOENT') return true;

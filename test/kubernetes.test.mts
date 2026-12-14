@@ -9,7 +9,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { enrollTrust, reviewTrust } from '../src/trust/index.js';
+import { enrollTrust, reviewTrust } from '../src/trust/index.ts';
 
 import { engine as checkedEngine, recorded, loneRun, startedData, namespaceData, serviceList, podList,
   reviewData, stoppedData, type Context, type Live, type Authority } from './kubernetes-contracts.ts';
@@ -30,7 +30,7 @@ void test('a local cluster runs a workload in its own namespace, reached on 127.
   const { parseId } = await import('../src/run/kubernetes/manifests.ts');
   const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');
-  const { openRunStore } = await import('../src/run/store.js');
+  const { openRunStore } = await import('../src/run/store.ts');
   const { downRun, superviseRun } = await import('../src/run/supervisor.js');
   const binary = process.env['SBX_TEST_KUBECTL'];
   const context = process.env['SBX_TEST_KUBE_CONTEXT'];

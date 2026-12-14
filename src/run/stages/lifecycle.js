@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { withApprovedPlan } from '../../trust/index.js';
+import { withApprovedPlan } from '../../trust/index.ts';
 import { RunError } from '../errors.ts';
 import { comparable } from './context.js';
 
