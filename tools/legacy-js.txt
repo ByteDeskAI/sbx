@@ -1,5 +1,3 @@
-test/examples.test.js
-test/fixtures/procfile-app/server.js
 test/init-detect.test.js
 test/journal.test.js
 test/mount.test.js
