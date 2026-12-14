@@ -885,3 +885,34 @@ void test('policy and service errors, bounded gate conflicts and asynchronous de
   await api.remove('container', id, own);
   assert.equal((await f.calls('delete')).length, 2);
 });
+
+void test('pod start rechecks existence before and after ungating and bounds pending observations', async t => {
+  const f = await cluster(t);
+  const api = f.open();
+  const network = await make(api, named('network'));
+  const pod = workload(network.id);
+  const { id } = await make(api, pod);
+  const own = expected(pod, id);
+  const { namespace, name } = parseId('container', id);
+  const path = '/api/v1/namespaces/' + namespace + '/pods/' + name;
+  const scenario = (name: string) => writeFile(join(f.base, 'state.json.scenario'), name);
+  for (const n of [2, 3]) {
+    await scenario('vanish-' + n);
+    await assert.rejects(f.open().start(id, own), coded('OWNERSHIP_MISMATCH'));
+    assert.equal((await f.calls('replace')).length, n - 2);
+  }
+  await scenario('');
+  const set = (spec: object, status: object) => f.update(state => {
+    Object.assign(lookup(state.objects, path), { spec, status });
+  });
+  await scenario('bad-gate');
+  await assert.rejects(f.open().start(id, own), coded('ENGINE_RESPONSE'));
+  await scenario('');
+  await set({}, { containerStatuses: [{ name: 'workload', state: { waiting: { reason: 'ErrImageNeverPull' } } }] });
+  await assert.rejects(f.open().start(id, own), coded('IMAGE_NOT_LOCAL'));
+  await set({}, {});
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => (now += 125_000));
+  await assert.rejects(f.open().start(id, own), coded('ENGINE_TIMEOUT'));
+  assert.equal((await f.calls('replace')).length, 1);
+});

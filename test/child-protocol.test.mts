@@ -89,3 +89,27 @@ void test('monitor rejects malformed launches and preserves an existing receipt 
   assert.equal(failed.code, 1);
   assert.equal(await readFile(request.receipt, 'utf8'), 'previous');
 });
+
+void test('monitor stops a malformed guard and signals only a still-running guard on failed IPC', async t => {
+  const request = await fixture(t);
+  for (const mode of ['invalid', 'launch', 'exited', 'signalled', 'offline', 'spawn']) {
+    const child = fork(new URL('./fixtures/monitor-errors.mts', import.meta.url), [mode],
+      { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+    const replies: unknown[] = [];
+    let errors = '';
+    child.stderr?.setEncoding('utf8').on('data', (text: string) => { errors += text; });
+    child.on('message', (message: unknown) => {
+      if (message === 'ready') child.send(request);
+      else replies.push(message);
+    });
+    try {
+      const exit: unknown[] = await once(child, 'close', { signal: AbortSignal.timeout(15000) });
+      assert.equal(errors, '', mode + ': ' + errors);
+      assert.deepEqual(exit, [mode === 'spawn' ? 0 : 1, null], mode);
+      assert.deepEqual(replies, mode === 'spawn' ? [{ spawnFailed: true }] : []);
+      await assert.rejects(stat(request.receipt), { code: 'ENOENT' });
+    } finally {
+      if (child.connected) child.disconnect();
+    }
+  }
+});

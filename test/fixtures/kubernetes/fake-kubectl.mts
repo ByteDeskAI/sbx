@@ -88,6 +88,14 @@ function raw(): void {
   const selector = new URLSearchParams(decodeURIComponent(query.replace('labelSelector=', '')).replaceAll(',', '&'));
   const matches = (object: Manifest) => [...selector].every(([key, value]) => object.metadata.labels?.[key] === value);
   if (verb === 'get') {
+    if (path.includes('/pods/') && scenario === 'bad-gate') {
+      return reply({ ...state.objects[path], spec: { schedulingGates: 'invalid' } });
+    }
+    if (path.includes('/pods/') && scenario.startsWith('vanish-')) {
+      const remaining = Number(scenario.slice('vanish-'.length));
+      if (remaining === 1) fail('NotFound', 'pod disappeared');
+      writeFileSync(file + '.scenario', 'vanish-' + (remaining - 1));
+    }
     if (path === '/api/v1/namespaces/kube-system') return reply({ metadata: { name: 'kube-system', uid: state.clusterUid } });
     if (path === '/api/v1/nodes') return reply({ items: state.nodes });
     const all = /^\/api\/v1\/(pods|persistentvolumeclaims)$/.exec(path)?.[1];
