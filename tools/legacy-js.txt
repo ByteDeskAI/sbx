@@ -1,2 +1,1 @@
-test/journal.test.js
 test/wiring.test.js
