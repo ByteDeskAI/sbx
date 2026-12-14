@@ -74,7 +74,8 @@ export interface Classification {
   cwd?: string;
   watch?: string[];
   image?: string;
-  imageSource?: {source: string};
+  imageSource?: {source: string; version?: string; sha256?: string; capability?: string;
+    context?: {sha256: string; files: number; bytes: number}};
   build?: Build | {context: string; dockerfile: string | undefined};
   mount?: { kind: 'tree'; path: string; target: string; readOnly: true; location: SourceLocation };
 }
@@ -137,3 +138,43 @@ export type PlannedCheck = Omit<Check, 'services' | 'url' | 'argv' | 'environmen
   argv: Value[] | undefined; environment: Record<string, Value>;
 };
 export interface Warning {code: 'ENGINE_OPTIONS_IGNORED'; workload: string; engine: string; location: SourceLocation; message: string}
+
+export type Workload = Omit<Work, 'locations'>;
+export type ContainerScope = Pick<Workload, 'id' | 'ports' | 'storage' | 'mount' | 'imageSource'> & {
+  image: Work['image']; build: Work['build']; networkAliases: Work['networkAliases'];
+};
+interface NativeScope {
+  id: string; cwd: Work['cwd']; executable: string; endpoint: Work['endpoint']; watch: Work['watch'];
+}
+export interface Capabilities {
+  network: {kind: 'private'; lifetime: 'run'} | null;
+  containers: ContainerScope[];
+  native: NativeScope[];
+  listeners: Listener[];
+  routes: PlannedRoute[];
+  jobs: PlannedJob[];
+  probes: {id: string; probe: NonNullable<Work['probe']>}[];
+  checks: {id: string; executable: Scalar | undefined; url: Value | undefined; authenticated: boolean | undefined; mutating: boolean | undefined}[];
+}
+export interface Draft {
+  inventory: PlanInventory;
+  defaults: 'explicit' | 'compose-local';
+  issues: Issue[];
+}
+export interface Compiled extends Draft {
+  version: 1;
+  valid: true;
+  overlay: string | null;
+  frontend?: import('../frontends/contracts.ts').Source;
+  profile: ProfileFields & { name: string | null; defaultProfile?: string; services?: string[] | null; jobs?: string[] };
+  workloads: Workload[];
+  inputs: Record<string, ResolvedInput>;
+  instance: { ttlSeconds: number | undefined; expireWhenTreeVanishes: boolean | undefined; listeners: Listener[] };
+  routes: PlannedRoute[];
+  checks: PlannedCheck[];
+  jobs: PlannedJob[];
+  identities?: string[];
+  warnings?: Warning[];
+  plugins?: import('../plugins/store.ts').Pin[];
+}
+export interface Plan extends Compiled { capabilities: Capabilities }
