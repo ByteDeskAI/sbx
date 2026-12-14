@@ -1,3 +1,10 @@
+import type { Draft } from '../src/detect/facts.ts';
+import type { Input } from '../src/detect/port.ts';
+import type { Content } from '../src/detect/text.ts';
+import type { Report, Request } from '../src/detect/contracts.ts';
+import type { Kind, Fields, Tier } from '../src/detect/facts.ts';
+import { json, field, present, textField, listField } from './json.mts';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -17,7 +24,7 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const bin = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'detect');
 
-async function temporary(t) {
+async function temporary(t: TestContext) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'sbx-detect-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
@@ -25,7 +32,7 @@ async function temporary(t) {
 
 // Builds a tree from `{ path: text }`. Dotenv files and .gitignore files can't live under
 // test/fixtures, because this repository's own Git rules would apply to them.
-async function treeOf(t, files, base) {
+async function treeOf(t: TestContext, files: Record<string, string | Buffer>, base?: string) {
   const tree = await temporary(t);
   if (base) await cp(join(fixtures, base), tree, { recursive: true });
   for (const [path, text] of Object.entries(files)) {
@@ -35,19 +42,20 @@ async function treeOf(t, files, base) {
   return tree;
 }
 
-async function run(...argv) {
-  const stdout = [];
-  const stderr = [];
+async function run(...argv: string[]) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
   const exitCode = await dispatch(commands, argv, { launcher: bin, out: (line) => stdout.push(line), err: (line) => stderr.push(line) });
-  return { exitCode, stdout, error: stderr.length ? JSON.parse(stderr[0]).error : undefined };
+  return { exitCode, stdout, error: stderr.length ? {code: textField(json(present(stderr[0])), 'error', 'code')} : undefined };
 }
 
-const pick = (report, kind, subject) => report.facts.find((item) => item.kind === kind &&
-  Object.entries(subject).every(([name, value]) => item[name] === value));
-const at = (detector, file, line, quote) => ({ detector, file, line, ...(quote ? { quote } : {}) });
-const raw = (kind, fields, tier, detector, file, line = 1) => ({ ...fact(kind, fields, { path: file }, line), tier, detector });
+const findFact = (report: Pick<Report, 'facts'>, kind: Kind, subject: Fields) => report.facts.find((item) => item.kind === kind &&
+  Object.entries(subject).every(([name, value]) => Object.entries(item).some(([key, fieldValue]) => name === key && fieldValue === value)));
+const pick = (...args: Parameters<typeof findFact>) => present(findFact(...args));
+const at = (detector: string, file: string, line: number, quote?: string) => ({ detector, file, line, ...(quote ? { quote } : {}) });
+const raw = <K extends Kind>(kind: K, fields: Parameters<typeof fact<K>>[1], tier: Tier, detector: string, file: string, line = 1) => ({ ...fact(kind, fields, { path: file }, line), tier, detector });
 
-test('the worked example gives the facts in the design table from a repo with no Compose file', async (t) => {
+void test('the worked example gives the facts in the design table from a repo with no Compose file', async (t) => {
   const tree = await treeOf(t, {
     '.env.example': 'DATABASE_URL=invented-template-value\nREDIS_URL=\nSTRIPE_SECRET_KEY=\n',
   }, 'worked');
@@ -119,12 +127,12 @@ test('the worked example gives the facts in the design table from a repo with no
 
   const printed = await run('detect', '--tree', tree);
   assert.equal(printed.exitCode, 0);
-  assert.deepEqual(JSON.parse(printed.stdout[0]), report);
+  assert.deepEqual(json(present(printed.stdout[0])), report);
 
   // With --env-templates the table is complete: each key of .env.example is an inferred fact.
   const full = await detect({ tree, envTemplates: true });
   assert.deepEqual(full.skipped, {});
-  const key = (name, line) => ({
+  const key = (name: string, line: number) => ({
     kind: 'environment-key', key: name, workload: 'web', tier: 'inferred', review: true,
     evidence: [at('env-templates', '.env.example', line, name)], overridden: [],
   });
@@ -135,10 +143,10 @@ test('the worked example gives the facts in the design table from a repo with no
   assert.doesNotMatch(JSON.stringify(full), /invented/);
   const opted = await run('detect', '--tree', tree, '--env-templates');
   assert.equal(opted.exitCode, 0);
-  assert.deepEqual(JSON.parse(opted.stdout[0]), full);
+  assert.deepEqual(json(present(opted.stdout[0])), full);
 });
 
-test('a higher tier wins and keeps the lower facts, with their evidence, as overridden', () => {
+void test('a higher tier wins and keeps the lower facts, with their evidence, as overridden', () => {
   const facts = [
     raw('service-need', { service: 'postgres' }, 'inferred', 'lockfile-hints', 'package-lock.json', 9),
     raw('service-need', { service: 'postgres', version: '15' }, 'configured', 'package-manifests', 'schema.prisma', 2),
@@ -157,18 +165,20 @@ test('a higher tier wins and keeps the lower facts, with their evidence, as over
       { tier: 'inferred', detector: 'lockfile-hints', source: { file: 'package-lock.json', line: 9 }, agrees: true },
     ],
   });
+  assert.ok(command);
   assert.deepEqual([command.tier, command.review, command.command], ['suggested', true, 'bin/guess']);
   for (const [index, tier] of tiers.slice(0, 3).entries()) {
     const kept = mergeFacts(facts.filter((item) => item.kind === 'service-need' && tiers.indexOf(item.tier) >= index)).facts[0];
+    assert.ok(kept);
     assert.deepEqual([kept.tier, kept.overridden.length], [tier, 2 - index]);
   }
   // The result depends on the set of facts, never on their order.
   assert.deepEqual(mergeFacts([...facts].reverse()), mergeFacts(facts));
-  assert.deepEqual(mergeFacts([facts[3], facts[0], facts[4], facts[2], facts[1]]), mergeFacts(facts));
+  assert.deepEqual(mergeFacts([3, 0, 4, 2, 1].map(i => present(facts[i]))), mergeFacts(facts));
 });
 
-test('a same-tier disagreement becomes a DETECT_CONFLICT decision and never a silent choice', async (t) => {
-  const service = (image) => `jobs:\n  test:\n    services:\n      db:\n        image: ${image}\n`;
+void test('a same-tier disagreement becomes a DETECT_CONFLICT decision and never a silent choice', async (t) => {
+  const service = (image: string) => `jobs:\n  test:\n    services:\n      db:\n        image: ${image}\n`;
   const tree = await treeOf(t, {
     '.github/workflows/a.yml': service('postgres:15'),
     '.github/workflows/b.yaml': service('postgres:16'),
@@ -176,7 +186,7 @@ test('a same-tier disagreement becomes a DETECT_CONFLICT decision and never a si
     'package.json': JSON.stringify({ dependencies: { pg: '8' } }),
   });
   const report = await detect({ tree });
-  const candidate = (file, image) => at('github-actions-services', `.github/workflows/${file}`, 5, `image: ${image}`);
+  const candidate = (file: string, image: string) => at('github-actions-services', `.github/workflows/${file}`, 5, `image: ${image}`);
   assert.deepEqual(report.decisions, [{
     code: 'DETECT_CONFLICT', kind: 'service-need', service: 'postgres', tier: 'declared', fields: ['version', 'image'],
     message: 'Two declared sources disagree about the version and image of service-need "postgres". Choose one.',
@@ -196,7 +206,7 @@ test('a same-tier disagreement becomes a DETECT_CONFLICT decision and never a si
   const printed = await run('detect', '--tree', tree);
   assert.equal(printed.exitCode, 1);
   assert.equal(printed.error, undefined);
-  assert.deepEqual(JSON.parse(printed.stdout[0]), report);
+  assert.deepEqual(json(present(printed.stdout[0])), report);
 
   // Facts that differ only in one field leave only that field open.
   const { facts: [merged], decisions: [decision] } = mergeFacts([
@@ -204,11 +214,12 @@ test('a same-tier disagreement becomes a DETECT_CONFLICT decision and never a si
     raw('service-need', { service: 'redis', version: '7', image: 'redis:7-alpine' }, 'declared', 'dev-containers', 'x.json'),
     raw('service-need', { service: 'redis' }, 'declared', 'procfile', 'Procfile'),
   ]);
+  assert.ok(merged && decision);
   assert.deepEqual([merged.version, merged.conflicts, decision.fields], ['7', ['image'], ['image']]);
   assert.deepEqual(decision.candidates.map(({ image }) => image), ['redis:7', 'redis:7-alpine']);
 });
 
-test('each detector reads its files and reports facts at its own tier', async () => {
+void test('each detector reads its files and reports facts at its own tier', async () => {
   const report = await detect({ tree: join(fixtures, 'polyglot') });
   assert.deepEqual(report.decisions, []);
   assert.deepEqual(report.warnings, []);
@@ -216,7 +227,7 @@ test('each detector reads its files and reports facts at its own tier', async ()
     kind, tier, subject, evidence.map(({ detector, file, line }) => `${detector} ${file}:${line}`),
     overridden.map(({ detector, source, agrees }) => `${detector} ${source.file}:${source.line} ${agrees}`),
   ]);
-  const has = (...row) => assert.ok(rows.some((candidate) => {
+  const has = (...row: unknown[]) => assert.ok(rows.some((candidate) => {
     try { assert.deepEqual(candidate, [...row, ...[[], []].slice(row.length - 3)]); return true; } catch { return false; }
   }), JSON.stringify(row));
 
@@ -286,7 +297,7 @@ test('each detector reads its files and reports facts at its own tier', async ()
   assert.doesNotMatch(JSON.stringify(report), /invented/);
 });
 
-test('Node manifests and lockfiles give scripts, engines, the package manager and client libraries', async (t) => {
+void test('Node manifests and lockfiles give scripts, engines, the package manager and client libraries', async (t) => {
   const tree = await treeOf(t, {
     'package.json': JSON.stringify({
       packageManager: 'pnpm@9.1.0+sha512.invented', engines: { node: '>=20' },
@@ -307,11 +318,11 @@ test('Node manifests and lockfiles give scripts, engines, the package manager an
   ]);
   assert.deepEqual(report.decisions, []);
   const start = pick(report, 'start-command', { workload: 'web' });
-  assert.deepEqual([start.command, start.evidence[0].quote], ['pnpm run start', '"start": "API_TOKEN=[redacted] express-serve"']);
-  assert.equal(pick(report, 'test-command', { workload: 'web' }), undefined);
+  assert.deepEqual([start.command, present(start.evidence[0]).quote], ['pnpm run start', '"start": "API_TOKEN=[redacted] express-serve"']);
+  assert.equal(findFact(report, 'test-command', { workload: 'web' }), undefined);
   // A range is not a version, so the runtime is reported without one.
   const node = pick(report, 'runtime-version', { runtime: 'node' });
-  assert.deepEqual([node.version, node.evidence[0].quote], [undefined, '"node": ">=20"']);
+  assert.deepEqual([node.version, present(node.evidence[0]).quote], [undefined, '"node": ">=20"']);
   assert.deepEqual(report.facts.filter(({ kind }) => kind === 'service-need').map(({ service, tier, evidence }) =>
     [service, tier, evidence.map(({ file, line }) => `${file}:${line}`)]), [
     ['kafka', 'inferred', ['pnpm-lock.yaml:5']], ['memcached', 'inferred', ['bun.lock:3']], ['mongo', 'inferred', ['yarn.lock:1']],
@@ -321,7 +332,7 @@ test('Node manifests and lockfiles give scripts, engines, the package manager an
   assert.doesNotMatch(JSON.stringify(report), /invented/);
 });
 
-test('a broken file yields a located warning and the other files still count', async (t) => {
+void test('a broken file yields a located warning and the other files still count', async (t) => {
   const tree = await treeOf(t, {
     'package.json': '{\n  "scripts": {\n    "dev": "next dev",,\n  }\n}\n',
     'services/api/package.json': '["not", "an", "object"]',
@@ -369,26 +380,26 @@ test('a broken file yields a located warning and the other files still count', a
   assert.equal((await run('detect', '--tree', tree)).exitCode, 0);
 });
 
-test('the TOML subset reads tables, strings and string arrays and rejects the rest with a line', () => {
+void test('the TOML subset reads tables, strings and string arrays and rejects the rest with a line', () => {
   const text = '# c\n[a.b]\nname = "v" # c\nlist = ["x,y", \'z\']\nmany = [\n  "one",\n  "two", # c\n]\nflag = true\n[[c]]\n"k" = \'w\'\n';
-  const plain = ({ table, key, value, raw: rest }) => [table, key, Array.isArray(value) ? value.map((item) => item.value) : value ?? rest];
+  const plain = ({ table, key, value, raw: rest }: ReturnType<typeof parseToml>[number]) => [table, key, Array.isArray(value) ? value.map((item) => item.value) : value ?? rest];
   assert.deepEqual(parseToml({ path: 'x.toml', text }).map(plain), [
     ['a.b', undefined, undefined], ['a.b', 'name', 'v'], ['a.b', 'list', ['x,y', 'z']], ['a.b', 'many', ['one', 'two']],
     ['a.b', 'flag', 'true'], ['c', undefined, undefined], ['c', 'k', 'w'],
   ]);
-  for (const [text, line] of [['a = "open\n', 1], ['[t]\nb =\n', 2], ['x = [\n"a",\n', 1], ['plain words\n', 1]]) {
+  for (const [text, line] of [['a = "open\n', 1], ['[t]\nb =\n', 2], ['x = [\n"a",\n', 1], ['plain words\n', 1]] as const) {
     assert.throws(() => parseToml({ path: 'x.toml', text }), { code: 'DETECT_INVALID_FILE', location: { file: 'x.toml', line, column: 1 } });
   }
 });
 
-test('scan limits are reported as DETECT_LIMIT and the report is still printed', async (t) => {
+void test('scan limits are reported as DETECT_LIMIT and the report is still printed', async (t) => {
   const tree = await treeOf(t, {
     'package.json': JSON.stringify({ scripts: { dev: 'next dev' }, dependencies: { next: '1', pg: '1', ioredis: '1' } }),
     'package-lock.json': `{\n  "packages": {\n    "node_modules/pg": {},\n${'    "node_modules/filler": {},\n'.repeat(40)}    "node_modules/kafkajs": {}\n  }\n}\n`,
     'a/b/c/Procfile': 'web: bin/deep\n',
     Procfile: 'web: bin/serve\n',
   });
-  const hits = async (limits) => (await detect({ tree, limits })).limits.hit.map(({ code, limit, file }) => [code, limit, file]);
+  const hits = async (limits: NonNullable<Request['limits']>) => (await detect({ tree, limits })).limits.hit.map(({ code, limit, file }) => [code, limit, file]);
   assert.deepEqual(await hits({}), []);
   assert.deepEqual(await hits({ maxEntries: 2 }), [['DETECT_LIMIT', 'maxEntries', undefined]]);
   assert.deepEqual(await hits({ maxFacts: 3 }), [['DETECT_LIMIT', 'maxFacts', undefined]]);
@@ -399,16 +410,16 @@ test('scan limits are reported as DETECT_LIMIT and the report is still printed',
 
   const deep = await detect({ tree, limits: { maxDepth: 2 } });
   assert.deepEqual(deep.skipped, { depth: 1 });
-  assert.equal(pick(deep, 'start-command', { workload: 'a-b-c-web' }), undefined);
+  assert.equal(findFact(deep, 'start-command', { workload: 'a-b-c-web' }), undefined);
   assert.equal((await detect({ tree, limits: { maxFacts: 3 } })).facts.reduce((count, item) => count + item.evidence.length, 0), 3);
   const large = await detect({ tree, limits: { maxFileBytes: 16 } });
   assert.deepEqual(large.skipped, { 'too-large': 1 });
-  assert.equal(pick(large, 'framework', { framework: 'next' }), undefined);
+  assert.equal(findFact(large, 'framework', { framework: 'next' }), undefined);
 
   // A lockfile is read up to a fixed prefix and never skipped for its size.
   const prefix = await detect({ tree, limits: { maxPrefixBytes: 120 } });
   assert.deepEqual(prefix.limits.hit, []);
-  const services = (report) => report.facts.filter(({ kind }) => kind === 'service-need')
+  const services = (report: Report) => report.facts.filter(({ kind }) => kind === 'service-need')
     .flatMap(({ service, evidence, overridden }) => [...evidence, ...overridden.map(({ source }) => source)]
       .filter(({ file }) => file === 'package-lock.json').map(() => service));
   assert.deepEqual(services(prefix), ['postgres']);
@@ -421,15 +432,15 @@ test('scan limits are reported as DETECT_LIMIT and the report is still printed',
   assert.deepEqual(stopped.facts, []);
   const printed = await run('detect', '--tree', tree);
   assert.equal(printed.exitCode, 1);
-  assert.deepEqual(JSON.parse(printed.stdout[0]).limits.hit[0].code, 'DETECT_LIMIT');
+  assert.deepEqual(field(json(present(printed.stdout[0])), 'limits', 'hit', 0, 'code'), 'DETECT_LIMIT');
 });
 
-test('the gitignore subset covers nested files, negation, folder patterns and double stars', () => {
+void test('the gitignore subset covers nested files, negation, folder patterns and double stars', () => {
   const rules = [
     ...parseIgnore('# comment\n\n*.log\n!keep.log\n/rooted.txt\nout/\ndocs/**/draft.md\n**/cache\nlogs/**\nfoo/*.tmp\n\\#literal\n\\!bang\nsp\\ \nq?.txt\n[ab].cfg\n[!c].ini\n'),
     ...parseIgnore('*.gen\n!keep.gen\n/local.txt\n!important.log\n', 'pkg/api'),
   ];
-  const ignored = (path, directory = false) => isIgnored(rules, path, directory);
+  const ignored = (path: string, directory = false) => isIgnored(rules, path, directory);
   for (const path of ['a.log', 'deep/er/b.log', 'rooted.txt', 'docs/draft.md', 'docs/a/b/draft.md', 'logs/x', 'logs/a/b', 'foo/a.tmp',
     '#literal', '!bang', 'sp ', 'q1.txt', 'a.cfg', 'x/b.cfg', 'd.ini', 'pkg/api/x.gen', 'pkg/api/sub/y.gen', 'pkg/api/local.txt', 'pkg/api/a.log']) {
     assert.equal(ignored(path), true, path);
@@ -453,7 +464,7 @@ test('the gitignore subset covers nested files, negation, folder patterns and do
   for (const name of ['package.json', 'environment.ts', 'keyboard.js', 'Procfile', 'compose.yaml']) assert.equal(secretReason(name), null, name);
 });
 
-const guardSource = (forbidden) => `import fs from 'node:fs';
+const guardSource = (forbidden: string[]) => `import fs from 'node:fs';
 import child from 'node:child_process';
 import net from 'node:net';
 import tls from 'node:tls';
@@ -483,7 +494,7 @@ for (const method of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'exe
 syncBuiltinESMExports();
 `;
 
-test('secret, ignored and linked files are never opened, and nothing spawns or uses the network', async (t) => {
+void test('secret, ignored and linked files are never opened, and nothing spawns or uses the network', async (t) => {
   const sandbox = await temporary(t);
   const outside = join(sandbox, 'outside');
   await mkdir(outside);
@@ -528,9 +539,9 @@ test('secret, ignored and linked files are never opened, and nothing spawns or u
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, '');
-  const report = JSON.parse(result.stdout);
-  assert.deepEqual(report.skipped, { 'env-template': 1, folder: 3, gitignored: 4, secret: 10, symlink: 4 });
-  assert.deepEqual(report.facts.map(({ kind, evidence }) => [kind, [...new Set(evidence.map(({ file }) => file))]]), [
+  const report = json(result.stdout);
+  assert.deepEqual(field(report, 'skipped'), { 'env-template': 1, folder: 3, gitignored: 4, secret: 10, symlink: 4 });
+  assert.deepEqual(listField(report, 'facts').map(item => [field(item, 'kind'), [...new Set(listField(item, 'evidence').map(entry => field(entry, 'file')))]]), [
     ['workload', ['package.json']], ['start-command', ['package.json']], ['runtime-version', ['package.json']],
     ['service-need', ['package.json']],
   ]);
@@ -545,7 +556,7 @@ test('secret, ignored and linked files are never opened, and nothing spawns or u
   assert.match(probe.stderr, /Secret tripwire touched/);
 });
 
-test('env templates are read only with --env-templates, and then only their key names', async (t) => {
+void test('env templates are read only with --env-templates, and then only their key names', async (t) => {
   const sandbox = await temporary(t);
   const secret = 'template-value-tripwire-51c0de';
   const tree = await treeOf(t, {
@@ -589,9 +600,9 @@ test('env templates are read only with --env-templates, and then only their key 
   // The values are dropped in the core, before a detector is called.
   assert.equal(templateKeys(`A=${secret}\n# ${secret}\n\nexport B="x\n${secret}=y\nz"\n${secret} loose\nC='${secret}'\r\n`),
     'A=\n\n\nB=\n\n\n?\nC=\n');
-  const seen = [];
+  const seen: string[][] = [];
   const registry = createDetectorRegistry();
-  const reader = { tier: 'suggested', files: ['.env', '.env.*'], detect: ({ files }) => { seen.push(...files.map(({ path, text }) => [path, text])); return []; } };
+  const reader = { tier: 'suggested' as const, files: ['.env', '.env.*'], detect: ({ files }: Input) => { seen.push(...files.map(({ path, text }) => [path, text])); return []; } };
   registry.register({ ...reader, type: 'plain' });
   registry.register({ ...reader, type: 'opted', templates: true });
   await detect({ tree, envTemplates: true }, registry);
@@ -613,12 +624,12 @@ test('env templates are read only with --env-templates, and then only their key 
   assert.ifError(result.error);
   assert.equal(result.stderr, '');
   assert.equal(result.status, 0);
-  assert.deepEqual(JSON.parse(result.stdout), on);
+  assert.deepEqual(json(result.stdout), on);
   assert.equal(result.stdout.includes('inventedTemplateSecret'), false);
   assert.deepEqual(on.facts.filter(({ kind }) => kind === 'migration-job').map(({ command }) => command), ['npx prisma migrate deploy']);
 });
 
-test('an app outside the tree is refused, and a link to a folder is not walked', async (t) => {
+void test('an app outside the tree is refused, and a link to a folder is not walked', async (t) => {
   const sandbox = await temporary(t);
   const tree = join(sandbox, 'tree');
   await mkdir(join(sandbox, 'outside'));
@@ -626,17 +637,17 @@ test('an app outside the tree is refused, and a link to a folder is not walked',
   await writeFile(join(sandbox, 'outside', 'package.json'), JSON.stringify({ scripts: { dev: 'outside' } }));
   await symlink(join(sandbox, 'outside'), join(tree, 'apps', 'escape'));
   for (const app of ['../outside', 'apps/escape', join(sandbox, 'outside')]) {
-    assert.deepEqual((await run('detect', '--tree', tree, '--app', app)).error.code, 'PATH_OUTSIDE_TREE', app);
+    assert.deepEqual((await run('detect', '--tree', tree, '--app', app))?.error?.code, 'PATH_OUTSIDE_TREE', app);
   }
   const missing = await run('detect', '--tree', tree, '--app', 'apps/absent');
-  assert.deepEqual([missing.exitCode, missing.error.code, missing.stdout], [2, 'PATH_NOT_FOUND', []]);
-  assert.equal((await run('detect', '--tree', join(sandbox, 'absent'))).error.code, 'TREE_NOT_FOUND');
+  assert.deepEqual([missing.exitCode, missing?.error?.code, missing.stdout], [2, 'PATH_NOT_FOUND', []]);
+  assert.equal((await run('detect', '--tree', join(sandbox, 'absent')))?.error?.code, 'TREE_NOT_FOUND');
   const report = await detect({ tree });
   assert.deepEqual([report.facts, report.skipped], [[], { symlink: 1 }]);
 });
 
-test('several app folders become a decision, and --app selects one', async (t) => {
-  const manifest = (script, dependency) => JSON.stringify({ scripts: { dev: script }, dependencies: { [dependency]: '1' } });
+void test('several app folders become a decision, and --app selects one', async (t) => {
+  const manifest = (script: string, dependency: string) => JSON.stringify({ scripts: { dev: script }, dependencies: { [dependency]: '1' } });
   const tree = await treeOf(t, {
     'package.json': JSON.stringify({ packageManager: 'pnpm@9.1.0', devDependencies: { turbo: '2' } }),
     'pnpm-lock.yaml': "packages:\n  ioredis@5.4.1:\n    resolution: {}\n",
@@ -645,7 +656,7 @@ test('several app folders become a decision, and --app selects one', async (t) =
     'apps/admin/Procfile': 'worker: bin/work\n',
   });
   const whole = await detect({ tree });
-  const source = (detector, file, line = 1) => ({ detector, file, line });
+  const source = (detector: string, file: string, line = 1) => ({ detector, file, line });
   assert.deepEqual(whole.decisions, [{
     code: 'DETECT_CONFLICT', kind: 'app', message: 'Several folders hold an app. Choose one with --app <directory>.',
     candidates: [
@@ -671,25 +682,29 @@ test('several app folders become a decision, and --app selects one', async (t) =
   ]);
   const printed = await run('detect', '--tree', tree, '--app', './apps/shop/');
   assert.equal(printed.exitCode, 0);
-  assert.deepEqual(JSON.parse(printed.stdout[0]), shop);
+  assert.deepEqual(json(present(printed.stdout[0])), shop);
 });
 
-test('the registry checks each detector and every fact a detector returns', async (t) => {
+void test('the registry checks each detector and every fact a detector returns', async (t) => {
   const tree = await treeOf(t, { 'notes.txt': 'port 4310\n', 'other.txt': 'x\n', '.env': 'INVENTED=1\n' });
   const registry = createDetectorRegistry();
+  // Exercise the unchecked JavaScript boundary with malformed definitions and results.
+  const registerFixture = (definition: object): void => {
+    Reflect.apply(registry.register, registry, [definition]);
+  };
   const good = { type: 'notes', tier: 'suggested', files: ['/notes.txt'], detect: () => [] };
   for (const broken of [{ ...good, tier: 'certain' }, { ...good, tier: undefined }, { ...good, files: [] }, { ...good, files: [7] },
     { ...good, tiers: ['declared', 'guessed'] }]) {
-    assert.throws(() => registry.register(broken), { code: 'PROVIDER_INVALID' });
+    assert.throws(() => registerFixture(broken), { code: 'PROVIDER_INVALID' });
   }
-  assert.throws(() => registry.register({ ...good, detect: undefined }), { code: 'PROVIDER_INVALID' });
+  assert.throws(() => registerFixture({ ...good, detect: undefined }), { code: 'PROVIDER_INVALID' });
 
-  const seen = [];
-  registry.register({
+  const seen: Content[] = [];
+  registerFixture({
     ...good,
-    detect({ files }) {
+    detect({ files }: Input) {
       seen.push(...files);
-      const file = files[0];
+      const file = present(files[0]);
       return [
         fact('port', { workload: 'web', port: 4310 }, file, 1, 'port 4310'),
         { ...fact('port', { workload: 'web', port: 4311 }, file), tier: 'declared' }, // A tier it never declared.
@@ -697,14 +712,14 @@ test('the registry checks each detector and every fact a detector returns', asyn
         fact('port', { workload: 'web', port: 4313 }, { path: '.env' }),
         fact('port', { workload: 'web' }, file), // No port.
         { ...fact('environment-key', { key: 'TOKEN' }, file), value: 'invented-value' }, // A value has no field.
-        fact('rumour', { workload: 'web' }, file),
+        { ...fact('workload', { workload: 'web' }, file), kind: 'rumour' },
         null,
       ];
     },
   });
-  registry.register({
+  registerFixture({
     type: 'env-reader', tier: 'suggested', files: ['.env', '.env.*', '*.txt'],
-    detect: ({ files }) => { seen.push(...files); return 'nothing'; },
+    detect: ({ files }: Input) => { seen.push(...files); return 'nothing'; },
   });
   registry.register({ type: 'thrower', tier: 'inferred', files: ['*.txt'], detect() { throw new Error('invented-detail'); } });
   const report = await detect({ tree }, registry);
@@ -733,11 +748,13 @@ test('the registry checks each detector and every fact a detector returns', asyn
   ]);
 });
 
-test('facts match the schema, carry no environment values and come out the same every time', async (t) => {
+void test('facts match the schema, carry no environment values and come out the same every time', async (t) => {
   assert.deepEqual(tiers, ['declared', 'configured', 'inferred', 'suggested']);
   const file = { path: 'compose.yaml' };
-  const complete = (item) => ({ ...item, tier: 'declared', detector: 'compose' });
+  const complete = (item: Draft) => ({ ...item, tier: 'declared', detector: 'compose' });
+  const isKind = (key: string): key is Kind => Object.hasOwn(kinds, key);
   for (const kind of Object.keys(kinds)) {
+    assert.ok(isKind(kind));
     const subject = Object.fromEntries(kinds[kind].subject.map((name) => [name, name === 'port' ? 4310 : 'x']));
     assert.ok(isFact(complete(fact(kind, subject, file))), kind);
     assert.equal(isFact(complete(fact(kind, {}, file))), false, kind);
@@ -749,7 +766,7 @@ test('facts match the schema, carry no environment values and come out the same 
   }
   assert.equal(redact('DB_URL=postgres://u:p@h/db serve --port=4310 TOKEN="a b" https://user:pass@host.invalid/x'),
     'DB_URL=[redacted] serve --port=4310 TOKEN=[redacted] https://[redacted]@host.invalid/x');
-  assert.equal(fact('start-command', { workload: 'web', command: 'x' }, file, 1, 'y'.repeat(400)).source.quote.length, 120);
+  assert.equal(fact('start-command', { workload: 'web', command: 'x' }, file, 1, 'y'.repeat(400)).source.quote?.length, 120);
 
   // Compose values and expressions stay in the file. Only key names become facts.
   const observatory = join(project, 'test', 'fixtures', 'observatory');
@@ -761,7 +778,7 @@ test('facts match the schema, carry no environment values and come out the same 
   assert.ok(report.facts.every(({ tier, evidence }) => tier === 'declared' && evidence.every(({ detector }) => detector === 'compose')));
   const text = JSON.stringify(report);
   for (const value of inventory.workloads.flatMap(({ environment }) => environment.map(({ value }) => value))
-    .filter((value) => typeof value === 'string' && value.length > 3)) {
+    .filter((value): value is string => typeof value === 'string' && value.length > 3)) {
     assert.equal(text.includes(JSON.stringify(value)), false, value);
   }
 
@@ -778,26 +795,27 @@ test('facts match the schema, carry no environment values and come out the same 
   }
 });
 
-test('detectors cannot change the files a later reader sees or invent a citation', async (t) => {
+void test('detectors cannot change the files a later reader sees or invent a citation', async (t) => {
   const tree = await treeOf(t, { 'notes.txt': 'original' });
   const registry = createDetectorRegistry();
   const files = ['notes.txt'];
   registry.register({
     type: 'first', tier: 'configured', files,
     detect({ files: [file] }) {
+      assert.ok(file);
       file.path = 'invented.txt';
       file.text = 'altered';
       return [fact('framework', { framework: 'invented' }, file)];
     },
   });
-  const observed = [];
+  const observed: Content[] = [];
   registry.register({
     type: 'second', tier: 'configured', files,
-    detect({ files: [file] }) { observed.push(file); return []; },
+    detect({ files: [file] }) { observed.push(present(file)); return []; },
   });
   files[0] = 'other.txt';
   const report = await detect({ tree }, registry);
   assert.deepEqual(observed, [{ path: 'notes.txt', text: 'original', truncated: false }]);
   assert.deepEqual(report.facts, []);
-  assert.equal(report.warnings[0].code, 'DETECTOR_RESPONSE');
+  assert.equal(present(report.warnings[0]).code, 'DETECTOR_RESPONSE');
 });

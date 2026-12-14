@@ -1,3 +1,9 @@
+import type { Merged } from '../src/detect/merge.ts';
+import type { Fields, Tier, Kind } from '../src/detect/facts.ts';
+import { present } from './json.mts';
+type Row = [Kind, Tier, Fields, string];
+import type { Report, Request } from '../src/detect/contracts.ts';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +13,7 @@ import { isReport } from '../src/detect/facts.ts';
 import { detect } from '../src/detect/index.ts';
 
 // Builds a tree from `{ path: text }`.
-async function treeOf(t, files) {
+async function treeOf(t: TestContext, files: Record<string, string>) {
   const tree = await realpath(await mkdtemp(join(tmpdir(), 'sbx-detectors-')));
   t.after(() => rm(tree, { recursive: true, force: true }));
   for (const [path, text] of Object.entries(files)) {
@@ -18,15 +24,15 @@ async function treeOf(t, files) {
 }
 
 // What one detector found: `[kind, tier, fields, 'file:line']` for each fact it is evidence for.
-const rows = (report, detector) => report.facts.flatMap(({ kind, tier, evidence, overridden, review, conflicts, ...fields }) => {
+const rows = (report: Report, detector: string) => report.facts.flatMap<Row>(({ kind, tier, evidence, overridden, review, conflicts, ...fields }) => {
   const own = evidence.filter((item) => item.detector === detector).map(({ file, line }) => `${file}:${line}`);
   return own.length ? [[kind, tier, fields, own.join(' ')]] : [];
 });
-const warned = (report) => report.warnings.map(({ code, detector, file, line }) => [file, line, detector, code]);
-const quotes = (report) => report.facts.flatMap(({ evidence }) => evidence.map(({ quote }) => quote)).filter(Boolean);
+const warned = (report: Report) => report.warnings.map(({ code, detector, file, line }) => [file, line, detector, code]);
+const quotes = (report: Report) => report.facts.flatMap(({ evidence }) => evidence.map(({ quote }) => quote)).filter(quote => quote !== undefined);
 
 // Every report here is valid, the same on a second run, and holds none of the planted values.
-async function read(t, files, options = {}) {
+async function read(t: TestContext, files: Record<string, string>, options: Request = {}) {
   const tree = await treeOf(t, files);
   const report = await detect({ tree, ...options });
   assert.ok(isReport(report));
@@ -36,7 +42,7 @@ async function read(t, files, options = {}) {
   return report;
 }
 
-test('dockerfile: the final stage gives the runtime, ports, command, health path, key names and workdir', async (t) => {
+void test('dockerfile: the final stage gives the runtime, ports, command, health path, key names and workdir', async (t) => {
   const report = await read(t, {
     Dockerfile: `# syntax=docker/dockerfile:1
 ARG NODE_VERSION=20.11
@@ -88,7 +94,7 @@ CMD ["server.js", "--mode", \\
     'FROM postgres:16']);
 });
 
-test('kubernetes: plain manifests give workloads, images, ports, key names and probes, never values or Secret data', async (t) => {
+void test('kubernetes: plain manifests give workloads, images, ports, key names and probes, never values or Secret data', async (t) => {
   const report = await read(t, {
     'k8s/web.yaml': `apiVersion: apps/v1
 kind: Deployment
@@ -169,7 +175,7 @@ stringData:
   assert.deepEqual(report.decisions, []);
 });
 
-test('runtime-versions: each version file names a runtime, with a version when it holds one', async (t) => {
+void test('runtime-versions: each version file names a runtime, with a version when it holds one', async (t) => {
   const report = await read(t, {
     '.nvmrc': 'v20.11.1\n', '.node-version': '20.11.1\n', '.python-version': '# pinned\n3.12.4\n3.11.9\n', '.ruby-version': 'ruby-3.3.1\n',
     '.go-version': '1.22.5\n', '.java-version': 'temurin-21.0.2+13\n',
@@ -205,7 +211,7 @@ test('runtime-versions: each version file names a runtime, with a version when i
   assert.deepEqual(report.decisions, []);
 });
 
-test('a Dockerfile base image outranks .nvmrc, engines and CI, and those three settle among themselves', async (t) => {
+void test('a Dockerfile base image outranks .nvmrc, engines and CI, and those three settle among themselves', async (t) => {
   const files = {
     '.nvmrc': '20\n', 'package.json': JSON.stringify({ engines: { node: '>=18' } }, null, 2),
     '.github/workflows/ci.yml': 'jobs:\n  test:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n',
@@ -213,6 +219,7 @@ test('a Dockerfile base image outranks .nvmrc, engines and CI, and those three s
   // Declared beats configured. The lower facts stay, each marked as agreeing or not.
   const declared = await read(t, { ...files, Dockerfile: 'FROM node:21-alpine\n' });
   const node = declared.facts.find(({ kind }) => kind === 'runtime-version');
+  assert.ok(node);
   assert.deepEqual([node.tier, node.version, node.evidence.map(({ detector }) => detector)], ['declared', '21', ['dockerfile']]);
   assert.deepEqual(node.overridden.map(({ tier, detector, version, agrees }) => [tier, detector, version, agrees]), [
     ['configured', 'github-actions-services', '22', false], ['configured', 'runtime-versions', '20', false],
@@ -222,8 +229,11 @@ test('a Dockerfile base image outranks .nvmrc, engines and CI, and those three s
 
   // Without it, .nvmrc and the CI step are both configured and disagree. A range in engines takes no side.
   const configured = await read(t, files);
-  assert.deepEqual(configured.decisions.map(({ kind, tier, fields, candidates }) =>
-    [kind, tier, fields, candidates.map(({ version, evidence }) => [version, evidence[0].detector])]), [
+  assert.deepEqual(configured.decisions.map(decision => {
+    assert.ok('tier' in decision);
+    const { kind, tier, fields, candidates } = decision;
+    return [kind, tier, fields, candidates.map(({ version, evidence }) => [version, present(evidence[0]).detector])];
+  }), [
     ['runtime-version', 'configured', ['version'], [['20', 'runtime-versions'], ['22', 'github-actions-services']]],
   ]);
   const agreeing = await read(t, { ...files, '.nvmrc': '22\n', 'package-lock.json': '{}' });
@@ -248,7 +258,7 @@ const monorepo = {
   'crates/quill/Cargo.toml': '[package]\nname = "quill"\n', 'crates/old/Cargo.toml': '[package]\nname = "old"\n',
 };
 
-test('monorepo-tools: workspace members become app folders for the app decision and --app', async (t) => {
+void test('monorepo-tools: workspace members become app folders for the app decision and --app', async (t) => {
   const report = await read(t, monorepo);
   assert.deepEqual(rows(report, 'monorepo-tools'), [
     ['workload', 'configured', { workload: 'apps-admin', path: 'apps/admin' }, 'package.json:3 pnpm-workspace.yaml:1'],
@@ -269,7 +279,7 @@ test('monorepo-tools: workspace members become app folders for the app decision 
   assert.deepEqual(report.decisions.map(({ kind, candidates }) => [kind, candidates.map(({ path }) => path)]), [['app', [
     'apps/admin', 'apps/shop', 'crates/quill', 'libs/core', 'packages/ui', 'services/gateway', 'svc/courier', 'svc/ledger', 'tools/cli/deep',
   ]]]);
-  const shop = report.decisions[0].candidates[1];
+  const shop = present(present(report.decisions[0]).candidates[1]);
   assert.deepEqual(shop.evidence.map(({ detector, file }) => `${detector} ${file}`), [
     'package-manifests apps/shop/package.json', 'monorepo-tools package.json', 'monorepo-tools pnpm-workspace.yaml']);
 
@@ -291,7 +301,7 @@ test('monorepo-tools: workspace members become app folders for the app decision 
   ]);
 });
 
-test('framework-settings: config files name the framework, a stated port is configured and a default is inferred', async (t) => {
+void test('framework-settings: config files name the framework, a stated port is configured and a default is inferred', async (t) => {
   const report = await read(t, {
     // Script configs are named to the detector and never opened or run.
     'next.config.mjs': 'throw new Error("invented-config-ran")\n',
@@ -357,11 +367,12 @@ test('framework-settings: config files name the framework, a stated port is conf
   // A script in package.json is configured, so it outranks the framework's default command.
   const scripted = await read(t, { 'next.config.js': 'invented', 'package.json': JSON.stringify({ scripts: { dev: 'next dev -p 4000' } }) });
   const start = scripted.facts.find(({ kind }) => kind === 'start-command');
+  assert.ok(start);
   assert.deepEqual([start.command, start.tier, start.overridden.map(({ detector, command, agrees }) => [detector, command, agrees])],
     ['npm run dev', 'configured', [['framework-settings', 'npx next dev', false]]]);
 });
 
-test('migrations: each tool gives a migration or seed job with its usual command, and the kind of database', async (t) => {
+void test('migrations: each tool gives a migration or seed job with its usual command, and the kind of database', async (t) => {
   const report = await read(t, {
     'package.json': JSON.stringify({ prisma: { seed: 'tsx prisma/seed.ts' } }, null, 2),
     'prisma/schema.prisma': 'generator client {\n  provider = "prisma-client-js"\n}\n\ndatasource db {\n  provider = "postgresql"\n' +
@@ -423,7 +434,7 @@ test('migrations: each tool gives a migration or seed job with its usual command
   ]);
 });
 
-test('task-runners: task names are suggested commands and a setting outranks them', async (t) => {
+void test('task-runners: task names are suggested commands and a setting outranks them', async (t) => {
   const report = await read(t, {
     Makefile: '.PHONY: dev test\nCC := gcc\nOUT = bin\ndev: deps\n\tAPI_TOKEN=invented-make-value ./run\ntest:\n\tgo test ./...\n' +
       'db-migrate:\n\t./migrate\nsetup:\n\t./setup\n%.o: %.c\n',
@@ -463,7 +474,7 @@ test('task-runners: task names are suggested commands and a setting outranks the
   ]);
   // The script named test in package.json is the manifest detector's, at its own tier.
   assert.deepEqual(report.facts.filter(({ kind, workload }) => kind === 'test-command' && workload === 'js')
-    .map(({ tier, command, evidence }) => [tier, command, evidence[0].detector]), [['configured', 'pnpm run test', 'package-manifests']]);
+    .map(({ tier, command, evidence }) => [tier, command, present(evidence[0]).detector]), [['configured', 'pnpm run test', 'package-manifests']]);
   assert.deepEqual(warned(report), [
     ['bad/Taskfile.yml', 1, 'task-runners', 'DETECT_INVALID_FILE'], ['bad/composer.json', 1, 'task-runners', 'DETECT_INVALID_FILE'],
     ['bad2/Taskfile.yml', 2, 'task-runners', 'INVALID_YAML'],
@@ -475,15 +486,15 @@ test('task-runners: task names are suggested commands and a setting outranks the
     Makefile: 'dev:\n\t./run\nmigrate:\n\t./migrate\n', Procfile: 'web: bin/serve\n',
     'prisma/migrations/0001/migration.sql': 'invented',
   });
-  const view = ({ tier, command, overridden }) => [tier, command, overridden.map(({ tier: lower, command: other }) => [lower, other])];
-  assert.deepEqual(view(ranked.facts.find(({ kind }) => kind === 'start-command')), ['declared', 'bin/serve', [['suggested', 'make dev']]]);
-  assert.deepEqual(view(ranked.facts.find(({ kind }) => kind === 'migration-job')),
+  const view = ({ tier, command, overridden }: Merged) => [tier, command, overridden.map(({ tier: lower, command: other }) => [lower, other])];
+  assert.deepEqual(view(present(ranked.facts.find(({ kind }) => kind === 'start-command'))), ['declared', 'bin/serve', [['suggested', 'make dev']]]);
+  assert.deepEqual(view(present(ranked.facts.find(({ kind }) => kind === 'migration-job'))),
     ['configured', 'npx prisma migrate deploy', [['suggested', 'make migrate']]]);
   assert.deepEqual(ranked.decisions, []);
 });
 
-test('one detector is given a bounded number of files, and the rest is a reached limit', async (t) => {
-  const manifests = Object.fromEntries(Array.from({ length: 12 }, (unused, index) =>
+void test('one detector is given a bounded number of files, and the rest is a reached limit', async (t) => {
+  const manifests = Object.fromEntries(Array.from({ length: 12 }, (_unused, index) =>
     [`k8s/app-${String(index).padStart(2, '0')}.yaml`, `apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: app-${index}\n`]));
   const report = await read(t, { ...manifests, Procfile: 'web: bin/serve\n' }, { limits: { maxDetectorFiles: 5 } });
   assert.deepEqual(rows(report, 'kubernetes').map(([, , { workload }]) => workload), ['app-0', 'app-1', 'app-2', 'app-3', 'app-4']);
