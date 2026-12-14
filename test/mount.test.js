@@ -12,7 +12,7 @@ import { containerLauncher } from '../src/run/containers.js';
 import { checkIntent, dockerEngineOptions, planIntent } from '../src/run/docker-intents.ts';
 import { dockerBackend } from '../src/run/docker.ts';
 import { prepareRuntime } from '../src/run/preflight.js';
-import { engineOptionErrors, requiredCapabilities, runtimeCapabilities, runtimeProviders, supports } from '../src/run/providers.js';
+import { engineOptionErrors, requiredCapabilities, runtimeCapabilities, runtimeProviders, supports } from '../src/run/providers.ts';
 import { downRun, superviseRun } from '../src/run/supervisor.js';
 import { runtimeValues } from '../src/run/values.js';
 import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';

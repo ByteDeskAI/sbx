@@ -26,7 +26,7 @@ void test('a local cluster runs a workload in its own namespace, reached on 127.
   skip: process.env['SBX_TEST_KUBERNETES'] !== '1' && 'set SBX_TEST_KUBERNETES=1 to use a local Kubernetes cluster',
   timeout: 300_000,
 }, async (t) => {
-  const { builtinVersion, runtimeProviders } = await import('../src/run/providers.js');
+  const { builtinVersion, runtimeProviders } = await import('../src/run/providers.ts');
   const { parseId } = await import('../src/run/kubernetes/manifests.ts');
   const { checkRun } = await import('../src/run/checks.ts');
   const { runWorkloads } = await import('../src/run/runtime.js');

@@ -2,7 +2,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { imageSource } from '../images/index.ts';
 import { RunError } from './errors.ts';
-import { supports } from './providers.js';
+import { supports } from './providers.ts';
 import { runtimeValues, unsupported } from './values.js';
 
 function command(raw, location) {
@@ -15,7 +15,7 @@ function command(raw, location) {
 
 function checkStorage(workload, engine) {
   const retained = workload.storage?.find(({ lifetime }) => lifetime === 'persistent');
-  if (retained && (engine?.type !== 'docker' || !supports(engine, 'persistent-volumes'))) {
+  if (retained && (!engine || !supports(engine, 'persistent-volumes'))) {
     throw new RunError('PROVIDER_CAPABILITY', 'This runtime cannot provide persistent-volumes.', { location: retained.location });
   }
 }

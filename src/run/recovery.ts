@@ -6,7 +6,7 @@ import type { ProcessAdapter } from './processes.ts';
 import { createEvents, runEmitter, type Emit } from './events.ts';
 import { isProcessIdentity, marks, type ProcessRecord, type ResourceRecord, type RunRecord, type RunStore } from './journal.ts';
 import { openEventLog } from './logs.js';
-import { supports } from './providers.js';
+import { supports } from './providers.ts';
 import { releaseVolume } from './volume-registry.ts';
 
 export interface RecoveryEngine extends Pick<DockerApi, 'identify' | 'inspect' | 'remove'>, Partial<Pick<DockerApi, 'find'>> {

@@ -1,6 +1,6 @@
 import type { Address, Reference, Value } from '../checks/contracts.ts';
 import type { SourceLocation } from '../errors.ts';
-import type { HealthRequest } from './providers.js';
+import type { HealthRequest } from './providers.ts';
 import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
 import { createConnection, createServer } from 'node:net';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launchContainers } from '../../src/run/containers.js';
-import { runtimeProviders } from '../../src/run/providers.js';
+import { runtimeProviders } from '../../src/run/providers.ts';
 import { superviseRun } from '../../src/run/supervisor.js';
 
 interface LeaseHandle {
