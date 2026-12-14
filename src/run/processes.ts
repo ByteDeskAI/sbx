@@ -39,7 +39,9 @@ const receiptPath = (directory: string, token: string) => join(directory, 'drain
 
 function requestStop(handle: ProcessHandle): void {
   const { child } = handle;
-  if (handle.closed || !child.connected) return;
+  // The guard starts draining when it reports exit. A late stop can race IPC
+  // disconnect and trigger the SIGTERM fallback while the monitor exits.
+  if (handle.closed || !child.connected || (handle.result && 'code' in handle.result)) return;
   child.send({ stop: true }, (error) => {
     if (error && !handle.closed) child.kill('SIGTERM');
   });
