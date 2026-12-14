@@ -1,3 +1,29 @@
+import type { TestContext } from 'node:test';
+import type { Authority } from '../src/trust/contracts.ts';
+import type { Checked } from '../src/run/supervisor.ts';
+import type { Recovery } from '../src/run/recovery.ts';
+import type { ProcessIdentity } from '../src/run/processes.ts';
+import type { RuntimeFactory } from '../src/plugins/runtime-port.ts';
+import type { Data } from '../src/compose/yaml.ts';
+import { runtimeProviders } from '../src/run/providers.ts';
+import { validRecord } from '../src/run/journal.ts';
+import { ChildProcess } from 'node:child_process';
+import { field, json, listField, objectField, present, textField } from './json.mts';
+
+type Fixture = Awaited<ReturnType<typeof fixture>> & {processes?: Recovery['processes']};
+interface Reply { status: number | string | null | undefined; stdout: string; stderr: string }
+type FakeObject = NonNullable<Awaited<ReturnType<FakeEngine['inspect']>>>;
+function recovered(item: Data): FakeObject {
+  const id = textField(item, 'id'), kind = field(item, 'kind');
+  assert.ok(kind === 'network' || kind === 'container' || kind === 'volume');
+  const labels: Record<string, string> = {};
+  for (const [key, value] of Object.entries(objectField(item, 'labels'))) {
+    assert.equal(typeof value, 'string');
+    if (typeof value === 'string') labels[key] = value;
+  }
+  const name = 'interrupted';
+  return { id, kind, labels, name, intent: { engine: 'fake', kind, name, marks: labels, sealed: [] } };
+}
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
@@ -17,7 +43,7 @@ const launcher = fileURLToPath(new URL('../bin/sbx.ts', import.meta.url));
 const compose = 'services:\n  lantern:\n    image: busybox:1.37\n';
 const now = Date.UTC(2026, 0, 1);
 
-async function fixture(t, document = compose, enroll = true) {
+async function fixture(t: TestContext, document = compose, enroll = true) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'workbench-journal-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const tree = join(base, 'tree');
@@ -25,7 +51,7 @@ async function fixture(t, document = compose, enroll = true) {
   const grantStore = join(base, 'grants');
   await Promise.all([tree, store, grantStore].map((path) => mkdir(path, { mode: 0o700 })));
   await writeFile(join(tree, 'compose.yaml'), document);
-  const authority = { launcher, grantStore };
+  const authority: Authority = { launcher, grantStore };
   if (enroll) {
     const { reviewId } = await reviewTrust({ tree }, authority);
     await enrollTrust({ tree }, authority, reviewId);
@@ -34,28 +60,31 @@ async function fixture(t, document = compose, enroll = true) {
   return { base, tree, store, authority, engine, clock: () => now };
 }
 
-async function begin(f, effect = ({ run }) => run.create('network', 'bridge')) {
+async function begin(f: Fixture, effect: (checked: Checked<undefined>) => unknown = ({ run }) => run.create('network', 'bridge')) {
   const { superviseRun } = await import('../src/run/supervisor.ts');
   return superviseRun({ tree: f.tree }, f.authority, f, effect);
 }
 
-async function down(f, id) {
+async function down(f: Fixture, id: string) {
   const { downRun } = await import('../src/run/supervisor.ts');
   return downRun({ ...f, id });
 }
 
-async function gc(f, apply = false) {
+async function gc(f: Fixture, apply = false) {
   const { collectRuns } = await import('../src/run/supervisor.ts');
   return collectRuns({ ...f, apply });
 }
 
-async function saved(f, id) {
-  return JSON.parse(await readFile(join(f.store, id + '.json'), 'utf8'));
+async function saved(f: Fixture, id: string) {
+  const record: unknown = json(await readFile(join(f.store, id + '.json'), 'utf8'));
+  const storeId = textField(json(await readFile(join(f.store, '.store.json'), 'utf8')), 'id');
+  assert.ok(validRecord(record, id, storeId));
+  return record;
 }
 
-const removals = (engine) => engine.mutations.filter(([action]) => action === 'remove').map(([, id]) => id);
+const removals = (engine: FakeEngine) => engine.mutations.filter(([action]) => action === 'remove').map(([, id]) => id);
 
-test('approval precedes store and engine effects, and supplies the checked snapshot', async (t) => {
+void test('approval precedes store and engine effects, and supplies the checked snapshot', async (t) => {
   const f = await fixture(t);
   const manifest = join(f.tree, 'compose.yaml');
   await writeFile(manifest, compose.replace('busybox:1.37', 'docker.io/library/busybox:1.37'));
@@ -64,71 +93,71 @@ test('approval precedes store and engine effects, and supplies the checked snaps
   assert.deepEqual(await readdir(f.store), []);
   await writeFile(manifest, compose);
   await begin(f, ({ plan, executables }) => {
-    assert.equal(plan.workloads[0].image, 'busybox:1.37');
+    assert.equal(plan.workloads[0]?.image, 'busybox:1.37');
     assert.deepEqual(executables, []);
   });
 });
 
-test('two stores with identical engine display names remove only their own exact IDs', async (t) => {
+void test('two stores with identical engine display names remove only their own exact IDs', async (t) => {
   const one = await fixture(t);
   const two = await fixture(t);
   two.engine = one.engine;
   const first = await begin(one, async ({ run }) => {
-    await run.create('network', 'bridge');
+    const network = await run.create('network', 'bridge');
     await run.create('volume', 'scratch');
-    await run.create('container', 'lamp');
+    await run.create('container', 'lamp', { image: 'busybox:1.37', network: { id: network, aliases: ['lamp'] } });
   });
   const second = await begin(two);
   const ids = first.record.resources.map(({ id }) => id);
   assert.notEqual(first.record.storeId, second.record.storeId);
   assert.notEqual(first.record.generation, first.record.id);
-  assert.equal(one.engine.objects.get(ids[0]).name, one.engine.objects.get(second.record.resources[0].id).name);
+  assert.equal(present(one.engine.objects.get(present(ids[0]))).name, present(one.engine.objects.get(present(second.record.resources[0]?.id))).name);
   assert.equal((await stat(join(one.store, first.record.id + '.json'))).mode & 0o777, 0o600);
 
   await writeFile(join(one.tree, 'sandbox.yaml'), ': invalid\n  - [');
   await rm(one.authority.grantStore, { recursive: true });
   assert.equal((await down(one, first.record.id)).record.status, 'stopped');
   assert.deepEqual(removals(one.engine), ids.toReversed());
-  assert.deepEqual([...one.engine.objects.keys()], [second.record.resources[0].id]);
+  assert.deepEqual([...one.engine.objects.keys()], [second.record.resources[0]?.id]);
   assert.equal((await saved(one, first.record.id)).status, 'stopped');
   await down(one, first.record.id);
   assert.deepEqual(removals(one.engine), ids.toReversed());
   await down(two, second.record.id);
 });
 
-test('stale lifetime and changed engine preserve records with zero foreign mutations', async (t) => {
+void test('stale lifetime and changed engine preserve records with zero foreign mutations', async (t) => {
   const f = await fixture(t);
   const { record } = await begin(f);
-  const [{ id }] = record.resources;
+  const id = present(record.resources[0]?.id);
   f.engine.identity = 'replacement-engine';
   const before = f.engine.calls.length;
   const wrongEngine = await down(f, record.id);
   assert.deepEqual(wrongEngine.issues.map(({ code }) => code), ['ENGINE_CHANGED']);
   assert.deepEqual(f.engine.calls.slice(before), ['identify']);
-  f.engine.identity = record.engine;
-  f.engine.objects.get(id).labels['io.sandbox.generation'] = 'stale-generation';
+  f.engine.identity = present(record.engine);
+  present(f.engine.objects.get(id)).labels['io.sandbox.generation'] = 'stale-generation';
   const wrongGeneration = await down(f, record.id);
   assert.deepEqual(wrongGeneration.issues.map(({ code }) => code), ['OWNERSHIP_MISMATCH']);
   assert.deepEqual(removals(f.engine), []);
-  assert.equal((await saved(f, record.id)).resources[0].id, id);
+  assert.equal((await saved(f, record.id)).resources[0]?.id, id);
 });
 
-test('create intent reaches disk first; a lost reply is settled by its marks and known IDs roll back', async (t) => {
+void test('create intent reaches disk first; a lost reply is settled by its marks and known IDs roll back', async (t) => {
   const f = await fixture(t);
-  let runId;
+  let runId = '';
   await assert.rejects(begin(f, async ({ run }) => {
     runId = run.id;
     const network = await run.create('network', 'bridge');
-    assert.equal((await saved(f, runId)).resources[0].id, network);
+    assert.equal((await saved(f, runId)).resources[0]?.id, network);
     f.engine.beforeCreate = async () => {
       const { resources } = await saved(f, runId);
-      assert.equal(resources[1].kind, 'container');
-      assert.equal(resources[1].id, undefined);
-      assert.equal(resources[1].state, 'intent');
+      assert.equal(resources[1]?.kind, 'container');
+      assert.equal(resources[1]?.id, undefined);
+      assert.equal(resources[1]?.state, 'intent');
     };
     f.engine.lostReply = true;
-    await run.create('container', 'lamp');
-  }), (error) => Boolean(runId) && error.runId === runId);
+    await run.create('container', 'lamp', { image: 'busybox:1.37', network: { id: network, aliases: ['lamp'] } });
+  }), (error) => Boolean(runId) && error instanceof Error && 'runId' in error && error.runId === runId);
   const [known, ambiguous] = f.engine.mutations.filter(([action]) => action === 'create').map(([, id]) => id);
   // The object whose reply was lost carries the intent's marks, so it is adopted and removed first.
   assert.deepEqual(removals(f.engine), [ambiguous, known]);
@@ -139,7 +168,7 @@ test('create intent reaches disk first; a lost reply is settled by its marks and
     [[known, 'removed'], [ambiguous, 'removed']]);
 });
 
-test('GC resumes an abrupt supervisor exit using only the exact IDs that reached disk', async (t) => {
+void test('GC resumes an abrupt supervisor exit using only the exact IDs that reached disk', async (t) => {
   const f = await fixture(t);
   const script = join(f.base, 'crash.mjs');
   const proof = join(f.base, 'engine-objects.json');
@@ -172,13 +201,16 @@ await superviseRun({ tree }, authority, { store, engine }, async ({ run }) => {
   const crash = spawnSync(process.execPath, [script], { cwd: f.base, env: {}, encoding: 'utf8', timeout: 8000 });
   assert.ifError(crash.error);
   assert.equal(crash.status, 43, crash.stderr);
-  const [known, uncertain] = JSON.parse(await readFile(proof, 'utf8'));
+  const proofData = json(await readFile(proof, 'utf8'));
+  const known = recovered(field(proofData, 0)), uncertain = recovered(field(proofData, 1));
   f.engine.objects = new Map([[known.id, known], [uncertain.id, uncertain]]);
   const { candidates } = await gc(f);
   assert.equal(candidates.length, 1);
-  assert.equal(candidates[0].reason, 'interrupted');
-  const [{ record, issues }] = (await gc(f, true)).results;
-  assert.equal(record.id, candidates[0].id);
+  assert.equal(candidates[0]?.reason, 'interrupted');
+  const resolution = present((await gc(f, true)).results[0]);
+  assert.ok('record' in resolution);
+  const { record, issues } = resolution;
+  assert.equal(record.id, candidates[0]?.id);
   // The container made just before the exit is found by the intent's marks, adopted and removed.
   assert.equal(record.status, 'stopped');
   assert.deepEqual(issues, []);
@@ -186,16 +218,17 @@ await superviseRun({ tree }, authority, { store, engine }, async ({ run }) => {
   assert.deepEqual([...f.engine.objects.keys()], []);
 });
 
-test('a reused PID is never signalled, and a matching start identity gets the verified handle', async (t) => {
-  const f = await fixture(t);
-  const stopped = [];
+void test('a reused PID is never signalled, and a matching start identity gets the verified handle', async (t) => {
+  const f: Fixture = await fixture(t);
+  const stopped: ProcessIdentity[] = [];
   const live = new Map([[111, 'replacement'], [222, 'same-process']]);
   f.processes = {
     async inspect(pid) {
       if (!live.has(pid)) return null;
-      return { pid, start: live.get(pid), handle: { pid, start: live.get(pid) } };
+      const identity = { pid, start: present(live.get(pid)) };
+      return { ...identity, handle: { identity, child: new ChildProcess(), closed: false, exit: Promise.resolve({code: 0, signal: null}), drained: Promise.resolve() } };
     },
-    async stop(handle) { stopped.push(handle); },
+    async stop(handle) { stopped.push(handle.identity); },
   };
   const { record } = await begin(f, async ({ run }) => {
     await run.recordProcess({ pid: 111, start: 'old-process' });
@@ -204,10 +237,10 @@ test('a reused PID is never signalled, and a matching start identity gets the ve
   const result = await down(f, record.id);
   assert.deepEqual(stopped, [{ pid: 222, start: 'same-process' }]);
   assert.deepEqual(result.issues.map(({ code }) => code), ['PROCESS_IDENTITY_CHANGED']);
-  assert.equal((await saved(f, record.id)).processes[0].pid, 111);
+  assert.equal((await saved(f, record.id)).processes[0]?.pid, 111);
 });
 
-test('GC previews expiry without writes, retries after outage, and skips an unexpired run', async (t) => {
+void test('GC previews expiry without writes, retries after outage, and skips an unexpired run', async (t) => {
   const f = await fixture(t);
   await writeFile(join(f.tree, 'sandbox.yaml'), 'apiVersion: sandbox/v1alpha1\ninstance: {ttlSeconds: 5}\n');
   const { reviewId } = await reviewTrust({ tree: f.tree }, f.authority);
@@ -224,25 +257,25 @@ test('GC previews expiry without writes, retries after outage, and skips an unex
 
   f.engine.offline = true;
   const first = await gc(f, true);
-  assert.equal(first.results[0].issues[0].code, 'ENGINE_UNAVAILABLE');
+  assert.equal(first.results[0]?.issues[0]?.code, 'ENGINE_UNAVAILABLE');
   assert.deepEqual(removals(f.engine), []);
   assert.equal((await saved(f, expired.id)).status, 'stopping');
 
   f.engine.offline = false;
-  assert.equal((await gc(f, true)).results[0].record.status, 'stopped');
-  assert.deepEqual(removals(f.engine), [expired.resources[0].id]);
-  assert.deepEqual([...f.engine.objects.keys()], [fresh.resources[0].id]);
+  const retry = present((await gc(f, true)).results[0]);
+  assert.ok('record' in retry);
+  assert.equal(retry.record.status, 'stopped');
+  assert.deepEqual(removals(f.engine), [expired.resources[0]?.id]);
+  assert.deepEqual([...f.engine.objects.keys()], [fresh.resources[0]?.id]);
   assert.deepEqual((await gc(f, true)).candidates, []);
   await down(f, fresh.id);
 });
 
-test('a per-run lock excludes cleanup during creation without locking a different run', async (t) => {
+void test('a per-run lock excludes cleanup during creation without locking a different run', async (t) => {
   const f = await fixture(t);
   const other = (await begin(f)).record;
-  let release;
-  let allocated;
-  const entered = new Promise((resolve) => { allocated = resolve; });
-  const blocked = new Promise((resolve) => { release = resolve; });
+  const { promise: entered, resolve: allocated } = Promise.withResolvers<string>();
+  const { promise: blocked, resolve: release } = Promise.withResolvers<void>();
   const creating = begin(f, async ({ run }) => {
     allocated(run.id);
     await blocked;
@@ -258,17 +291,17 @@ test('a per-run lock excludes cleanup during creation without locking a differen
   assert.equal((await down(f, id)).record.status, 'stopped');
 });
 
-test('CLI GC preview works on a private store without a manifest or an engine', async (t) => {
+void test('CLI GC preview works on a private store without a manifest or an engine', async (t) => {
   const f = await fixture(t, '', false);
   const result = spawnSync(process.execPath, [
     launcher, 'gc', '--tree', f.tree, '--run-store', f.store, '--json',
   ], { cwd: f.base, env: {}, encoding: 'utf8', timeout: 5000 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { version: 1, apply: false, candidates: [], results: [] });
+  assert.deepEqual(json(result.stdout), { version: 1, apply: false, candidates: [], results: [] });
 });
 
-test('a refused create leaves nothing pending, so the run can be fully cleaned up', async (t) => {
+void test('a refused create leaves nothing pending, so the run can be fully cleaned up', async (t) => {
   const f = await fixture(t);
   const create = f.engine.create.bind(f.engine);
   f.engine.create = async (intent) => {
@@ -278,8 +311,9 @@ test('a refused create leaves nothing pending, so the run can be fully cleaned u
   const failure = await begin(f, async ({ run }) => {
     await run.create('network', 'bridge');
     await run.create('volume', 'paper');
-  }).then(() => assert.fail('The refused create must fail startup.'), (error) => error);
+  }).then(() => assert.fail('The refused create must fail startup.'), (error: unknown) => error);
 
+  assert.ok(failure instanceof Error && 'issues' in failure && 'runId' in failure && typeof failure.runId === 'string');
   assert.deepEqual(failure.issues, []);
   const record = await saved(f, failure.runId);
   assert.equal(record.status, 'failed');
@@ -292,66 +326,66 @@ test('a refused create leaves nothing pending, so the run can be fully cleaned u
   assert.deepEqual((await gc(f)).candidates, []);
 });
 
-test('the Docker backend marks a client refusal, and no other failure, as creating nothing', async (t) => {
+void test('the Docker backend marks a client refusal, and no other failure, as creating nothing', async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
   const base = await mkdtemp(join(tmpdir(), 'wb-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const socket = join(base, 's');
-  let status;
+  let status: number;
   const server = createServer((request, response) => {
     request.resume();
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end('{"message":"no"}');
   });
-  await new Promise((resolve) => server.listen(socket, resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
   const name = 'workbench-run-00000000-0000-0000-0000-000000000000-00000000-0000-0000-0000-000000000000';
 
-  for (const [code, refused] of [[400, true], [409, true], [500, false]]) {
+  for (const [code, refused] of [[400, true], [409, true], [500, false]] as const) {
     status = code;
     const engine = dockerBackend(socket);
     const [intent] = await engine.plan([{ kind: 'volume', name, marks: {} }]);
-    await assert.rejects(engine.create(intent),
-      (error) => error.code === 'ENGINE_OPERATION' && error.refused === refused);
+    await assert.rejects(engine.create(present(intent)),
+      (error) => error instanceof RunError && error.code === 'ENGINE_OPERATION' && 'refused' in error && error.refused === refused);
     engine.close();
   }
 });
 
 // A lost create reply: the network is recorded, the container exists and its intent has no ID.
-async function lostReply(f) {
+async function lostReply(f: Fixture) {
   const from = f.engine.mutations.length;
-  let runId;
+  let runId = '';
   await assert.rejects(begin(f, async ({ run }) => {
     runId = run.id;
-    await run.create('network', 'bridge');
+    const network = await run.create('network', 'bridge');
     f.engine.lostReply = true;
-    await run.create('container', 'lamp');
+    await run.create('container', 'lamp', { image: 'busybox:1.37', network: { id: network, aliases: ['lamp'] } });
   }));
   f.engine.lostReply = false;
   const [known, ambiguous] = f.engine.mutations.slice(from).filter(([action]) => action === 'create').map(([, id]) => id);
-  return { runId, known, ambiguous };
+  return { runId, known: present(known), ambiguous: present(ambiguous) };
 }
 
-test('an engine with no lookup by marks leaves a lost reply uncertain and its object untouched', async (t) => {
+void test('an engine with no lookup by marks leaves a lost reply uncertain and its object untouched', async (t) => {
   const f = await fixture(t);
   f.engine.capabilities = () => ['containers', 'networks', 'volumes'];
   const { runId, known, ambiguous } = await lostReply(f);
   assert.deepEqual(removals(f.engine), [known]);
   const result = await down(f, runId);
   assert.deepEqual(result.issues.map(({ code }) => code), ['CREATION_UNCERTAIN']);
-  assert.equal((await saved(f, runId)).resources[1].state, 'intent');
+  assert.equal((await saved(f, runId)).resources[1]?.state, 'intent');
   assert.deepEqual([...f.engine.objects.keys()], [ambiguous]);
   assert.ok(!f.engine.calls.some((call) => call?.[0] === 'find'));
 });
 
-test('the marks lookup adopts exactly the intent\'s object, closes an empty intent, and leaves the rest uncertain', async (t) => {
+void test('the marks lookup adopts exactly the intent\'s object, closes an empty intent, and leaves the rest uncertain', async (t) => {
   const f = await fixture(t);
   const find = f.engine.find.bind(f.engine);
   // While the sending command is still alive it may adopt, and never closes: its request may be in flight.
   f.engine.find = async () => [];
   const { runId, known, ambiguous } = await lostReply(f);
   const before = await saved(f, runId);
-  const intent = before.resources[1];
+  const intent = present(before.resources[1]);
   assert.deepEqual([before.status, intent.state, intent.id], ['stopping', 'intent', undefined]);
   assert.deepEqual(removals(f.engine), [known]);
 
@@ -360,7 +394,7 @@ test('the marks lookup adopts exactly the intent\'s object, closes an empty inte
   const foreign = [
     { ...own, 'io.sandbox.generation': 'stale-generation' }, { ...own, 'io.sandbox.store': 'another-store' },
     { ...own, 'io.sandbox.object': 'another-object' }, {},
-  ].map((labels, index) => ({ kind: 'container', id: 'foreign-' + index, labels }));
+  ].map((labels, index) => ({ ...present(f.engine.objects.get(ambiguous)), kind: 'container' as const, id: 'foreign-' + index, labels }));
   for (const item of foreign) f.engine.objects.set(item.id, item);
   const untouched = () => {
     assert.deepEqual(removals(f.engine), [known]);
@@ -369,7 +403,7 @@ test('the marks lookup adopts exactly the intent\'s object, closes an empty inte
   const uncertain = async () => {
     const { issues } = await down(f, runId);
     assert.deepEqual(issues.map(({ code, name }) => [code, name]), [['CREATION_UNCERTAIN', objectName(before, intent)]]);
-    assert.equal((await saved(f, runId)).resources[1].state, 'intent');
+    assert.equal((await saved(f, runId)).resources[1]?.state, 'intent');
     untouched();
   };
 
@@ -380,7 +414,7 @@ test('the marks lookup adopts exactly the intent\'s object, closes an empty inte
     () => { throw new Error('lookup failed'); }, () => null, () => [f.engine.objects.get(ambiguous), twin],
     () => [foreign[0]], () => [{ id: '', labels: own }], () => [{ id: known, labels: own }],
   ]) {
-    f.engine.find = async () => reply();
+    Object.assign(f.engine, { find: async () => reply() });
     await uncertain();
   }
   // A different engine is never asked.
@@ -390,10 +424,10 @@ test('the marks lookup adopts exactly the intent\'s object, closes an empty inte
   assert.deepEqual((await down(f, runId)).issues.map(({ code }) => code), ['ENGINE_CHANGED', 'CREATION_UNCERTAIN']);
   assert.deepEqual(f.engine.calls.slice(calls), ['identify']);
   untouched();
-  f.engine.identity = before.engine;
+  f.engine.identity = present(before.engine);
 
   // The lookup names one kind and the intent's four marks. Its one match is adopted, then removed by exact ID.
-  const lookups = [];
+  const lookups: Parameters<FakeEngine['find']>[] = [];
   f.engine.find = (kind, labels) => { lookups.push([kind, labels]); return find(kind, labels); };
   const { record, issues } = await down(f, runId);
   assert.deepEqual(lookups, [['container', own]]);
@@ -419,7 +453,7 @@ test('the marks lookup adopts exactly the intent\'s object, closes an empty inte
 });
 
 // A run whose grant and journal name a provider instance of a test type. The registry reopens the same engine.
-async function recordedRun(t) {
+async function recordedRun(t: TestContext) {
   const f = await fixture(t, compose, false);
   await writeFile(join(f.tree, 'sandbox.yaml'), 'apiVersion: sandbox/v1alpha1\ninstance: {ttlSeconds: 5}\n');
   f.authority.providers = {
@@ -428,20 +462,30 @@ async function recordedRun(t) {
   };
   const { reviewId } = await reviewTrust({ tree: f.tree }, f.authority);
   await enrollTrust({ tree: f.tree }, f.authority, reviewId);
-  const opened = [];
-  const registry = createRegistry('runtime', ['open']);
+  const opened: Parameters<RuntimeFactory['open']>[0][] = [];
+  const registry = createRegistry<RuntimeFactory>('runtime', ['open']);
   registry.register({
     type: 'fake', workloads: 'container', capabilities: f.engine.capabilities(), locations: ['socket'],
-    open: (options) => { opened.push(options); return f.engine; },
+    open(options) {
+      opened.push(options);
+      const engine = f.engine;
+      const reject = (): never => assert.fail('unexpected operation during reconciliation');
+      return {
+        type: engine.type, capabilities: () => engine.capabilities(), identify: () => engine.identify(),
+        inspect: engine.inspect.bind(engine), find: engine.find.bind(engine), remove: engine.remove.bind(engine),
+        close: () => engine.close(), plan: reject, create: reject, start: reject, image: reject, state: reject,
+        logs: reject, exec: reject,
+      };
+    },
   });
-  registry.register({ type: 'native', workloads: 'native', capabilities: ['processes'], open: () => ({ inspect: async () => null }) });
+  registry.register(runtimeProviders.get('native'));
   const { record } = await begin(f);
   // Cleanup gets no engine, only the store, the tree path and the registry of provider types.
   const cleanup = { store: f.store, tree: f.tree, registry };
   return { f, record, opened, registry, cleanup };
 }
 
-test('down and gc reopen the recorded provider from the journal alone, with no tree and no settings', async (t) => {
+void test('down and gc reopen the recorded provider from the journal alone, with no tree and no settings', async (t) => {
   const { f, record, opened, cleanup } = await recordedRun(t);
   const { downRun, collectRuns } = await import('../src/run/supervisor.ts');
   assert.deepEqual((await saved(f, record.id)).providers, f.authority.providers);
@@ -452,20 +496,20 @@ test('down and gc reopen the recorded provider from the journal alone, with no t
   const result = await downRun({ ...cleanup, id: record.id });
   assert.deepEqual([result.issues, result.record.status], [[], 'stopped']);
   assert.deepEqual(opened, [{ socket: '/machine/fake.sock' }]);
-  assert.deepEqual(removals(f.engine), [record.resources[0].id]);
+  assert.deepEqual(removals(f.engine), [record.resources[0]?.id]);
 
   // gc does the same for each run it collects.
   const collected = await collectRuns({ ...cleanup, apply: true, clock: () => now + 6000 });
   assert.deepEqual(collected.candidates.map(({ id }) => id), [expired.record.id]);
-  assert.deepEqual(collected.results.map(({ issues, record: { status } }) => [issues, status]), [[[], 'stopped']]);
+  assert.deepEqual(collected.results.map(row => { assert.ok('record' in row); return [row.issues, row.record.status]; }), [[[], 'stopped']]);
   assert.equal(opened.length, 2);
   assert.equal(f.engine.objects.size, 0);
 });
 
-test('a recorded engine that changed, moved off this machine or lost its type blocks removal and keeps the record', async (t) => {
+void test('a recorded engine that changed, moved off this machine or lost its type blocks removal and keeps the record', async (t) => {
   const { f, record, opened, cleanup } = await recordedRun(t);
   const { downRun, collectRuns } = await import('../src/run/supervisor.ts');
-  const [{ id }] = record.resources;
+  const id = present(record.resources[0]?.id);
   const kept = async () => {
     assert.deepEqual(removals(f.engine), []);
     assert.ok(f.engine.objects.has(id));
@@ -482,10 +526,10 @@ test('a recorded engine that changed, moved off this machine or lost its type bl
   assert.deepEqual((await collectRuns({ ...cleanup, apply: true })).results.map(({ issues }) => issues.map(({ code }) => code)),
     [['ENGINE_CHANGED']]);
   await kept();
-  f.engine.identity = record.engine;
+  f.engine.identity = present(record.engine);
 
   // The provider type is not installed any more.
-  const empty = createRegistry('runtime', ['open']);
+  const empty = createRegistry<RuntimeFactory>('runtime', ['open']);
   await assert.rejects(downRun({ ...cleanup, registry: empty, id: record.id }), { code: 'PROVIDER_UNKNOWN' });
   const report = await collectRuns({ ...cleanup, registry: empty, apply: true });
   assert.deepEqual(report.results, [{ id: record.id, issues: [{ code: 'PROVIDER_UNKNOWN', message: 'Could not read or reconcile this run.' }] }]);
@@ -494,12 +538,12 @@ test('a recorded engine that changed, moved off this machine or lost its type bl
   const journal = await kept();
   const count = opened.length;
   for (const socket of ['tcp://192.0.2.7:2375', 'ssh://operator@example.invalid', 'example.invalid:2376']) {
-    journal.providers.runtime.options.socket = socket;
+    Object.assign(present(journal.providers?.runtime).options, { socket });
     await writeFile(join(f.store, record.id + '.json'), JSON.stringify(journal));
     await assert.rejects(downRun({ ...cleanup, id: record.id }), { code: 'PROVIDER_REMOTE' }, socket);
   }
   assert.equal(opened.length, count);
-  journal.providers.runtime.options.socket = '/machine/fake.sock';
+  Object.assign(present(journal.providers?.runtime).options, { socket: '/machine/fake.sock' });
   await writeFile(join(f.store, record.id + '.json'), JSON.stringify(journal));
   await kept();
 
@@ -512,7 +556,7 @@ test('a recorded engine that changed, moved off this machine or lost its type bl
   assert.deepEqual(removals(f.engine), [id]);
 });
 
-test('the run store refuses a malformed provider record and still loads a record without one', async (t) => {
+void test('the run store refuses a malformed provider record and still loads a record without one', async (t) => {
   const { f, record } = await recordedRun(t);
   const { openRunStore } = await import('../src/run/store.ts');
   const store = await openRunStore(f.store);
@@ -520,29 +564,29 @@ test('the run store refuses a malformed provider record and still loads a record
   const { providers, ...old } = journal;
   await store.save(old);
   assert.equal((await store.read(record.id)).providers, undefined);
-  const runtime = providers.runtime;
+  const runtime = present(providers?.runtime);
   for (const broken of [
     [], { runtime: null }, { other: runtime }, { runtime: { ...runtime, instance: '' } }, { runtime: { ...runtime, type: 'Bad Type' } },
     { runtime: { ...runtime, version: 3 } }, { runtime: { ...runtime, options: null } },
     { runtime: { ...runtime, options: { socket: { path: '/x' } } } },
   ]) {
-    await assert.rejects(async () => store.save({ ...journal, providers: broken }), { code: 'RUN_RECORD_INVALID' },
+    await assert.rejects(async () => store.save(Object.assign({ ...journal }, { providers: broken })), { code: 'RUN_RECORD_INVALID' },
       JSON.stringify(broken));
   }
   await store.save({ ...journal, providers: { runtime: { ...runtime, version: null } } });
 });
 
 // A daemon that holds one network. It answers the few Docker API calls that cleanup makes.
-async function fakeDaemon(t, network) {
+async function fakeDaemon(t: TestContext, network: {Id: string; Labels: Record<string, string>}) {
   const base = await mkdtemp(join(tmpdir(), 'wb-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const socket = join(base, 's');
-  const daemon = { socket, id: 'daemon-one', requests: [], present: true };
+  const daemon = { socket, id: 'daemon-one', requests: new Array<string>(), present: true };
   const server = createServer((request, response) => {
     request.resume();
-    const path = decodeURIComponent(request.url);
+    const path = decodeURIComponent(present(request.url));
     daemon.requests.push(request.method + ' ' + path);
-    const reply = (status, body) => {
+    const reply = (status: number, body?: object) => {
       response.writeHead(status, { 'Content-Type': 'application/json' });
       response.end(body === undefined ? undefined : JSON.stringify(body));
     };
@@ -553,18 +597,18 @@ async function fakeDaemon(t, network) {
     if (request.method === 'DELETE') daemon.present = false;
     return request.method === 'DELETE' ? reply(204) : reply(200, network);
   });
-  await new Promise((resolve) => server.listen(socket, resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
   return daemon;
 }
 
-const sbx = (f, args, env = {}) => new Promise((resolve) => {
+const sbx = (f: Fixture, args: string[], env: NodeJS.ProcessEnv = {}) => new Promise<Reply>((resolve) => {
   execFile(process.execPath, [launcher, ...args, '--run-store', f.store, '--json'],
     { cwd: f.base, env: { XDG_CONFIG_HOME: join(f.base, 'no-settings'), ...env }, encoding: 'utf8', timeout: 20_000 },
     (error, stdout, stderr) => resolve({ status: error ? error.code : 0, stdout, stderr }));
 });
 
-test('CLI down and gc clean up from the journal: a record from before this change and a record that names its engine', async (t) => {
+void test('CLI down and gc clean up from the journal: a record from before this change and a record that names its engine', async (t) => {
   const f = await fixture(t, '', false);
   const run = { id: '11111111-1111-4111-8111-111111111111', storeId: '22222222-2222-4222-8222-222222222222',
     generation: '33333333-3333-4333-8333-333333333333' };
@@ -579,7 +623,7 @@ test('CLI down and gc clean up from the journal: a record from before this chang
     expiresAt: null, expireWhenTreeVanishes: false, status: 'unknown', engine: 'docker:daemon-one',
     resources: [resource], processes: [],
   };
-  const write = async (record) => {
+  const write = async (record: object) => {
     await writeFile(join(f.store, '.store.json'), JSON.stringify({ version: 1, id: run.storeId, directory: await ownedDirectory(f.store, 'RUN_STORE') }),
       { mode: 0o600 });
     await writeFile(join(f.store, run.id + '.json'), JSON.stringify(record), { mode: 0o600 });
@@ -588,18 +632,18 @@ test('CLI down and gc clean up from the journal: a record from before this chang
     daemon.requests.length = 0;
   };
   const removed = () => daemon.requests.filter((line) => line.startsWith('DELETE'));
-  const down = (args = [], env) => sbx(f, ['down', run.id, '--tree', tree, ...args], env);
+  const down = (args: string[] = [], env: NodeJS.ProcessEnv = {}) => sbx(f, ['down', run.id, '--tree', tree, ...args], env);
 
   // An old record names no provider. With no settings it has no engine, and it stays.
   await write(old);
   const stranded = await down();
   assert.equal(stranded.status, 1, stranded.stderr);
-  assert.deepEqual(JSON.parse(stranded.stdout).issues.map(({ code }) => code), ['ENGINE_UNAVAILABLE']);
+  assert.deepEqual(listField(json(stranded.stdout), 'issues').map(item => field(item, 'code')), ['ENGINE_UNAVAILABLE']);
   assert.deepEqual(daemon.requests, []);
   // `--docker-socket` names the engine, as before.
   const flagged = await down(['--docker-socket', daemon.socket]);
   assert.equal(flagged.status, 0, flagged.stderr);
-  assert.deepEqual(JSON.parse(flagged.stdout).record.resources.map(({ state }) => state), ['removed']);
+  assert.deepEqual(listField(json(flagged.stdout), 'record', 'resources').map(item => field(item, 'state')), ['removed']);
   assert.deepEqual(removed(), ['DELETE /v1.48/networks/' + resource.id]);
   // So does a machine setting, which an old record falls back to.
   await write(old);
@@ -619,7 +663,7 @@ test('CLI down and gc clean up from the journal: a record from before this chang
   daemon.id = 'daemon-two';
   const changed = await down();
   assert.equal(changed.status, 1, changed.stderr);
-  assert.deepEqual(JSON.parse(changed.stdout).issues.map(({ code }) => code), ['ENGINE_CHANGED']);
+  assert.deepEqual(listField(json(changed.stdout), 'issues').map(item => field(item, 'code')), ['ENGINE_CHANGED']);
   assert.deepEqual(daemon.requests, ['GET /v1.48/info']);
   daemon.id = 'daemon-one';
   // Today's bindings point elsewhere. The journal still decides.
@@ -627,22 +671,22 @@ test('CLI down and gc clean up from the journal: a record from before this chang
     'apiVersion: sbx.config/v1alpha1\nproviders:\n  away: {type: docker, socket: /nonexistent/sbx.sock}\nbindings:\n  runtime: away\n');
   const collected = await sbx(f, ['gc', '--tree', tree, '--apply'], { XDG_CONFIG_HOME: join(f.base, 'settings') });
   assert.equal(collected.status, 0, collected.stderr);
-  assert.deepEqual(JSON.parse(collected.stdout).results.map(({ issues, record: { status } }) => [issues, status]), [[[], 'stopped']]);
+  assert.deepEqual(listField(json(collected.stdout), 'results').map(item => [field(item, 'issues'), field(item, 'record', 'status')]), [[[], 'stopped']]);
   assert.deepEqual(removed(), ['DELETE /v1.48/networks/' + resource.id]);
 
   await write(recorded);
   const journaled = await down();
   assert.equal(journaled.status, 0, journaled.stderr);
-  assert.deepEqual(JSON.parse(journaled.stdout).record.resources.map(({ state }) => state), ['removed']);
+  assert.deepEqual(listField(json(journaled.stdout), 'record', 'resources').map(item => field(item, 'state')), ['removed']);
   assert.deepEqual(removed(), ['DELETE /v1.48/networks/' + resource.id]);
 });
 
-test('a record journaled before engines planned intents still cleans up, by exact ID and by marks', async (t) => {
+void test('a record journaled before engines planned intents still cleans up, by exact ID and by marks', async (t) => {
   const f = await fixture(t, '', false);
   const run = { id: '11111111-1111-4111-8111-111111111111', storeId: '22222222-2222-4222-8222-222222222222',
     generation: '33333333-3333-4333-8333-333333333333' };
-  const token = (digit) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
-  const named = (resource) => ({ ...resource, name: `workbench-run-${run.id}-${resource.token}` });
+  const token = (digit: string) => `${digit.repeat(8)}-${digit.repeat(4)}-4${digit.repeat(3)}-8${digit.repeat(3)}-${digit.repeat(12)}`;
+  const named = (resource: { token: string; id?: string; stamp?: string; kind: FakeObject['kind']; logical: string; state: string }) => ({ ...resource, name: `workbench-run-${run.id}-${resource.token}` });
   // The record as the previous launcher wrote it, field for field: no intent, and a network called "bridge".
   const old = {
     version: 1, id: run.id, storeId: run.storeId, generation: run.generation, tree: f.tree, revision: null, createdAt: now,
@@ -662,10 +706,10 @@ test('a record journaled before engines planned intents still cleans up, by exac
   await writeFile(join(f.store, run.id + '.lock'), '', { mode: 0o600 });
   const lost = '12'.repeat(32);
   for (const { kind, id = lost, stamp, ...resource } of old.resources) {
-    f.engine.objects.set(id, { kind, id, labels: marks(run, resource), ...(stamp && { stamp }), running: kind === 'container', active: kind === 'container' });
+    f.engine.objects.set(id, { ...recovered({ kind, id, labels: marks(run, resource) }), kind, ...(stamp && { stamp }), running: kind === 'container', active: kind === 'container' });
   }
   const foreign = { kind: 'container', id: '99'.repeat(32), labels: { ...marks(run, { token: token('8') }) } };
-  f.engine.objects.set(foreign.id, foreign);
+  f.engine.objects.set(foreign.id, recovered(foreign));
 
   const { record, issues } = await down(f, run.id);
   assert.deepEqual(issues, []);
@@ -679,7 +723,7 @@ test('a record journaled before engines planned intents still cleans up, by exac
   assert.ok(!f.engine.calls.includes('plan'));
 });
 
-test('the Docker backend finds by label and checks every mark of each result itself', async (t) => {
+void test('the Docker backend finds by label and checks every mark of each result itself', async (t) => {
   const { dockerBackend } = await import('../src/run/docker.ts');
   const base = await mkdtemp(join(tmpdir(), 'wb-'));
   t.after(() => rm(base, { recursive: true, force: true }));
@@ -694,16 +738,16 @@ test('the Docker backend finds by label and checks every mark of each result its
     networks: [{ Id: loose, Labels: other }, { Id: exact, Labels: own }],
     volumes: { Volumes: [{ Name: volume, CreatedAt: '2026-01-01T00:00:00Z', Labels: own }, { Name: volume, Labels: other }] },
   };
-  const seen = [];
+  const seen: (string | Data | undefined)[][] = [];
   const server = createServer((request, response) => {
     request.resume();
-    const url = new URL(request.url, 'http://daemon.invalid');
-    seen.push([request.method, url.pathname, url.searchParams.get('all'), JSON.parse(url.searchParams.get('filters'))]);
+    const url = new URL(present(request.url), 'http://daemon.invalid');
+    seen.push([request.method, url.pathname, url.searchParams.get('all'), json(present(url.searchParams.get('filters')))]);
     response.writeHead(200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify(replies[url.pathname.split('/')[2]]));
+    response.end(JSON.stringify(Object.entries(replies).find(([key]) => key === url.pathname.split('/')[2])?.[1]));
   });
-  await new Promise((resolve) => server.listen(socket, resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  t.after(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
   const engine = dockerBackend(socket);
   t.after(() => engine.close());
   const label = Object.entries(own).map(([key, value]) => `${key}=${value}`);
@@ -717,7 +761,9 @@ test('the Docker backend finds by label and checks every mark of each result its
   ]);
   // A lookup always names marks and a known kind, and an ID that is not exact is not returned.
   await assert.rejects(engine.find('container', {}), { code: 'ENGINE_RESPONSE' });
-  await assert.rejects(engine.find('image', own), { code: 'ENGINE_RESPONSE' });
+  const invalidKind: unknown = Reflect.apply(engine.find, engine, ['image', own]);
+  assert.ok(invalidKind instanceof Promise);
+  await assert.rejects(invalidKind, { code: 'ENGINE_RESPONSE' });
   replies.networks = [{ Id: 'short', Labels: own }];
   await assert.rejects(engine.find('network', own), { code: 'ENGINE_RESPONSE' });
   assert.equal(seen.length, 4);

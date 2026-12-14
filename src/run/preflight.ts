@@ -79,8 +79,10 @@ export function prepareRuntime(plan: Plan, executables: ApprovedPlan['executable
       if (run === 'container' && part.phase === 'input' && plan.inputs[part.field]?.type === 'file') {
         unsupported('A host file input cannot be passed into a container without an approved mount.', location);
       }
-      if (['hostEndpoint', 'containerEndpoint', 'output'].includes(part.phase) &&
-          (!part.target || skipped(part.target) || completed.has(part.target) || workloads.get(part.target)?.role === 'job')) {
+      if (!['hostEndpoint', 'containerEndpoint', 'output'].includes(part.phase)) continue;
+      const target = part.target && workloads.get(part.target);
+      if (!target) unsupported('A missing or inactive workload cannot supply a live runtime value.', location);
+      if (skipped(target.id) || completed.has(target.id) || target.role === 'job') {
         unsupported('A one-shot or skipped workload cannot supply a live runtime value.', location);
       }
     }
