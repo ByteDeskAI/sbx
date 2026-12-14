@@ -1,10 +1,18 @@
+import type { TestContext } from 'node:test';
+import { DiscoveryError } from '../src/errors.ts';
+import { field, json, objectField, present, textField } from './json.mts';
+import type { Command } from '../src/frontends/contracts.ts';
+type Setup = Awaited<ReturnType<typeof setup>>;
+type Tool = typeof types[number];
+type Refusal = [string, string, number, string?];
+type Confinement = [string, (env: Setup) => string, string];
 import assert from 'node:assert/strict';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import Ajv from 'ajv';
+import { Ajv } from 'ajv';
 import planSchema from '../schema/plan-v1.json' with { type: 'json' };
 import { commands, dispatch } from '../src/commands/index.ts';
 import { runTool } from '../src/frontends/host.ts';
@@ -16,9 +24,9 @@ import { checkTrust, enrollTrust, reviewTrust } from '../src/trust/index.ts';
 const project = fileURLToPath(new URL('../', import.meta.url));
 const launcher = join(project, 'bin', 'sbx.ts');
 const fixtures = join(project, 'test', 'fixtures', 'frontends');
-const types = ['cue', 'jsonnet', 'pkl'];
+const types = ['cue', 'jsonnet', 'pkl'] as const;
 // Real evaluators are optional. Each is an absolute path, and its cases skip when it is unset.
-const real = { cue: process.env.SBX_TEST_CUE, jsonnet: process.env.SBX_TEST_JSONNET, pkl: process.env.SBX_TEST_PKL };
+const real = { cue: process.env['SBX_TEST_CUE'], jsonnet: process.env['SBX_TEST_JSONNET'], pkl: process.env['SBX_TEST_PKL'] };
 const secret = 'planted-parent-secret-marker';
 const overlay = { apiVersion: 'sandbox/v1alpha1', source: { kind: 'overlay' } };
 
@@ -52,10 +60,11 @@ if (last === 'version' || last === '--version') {
 `;
 
 // Each case gets its own machine home, tree and evaluator. `XDG_CONFIG_HOME` points sbx at that home.
-async function setup(t, { fixture, tools = types } = {}) {
+async function setup(t: TestContext, { fixture, tools = types }: { fixture?: string; tools?: readonly Tool[] } = {}) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'sbx-frontends-')));
-  const [configHome, tree, bin, grantStore] = ['xdg', 'tree', 'bin', 'grants'].map((name) => join(directory, name));
-  const before = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, SBX_PLANTED_SECRET: process.env.SBX_PLANTED_SECRET };
+  const configHome = join(directory, 'xdg'), tree = join(directory, 'tree');
+  const bin = join(directory, 'bin'), grantStore = join(directory, 'grants');
+  const before = { XDG_CONFIG_HOME: process.env['XDG_CONFIG_HOME'], SBX_PLANTED_SECRET: process.env['SBX_PLANTED_SECRET'] };
   Object.assign(process.env, { XDG_CONFIG_HOME: configHome, SBX_PLANTED_SECRET: secret });
   t.after(async () => {
     for (const [name, value] of Object.entries(before)) {
@@ -67,14 +76,14 @@ async function setup(t, { fixture, tools = types } = {}) {
   if (fixture) await cp(join(fixtures, fixture), tree, { recursive: true }); else await mkdir(tree);
   const fake = join(bin, 'evaluator');
   await writeFile(fake, evaluator, { mode: 0o755 });
-  const write = async (path, text) => {
+  const write = async (path: string, text: string | object) => {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, typeof text === 'string' ? text : JSON.stringify(text));
   };
   const env = {
     directory, tree, fake, authority: { grantStore, launcher, executableDirs: [] },
-    file: (name, text) => write(join(tree, name), text),
-    machine: (paths) => write(join(configHome, 'sbx', 'config.yaml'), {
+    file: (name: string, text: string | object) => write(join(tree, name), text),
+    machine: (paths: Record<string, string>) => write(join(configHome, 'sbx', 'config.yaml'), {
       apiVersion: 'sbx.config/v1alpha1', tools: Object.fromEntries(Object.entries(paths).map(([type, path]) => [type, { path }])),
     }),
   };
@@ -82,7 +91,8 @@ async function setup(t, { fixture, tools = types } = {}) {
   return env;
 }
 
-const coded = (code, file) => (error) => {
+const coded = (code: string, file?: string) => (error: unknown) => {
+  assert.ok(error instanceof DiscoveryError);
   assert.equal(error.code, code, error.stack);
   if (file !== undefined) assert.equal(error.location?.file, file);
   assert.ok(!JSON.stringify([error.message, error.location]).includes(secret));
@@ -90,22 +100,22 @@ const coded = (code, file) => (error) => {
 };
 
 // The four fixtures differ only in where a value was written, so those fields are left out.
-function comparable(plan) {
-  const data = JSON.parse(JSON.stringify(plan, (key, value) =>
+function comparable(plan: object) {
+  const data = json(JSON.stringify(plan, (key, value: unknown) =>
     (['location', 'overlay', 'frontend', 'tree'].includes(key) ? undefined : value)));
-  delete data.inventory.source.path;
+  delete objectField(data, 'inventory', 'source')['path'];
   return data;
 }
 
-async function cli(...argv) {
-  const out = [];
-  const err = [];
+async function cli(...argv: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
   const exitCode = await dispatch(commands, argv, { launcher, out: (line) => out.push(line), err: (line) => err.push(line) });
-  const [result, failure] = [out, err].map(([line]) => (line === undefined ? undefined : JSON.parse(line)));
-  return { exitCode, result, error: failure?.error };
+  const [result, failure] = [out, err].map(([line]) => (line === undefined ? undefined : json(line)));
+  return { exitCode, result, error: failure === undefined ? undefined : { code: textField(failure, 'error', 'code') } };
 }
 
-test('the registry holds the three frontends and chooses one by file extension', () => {
+void test('the registry holds the three frontends and chooses one by file extension', () => {
   assert.deepEqual(frontends.types(), types);
   for (const type of types) {
     const frontend = frontends.get(type);
@@ -115,20 +125,22 @@ test('the registry holds the three frontends and chooses one by file extension',
   for (const name of ['sandbox.yaml', 'sandbox.json', 'sandbox.libsonnet', 'cue', 'sandbox.CUE']) assert.equal(frontendFor(name), undefined);
 });
 
-test('the host bounds time, output and stderr, kills the process group and passes no environment', async (t) => {
+void test('the host bounds time, output and stderr, kills the process group and passes no environment', async (t) => {
   const env = await setup(t);
-  const run = (fake, options = {}) => runTool({
+  const run = (fake: string, options: Partial<Command> = {}) => runTool({
     type: 'cue', tool: process.execPath, args: [env.fake, join(env.directory, 'pid'), fake], cwd: env.directory,
     maxBytes: 64 * 1024, location: { file: 'x.cue', line: 1, column: 1 }, ...options,
   });
 
-  const seen = JSON.parse(await run('seen', { env: { ONLY: 'this' } }));
-  assert.deepEqual(Object.keys(seen.env).filter((name) => name !== '__CF_USER_TEXT_ENCODING'), ['ONLY']);
+  const seen = json(await run('seen', { env: { ONLY: 'this' } }));
+  assert.deepEqual(Object.keys(objectField(seen, 'env')).filter((name) => name !== '__CF_USER_TEXT_ENCODING'), ['ONLY']);
   assert.ok(!JSON.stringify(seen).includes(secret));
 
   await assert.rejects(run('big'), coded('FRONTEND_OUTPUT', 'x.cue'));
-  await assert.rejects(run('exit'), (error) => {
+  await assert.rejects(run('exit'), (error: unknown) => {
+    assert.ok(error instanceof DiscoveryError);
     coded('FRONTEND_FAILED', 'x.cue')(error);
+    assert.ok('exitCode' in error);
     assert.equal(error.exitCode, 3);
     assert.match(error.message, /exit code 3\.\nline 3: boom/);
     assert.ok(!error.message.includes('\x1b') && error.message.length < 4300, 'stderr is bounded and has no escape codes');
@@ -155,37 +167,40 @@ test('the host bounds time, output and stderr, kills the process group and passe
   await assert.rejects(aborted, /stopped by the caller/);
 });
 
-test('a frontend file is rendered with a clean environment and then read like a YAML overlay', async (t) => {
+void test('a frontend file is rendered with a clean environment and then read like a YAML overlay', async (t) => {
   const env = await setup(t);
   await env.file('.sbx/sandbox.cue', { fake: 'seen' });
   const { version, source, config } = await renderReport({ tree: env.tree });
   assert.equal(version, 1);
   assert.deepEqual(Object.keys(source), ['file', 'frontend', 'tool']);
+  assert.ok(source.tool);
   assert.deepEqual([source.file, source.frontend, source.tool.path, source.tool.version],
     ['.sbx/sandbox.cue', 'cue', env.fake, '1.2.3']);
   assert.match(source.tool.sha256, /^[0-9a-f]{64}$/);
   // Only what the frontend sets reaches the evaluator: no PATH, no HOME of the user, nothing planted.
-  assert.deepEqual(Object.keys(config.env).filter((name) => name !== '__CF_USER_TEXT_ENCODING').sort(), ['CUE_REGISTRY', 'HOME']);
-  assert.equal(config.env.CUE_REGISTRY, 'none');
-  assert.ok(config.env.HOME.includes('sbx-frontend-') && !JSON.stringify(config).includes(secret));
-  assert.deepEqual(config.entries, [], 'the working directory is empty');
-  assert.deepEqual(config.args, ['export', '--out', 'json', join(env.tree, '.sbx/sandbox.cue')]);
-  await assert.rejects(readFile(config.env.HOME), { code: 'ENOENT' });
+  assert.deepEqual(Object.keys(objectField(config, 'env')).filter((name) => name !== '__CF_USER_TEXT_ENCODING').sort(), ['CUE_REGISTRY', 'HOME']);
+  assert.equal(field(config, 'env', 'CUE_REGISTRY'), 'none');
+  assert.ok(textField(config, 'env', 'HOME').includes('sbx-frontend-') && !JSON.stringify(config).includes(secret));
+  assert.deepEqual(field(config, 'entries'), [], 'the working directory is empty');
+  assert.deepEqual(field(config, 'args'), ['export', '--out', 'json', join(env.tree, '.sbx/sandbox.cue')]);
+  await assert.rejects(readFile(textField(config, 'env', 'HOME')), { code: 'ENOENT' });
 
   // The same output goes through the same schema as YAML, and errors name the source file and a JSON pointer.
-  await assert.rejects(compilePlan({ tree: env.tree }), (error) => {
+  await assert.rejects(compilePlan({ tree: env.tree }), (error: unknown) => {
+    assert.ok(error instanceof DiscoveryError);
     coded('INVALID_OVERLAY', '.sbx/sandbox.cue')(error);
     assert.deepEqual(error.location, { file: '.sbx/sandbox.cue', line: 1, column: 1, path: '/env' });
     return true;
   });
   const ghost = { run: 'container', image: 'example.invalid/ghost:1' };
   await env.file('.sbx/sandbox.cue', { config: { ...overlay, services: { ghost } } });
-  await assert.rejects(compilePlan({ tree: env.tree }), (error) => error.code === 'STALE_SELECTOR' &&
-    error.location.path === '/services/ghost');
+  await assert.rejects(compilePlan({ tree: env.tree }), (error: unknown) => error instanceof DiscoveryError && error.code === 'STALE_SELECTOR' &&
+    error.location?.path === '/services/ghost');
 
   await env.file('.sbx/sandbox.cue', { config: overlay });
   const plan = await compilePlan({ tree: env.tree });
   assert.equal(plan.overlay, '.sbx/sandbox.cue');
+  assert.ok(plan.frontend);
   assert.deepEqual(Object.keys(plan.frontend), ['type', 'file', 'sourceSha256', 'renderedSha256', 'tool']);
   assert.deepEqual(plan.frontend.tool, { path: env.fake, sha256: source.tool.sha256 });
   const valid = new Ajv({ strict: true, strictRequired: false, strictTypes: false }).compile(planSchema);
@@ -195,13 +210,13 @@ test('a frontend file is rendered with a clean environment and then read like a 
 
   const printed = await cli('config', 'render', '--tree', env.tree, '--config', '.sbx/sandbox.cue');
   assert.equal(printed.exitCode, 0);
-  assert.deepEqual(printed.result.config, overlay);
-  assert.equal((await cli('config', 'render', 'extra', '--tree', env.tree)).error.code, 'INVALID_ARGUMENT');
-  assert.equal((await cli('config', 'render', '--profile', 'x', '--tree', env.tree)).error.code, 'INVALID_ARGUMENT');
-  assert.equal((await cli('config', 'explain', '--config', 'x', '--tree', env.tree)).error.code, 'INVALID_ARGUMENT');
+  assert.deepEqual(field(present(printed.result), 'config'), overlay);
+  assert.equal((await cli('config', 'render', 'extra', '--tree', env.tree)).error?.code, 'INVALID_ARGUMENT');
+  assert.equal((await cli('config', 'render', '--profile', 'x', '--tree', env.tree)).error?.code, 'INVALID_ARGUMENT');
+  assert.equal((await cli('config', 'explain', '--config', 'x', '--tree', env.tree)).error?.code, 'INVALID_ARGUMENT');
 });
 
-test('config render prints a YAML overlay as parsed, and an absent overlay as empty', async (t) => {
+void test('config render prints a YAML overlay as parsed, and an absent overlay as empty', async (t) => {
   const env = await setup(t, { tools: [] });
   assert.deepEqual(await renderReport({ tree: env.tree }), {
     version: 1, source: { file: null, frontend: null, tool: null }, config: {},
@@ -215,9 +230,9 @@ test('config render prints a YAML overlay as parsed, and an absent overlay as em
   assert.deepEqual(plan.workloads, []);
 });
 
-test('evaluator failures are coded: bad output, non-zero exit, and no evaluator', async (t) => {
+void test('evaluator failures are coded: bad output, non-zero exit, and no evaluator', async (t) => {
   const env = await setup(t);
-  const fails = async (spec, code) => {
+  const fails = async (spec: object, code: string) => {
     await env.file('.sbx/sandbox.jsonnet', spec);
     await assert.rejects(compilePlan({ tree: env.tree }), coded(code, '.sbx/sandbox.jsonnet'));
   };
@@ -230,12 +245,13 @@ test('evaluator failures are coded: bad output, non-zero exit, and no evaluator'
 
   const failed = await cli('validate', '--tree', env.tree, '--config', '.sbx/sandbox.jsonnet');
   assert.equal(failed.exitCode, 2);
-  assert.equal(failed.error.code, 'INVALID_OVERLAY');
+  assert.equal(failed.error?.code, 'INVALID_OVERLAY');
 
   // Machine settings name only cue now. The path is never searched for.
   await env.machine({ cue: env.fake });
   await env.file('.sbx/sandbox.jsonnet', { config: overlay });
-  await assert.rejects(compilePlan({ tree: env.tree }), (error) => {
+  await assert.rejects(compilePlan({ tree: env.tree }), (error: unknown) => {
+    assert.ok(error instanceof DiscoveryError);
     coded('FRONTEND_UNAVAILABLE', '.sbx/sandbox.jsonnet')(error);
     assert.match(error.message, /tools\.jsonnet\.path/);
     return true;
@@ -248,19 +264,19 @@ test('evaluator failures are coded: bad output, non-zero exit, and no evaluator'
   await assert.rejects(compilePlan({ tree: env.tree }), coded('FRONTEND_UNAVAILABLE'));
 });
 
-test('a repo cannot say where the evaluator is', async (t) => {
+void test('a repo cannot say where the evaluator is', async (t) => {
   const env = await setup(t, { tools: [] });
   await env.file('.sbx/sandbox.cue', { config: overlay });
   await env.file('.sbx/config.yaml', { apiVersion: 'sbx.config/v1alpha1', tools: { cue: { path: env.fake } } });
   await assert.rejects(compilePlan({ tree: env.tree }), coded('SETTINGS_SCOPE', '.sbx/config.yaml'));
   const refused = await cli('config', 'render', '--tree', env.tree);
-  assert.deepEqual([refused.exitCode, refused.error.code], [2, 'SETTINGS_SCOPE']);
+  assert.deepEqual([refused.exitCode, refused.error?.code], [2, 'SETTINGS_SCOPE']);
   await rm(join(env.tree, '.sbx/config.yaml'));
   await assert.rejects(compilePlan({ tree: env.tree }), coded('FRONTEND_UNAVAILABLE'));
   await assert.rejects(env.machine({ cue: 'cue' }).then(() => compilePlan({ tree: env.tree })), coded('INVALID_SETTINGS'));
 });
 
-test('a frontend file that is a link, outside the tree, oversize or ambiguous is refused before any evaluator runs', async (t) => {
+void test('a frontend file that is a link, outside the tree, oversize or ambiguous is refused before any evaluator runs', async (t) => {
   const env = await setup(t);
   const outside = join(env.directory, 'outside.cue');
   await writeFile(outside, JSON.stringify({ config: overlay }));
@@ -279,21 +295,23 @@ test('a frontend file that is a link, outside the tree, oversize or ambiguous is
   await env.file('.sbx/sandbox.cue', { config: overlay });
   await env.file('.sbx/sandbox.pkl', { config: overlay });
   await assert.rejects(compilePlan({ tree: env.tree }), coded('CONFIG_AMBIGUOUS', '.sbx/sandbox.pkl'));
-  assert.equal((await compilePlan({ tree: env.tree, config: '.sbx/sandbox.pkl' })).frontend.type, 'pkl');
+  assert.equal((await compilePlan({ tree: env.tree, config: '.sbx/sandbox.pkl' })).frontend?.type, 'pkl');
   await env.file('sandbox.yaml', overlay);
   await assert.rejects(compilePlan({ tree: env.tree }), coded('CONFIG_AMBIGUOUS', '.sbx/sandbox.cue'));
 });
 
-test('a grant pins the evaluator, the source and the rendered JSON', async (t) => {
+void test('a grant pins the evaluator, the source and the rendered JSON', async (t) => {
   const env = await setup(t);
   const options = { tree: env.tree };
   await env.file('.sbx/sandbox.cue', { config: overlay });
   const review = await reviewTrust(options, env.authority);
-  assert.equal(review.frontend.type, 'cue');
-  assert.equal(review.frontend.file, '.sbx/sandbox.cue');
-  assert.equal(review.frontend.tool.path, env.fake);
+  const frontend = objectField(json(JSON.stringify(present(review.frontend))));
+  const { type, ...scope } = frontend;
+  assert.equal(type, 'cue');
+  assert.equal(frontend['file'], '.sbx/sandbox.cue');
+  assert.equal(textField(frontend, 'tool', 'path'), env.fake);
   const row = review.capabilities.find(({ kind }) => kind === 'frontend');
-  assert.deepEqual(row, { kind: 'frontend', id: 'cue', scope: (({ type, ...scope }) => scope)(review.frontend) });
+  assert.deepEqual(row, { kind: 'frontend', id: 'cue', scope });
   await enrollTrust(options, env.authority, review.reviewId);
   assert.equal((await checkTrust(options, env.authority)).approved, true);
 
@@ -326,7 +344,7 @@ test('a grant pins the evaluator, the source and the rendered JSON', async (t) =
 });
 
 // The scan runs before the evaluator, so these cases need no real tool.
-const refused = {
+const refused: Record<Tool, Record<string, Refusal[]>> = {
   cue: {
     'sandbox.cue': [
       ['a tag', 'package x\nuser: string @tag(user,var=username)\n', 2],
@@ -359,7 +377,7 @@ const refused = {
   },
 };
 
-test('the static scan refuses constructs that would leave the tree', async (t) => {
+void test('the static scan refuses constructs that would leave the tree', async (t) => {
   for (const [type, files] of Object.entries(refused)) {
     for (const [name, cases] of Object.entries(files)) {
       for (const [label, source, line, file = name] of cases) {
@@ -369,9 +387,10 @@ test('the static scan refuses constructs that would leave the tree', async (t) =
         await env.file('lib/facts.pkl', 'os = import("pkl:platform").current.operatingSystem.name\n');
         await env.file('cue.mod/module.cue', 'module: "orchard.test/sandbox"\nlanguage: version: "v0.9.0"\n');
         await env.file(name, source);
-        await assert.rejects(compilePlan({ tree: env.tree, config: name }), (error) => {
+        await assert.rejects(compilePlan({ tree: env.tree, config: name }), (error: unknown) => {
+          assert.ok(error instanceof DiscoveryError);
           coded('FRONTEND_ESCAPE', file)(error);
-          assert.equal(error.location.line, line, `${type}: ${label}`);
+          assert.equal(error.location?.line, line, `${type}: ${label}`);
           return true;
         }, `${type}: ${label}`);
       }
@@ -379,7 +398,7 @@ test('the static scan refuses constructs that would leave the tree', async (t) =
   }
 });
 
-test('a CUE package reached through a link, or a vendored package directory, is refused', async (t) => {
+void test('a CUE package reached through a link, or a vendored package directory, is refused', async (t) => {
   const env = await setup(t, { fixture: 'cue' });
   const outside = join(env.directory, 'outside');
   await mkdir(outside);
@@ -395,41 +414,42 @@ test('a CUE package reached through a link, or a vendored package directory, is 
 });
 
 // From here on the cases run the real evaluators.
-const withTool = (type) => ({ skip: real[type] ? false : `set SBX_TEST_${type.toUpperCase()} to the ${type} binary` });
+const withTool = (type: Tool) => ({ skip: real[type] ? false : `set SBX_TEST_${type.toUpperCase()} to the ${type} binary` });
 
-test('the YAML fixture compiles', async (t) => {
+void test('the YAML fixture compiles', async (t) => {
   const env = await setup(t, { fixture: 'yaml', tools: [] });
   const plan = await compilePlan({ tree: env.tree });
   assert.deepEqual(plan.workloads.map(({ id, run }) => [id, run]), [['press', 'native'], ['scale', 'native']]);
 });
 
 for (const type of types) {
-  test(`the ${type} fixture renders to the same plan as the YAML fixture, byte for byte each time`, withTool(type), async (t) => {
+  void test(`the ${type} fixture renders to the same plan as the YAML fixture, byte for byte each time`, withTool(type), async (t) => {
     const yaml = await setup(t, { fixture: 'yaml', tools: [] });
     const expected = await compilePlan({ tree: yaml.tree });
     const env = await setup(t, { fixture: type, tools: [] });
-    await env.machine({ [type]: real[type] });
+    await env.machine({ [type]: present(real[type]) });
     const plan = await compilePlan({ tree: env.tree });
     assert.deepEqual(comparable(plan), comparable(expected));
+    assert.ok(plan.frontend);
     assert.equal(plan.frontend.type, type);
-    assert.equal(plan.frontend.tool.path, await realpath(real[type]));
+    assert.equal(plan.frontend.tool.path, await realpath(present(real[type])));
 
     const { renderConfig } = await import('../src/frontends/index.ts');
-    const render = () => renderConfig({ root: env.tree, path: join(env.tree, plan.overlay), maxBytes: 512 * 1024 });
+    const render = () => renderConfig({ root: env.tree, path: join(env.tree, present(plan.overlay)), maxBytes: 512 * 1024 });
     const [first, second] = [await render(), await render()];
     assert.equal(first.text, second.text);
     assert.equal(first.source.renderedSha256, plan.frontend.renderedSha256);
 
     const report = await renderReport({ tree: env.tree });
     assert.deepEqual(report.config, (await renderReport({ tree: yaml.tree })).config);
-    assert.match(report.source.tool.version, /^\d+\.\d+\.\d+/);
+    assert.match(present(report.source.tool?.version), /^\d+\.\d+\.\d+/);
   });
 }
 
 // What each evaluator is asked to do, and how sbx refuses it. FRONTEND_FAILED means the evaluator
 // itself refused, under the flags and environment sbx gave it. FRONTEND_ESCAPE means the scan did.
-const outsideFile = (env) => join(env.directory, 'outside.txt');
-const confinement = {
+const outsideFile = (env: Setup) => join(env.directory, 'outside.txt');
+const confinement: Record<Tool, Confinement[]> = {
   cue: [
     ['an environment variable',
       () => 'import "tool/os"\nv: (os.Getenv & {SBX_PLANTED_SECRET: string}).SBX_PLANTED_SECRET\n', 'FRONTEND_FAILED'],
@@ -469,11 +489,11 @@ const confinement = {
 
 for (const type of types) {
   const title = `${type} evaluation cannot read the environment, the clock, the network or files outside the tree`;
-  test(title, withTool(type), async (t) => {
+  void test(title, withTool(type), async (t) => {
     const extension = frontends.get(type).extensions[0];
     for (const [label, source, code] of confinement[type]) {
       const env = await setup(t, { tools: [] });
-      await env.machine({ [type]: real[type] });
+      await env.machine({ [type]: present(real[type]) });
       await writeFile(outsideFile(env), secret);
       await writeFile(join(env.directory, 'outside.pkl'), `v = "${secret}"\n`);
       await symlink(outsideFile(env), join(env.tree, 'link.txt'));
@@ -485,7 +505,7 @@ for (const type of types) {
     }
     // A read inside the tree still works, so the refusals above are not a broken setup.
     const env = await setup(t, { tools: [] });
-    await env.machine({ [type]: real[type] });
+    await env.machine({ [type]: present(real[type]) });
     await env.file('note.txt', 'inside');
     await env.file(`sandbox${extension}`, {
       cue: 'import "strings"\nv: strings.ToUpper("inside")\n',
@@ -493,6 +513,6 @@ for (const type of types) {
       pkl: 'v = read("note.txt").text\n',
     }[type]);
     const { config } = await renderReport({ tree: env.tree, config: `sandbox${extension}` });
-    assert.equal(config.v.toLowerCase(), 'inside');
+    assert.equal(textField(present(config), 'v').toLowerCase(), 'inside');
   });
 }
