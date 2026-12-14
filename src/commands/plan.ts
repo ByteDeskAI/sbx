@@ -1,5 +1,5 @@
 import type { Plan } from '../plan/contracts.ts';
-import { hasStatus, reportValue, rows } from './result.ts';
+import { reporting } from './result.ts';
 import type { Action, Values } from './dispatch.ts';
 import { readInventory } from '../inventory.ts';
 import { failures, flag, list, text } from './options.ts';
@@ -12,7 +12,7 @@ async function report(values: Values, explain?: boolean, check?: typeof checkPro
   const { planReport } = await import('../plan/report.ts');
   const plan = await compilePlan(values);
   await check?.(plan, values);
-  return reportValue(planReport(plan, explain));
+  return planReport(plan, explain);
 }
 
 // `validate` also resolves the providers, so a plan the chosen engine cannot run fails before `up`.
@@ -34,7 +34,7 @@ export const planCommands: Action[] = [
     execute: ({ values }) => readInventory({ tree: values.tree, compose: values.compose }),
     failure: failures.discovery,
   },
-  {
+  reporting({
     type: 'doctor',
     usage: ['doctor [--tree <directory>] [--compose <file>] [--config <file>] [--profile <name>]\n' +
       '      [--input <name=value>]... [--docker-socket <path>]'],
@@ -43,9 +43,9 @@ export const planCommands: Action[] = [
       const { doctor } = await import('../run/doctor.ts');
       return doctor(values);
     },
-    exitCode: (result) => (rows(result, 'prerequisites').some(item => hasStatus(item, 'missing')) ? 1 : 0),
+    exitCode: result => result.prerequisites.some(item => item.status === 'missing') ? 1 : 0,
     failure: failures.plan,
-  },
+  }),
   {
     type: 'validate',
     usage: ['validate [--tree <directory>] [--compose <file>] [--config <file>] [--profile <name>]\n' +
@@ -83,10 +83,10 @@ export const planCommands: Action[] = [
         const { engineFlags } = await import('../wiring/index.ts');
         const { tree, app, profile, 'env-templates': envTemplates } = values;
         const { suggest, 'suggest-file': suggestFiles, harness, 'harness-or-first-available': harnessOrFirstAvailable } = values;
-        return reportValue(await initDetected({
+        return initDetected({
           tree, app, envTemplates, profile, flags: engineFlags(values),
           suggest, suggestFiles, harness, harnessOrFirstAvailable, agentSettings: machine,
-        }, values.write));
+        }, values.write);
       }
       const { initOverlay } = await import('../plan/compiler.ts');
       return initOverlay(values, values.write);
