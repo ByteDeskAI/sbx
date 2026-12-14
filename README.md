@@ -3166,7 +3166,7 @@ See [Build and install the tarball](#build-and-install-the-tarball). The
 package is named `@ryanhelms/sbx`, and its tarball is
 `ryanhelms-sbx-<version>.tgz`. It holds compiled `bin/`, `src/`, `schema/`, `capabilities.json`, `README.md`,
 `LICENSE` and `NOTICE.md`, with `ajv` and `yaml` bundled. `plugins/`, `test/` and `scripts/` are in the repo and not
-in the package. `test/package.test.js` checks the file list, an offline install
+in the package. `test/package.test.mts` checks the file list, an offline install
 and the help text. It also checks
 that a changed `LICENSE` changes the installed-package hash that trust records.
 
