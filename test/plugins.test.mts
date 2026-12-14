@@ -25,7 +25,7 @@ import { pluginLimits, startPlugin } from '../src/plugins/host.ts';
 import { readManifest } from '../src/plugins/manifest.ts';
 import { pluginProvider, pluginRegistry } from '../src/plugins/provider.ts';
 import { ports } from '../src/plugins/protocol.ts';
-import { addPlugin as install, installedPlugin, listPlugins, recordConformance } from '../src/plugins/store.ts';
+import { addPlugin as install, conformancePassed, installedPlugin, listPlugins, recordConformance } from '../src/plugins/store.ts';
 import { hashTree } from '../src/plugins/tree.ts';
 import { readSource, sourceReaders } from '../src/sources/index.ts';
 import { defaultPluginStore } from '../src/stores.ts';
@@ -54,13 +54,13 @@ async function sandbox(t: TestContext) {
 }
 
 // Installs a copy of the faulty reader whose manifest passes one mode to the script.
-async function faulty(t: TestContext, mode: string) {
+async function faulty(t: TestContext, mode: string, installer: typeof addPlugin = addPlugin) {
   const { root, tree, store } = await sandbox(t);
   const source = join(root, 'faulty-reader');
   await cp(join(fixtures, 'faulty-reader'), source, { recursive: true });
   const manifest = await readFile(join(source, 'sbx-plugin.yaml'), 'utf8');
   await writeFile(join(source, 'sbx-plugin.yaml'), manifest.replace('main.mts, ok', `main.mts, ${mode}`));
-  await addPlugin(store, source);
+  await installer(store, source);
   return { ...await installedPlugin(store, 'faulty-reader'), store, tree };
 }
 
@@ -427,6 +427,31 @@ void test('the directory hash covers every path, mode and byte, and a changed pl
   await assert.rejects(startPlugin({ ...plugin, version: '9.9.9' }), { code: 'PLUGIN_CHANGED' });
   await writeFile(join(store, 'procfile-reader.json'), '{}');
   await assert.rejects(installedPlugin(store, 'procfile-reader'), { code: 'PLUGIN_STORE' });
+});
+
+void test('repeatable refusal of empty files skips row checks and earns a conformance receipt', async t => {
+  const plugin = await faulty(t, 'refuse', install);
+  assert.equal(await conformancePassed(plugin.store, plugin), false);
+  const report = await testPlugin(plugin.store, plugin.name);
+  assert.equal(report.selectable, true);
+  assert.deepEqual(report.checks.map(({ id }) => id), ['initialize', 'unknown-method', 'read-repeatable', 'shutdown']);
+  assert.ok(report.skipped.some(reason => reason.includes('reader refuses empty files')));
+  assert.equal(await conformancePassed(plugin.store, plugin), true);
+});
+
+void test('reader protocol, repeatability and row failures prevent a conformance receipt', async t => {
+  for (const [mode, id, code] of [
+    ['accept-unknown', 'unknown-method', 'PLUGIN_PROTOCOL'],
+    ['changing', 'read-repeatable', 'PLUGIN_RESPONSE'],
+    ['outside', 'conformance/rows', 'PLUGIN_RESPONSE'],
+  ] as const) {
+    const plugin = await faulty(t, mode, install);
+    const report = await testPlugin(plugin.store, plugin.name);
+    assert.deepEqual(report.checks.filter(check => check.status === 'failed').map(check => [check.id, check.code]),
+      [[id, code]], mode);
+    assert.equal(report.selectable, false, mode);
+    assert.equal(await conformancePassed(plugin.store, plugin), false, mode);
+  }
 });
 
 void test('plugin test reports each failed check and leaves a named seam for conformance suites', async (t) => {
