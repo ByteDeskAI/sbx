@@ -55,11 +55,7 @@ async function crashOnPublish(effect: () => Promise<unknown>) {
 /**
  * Registers the store port's conformance tests for one provider.
  *
- * @param {string} name Shown in test names.
- * @param {object} options
- * @param {object} options.provider The store, as registered in src/store/index.js.
- * @param {(effect: () => Promise<any>) => Promise<any>} [options.crash] Runs `effect` so that a write inside
- *   it stops before the new record is published. The default fails `rename` and `link`.
+ * The optional crash strategy stops a write before publication. By default it fails rename and link.
  */
 export function storeConformance(name: string, { provider, crash = crashOnPublish, skip = false }: Options): void {
   void describe(`store conformance: ${name}`, { skip }, () => {

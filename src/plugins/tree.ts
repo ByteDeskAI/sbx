@@ -30,7 +30,7 @@ async function fileHash(path: string, info: BigIntStats): Promise<string> {
 }
 
 // One SHA-256 over the whole directory: every directory name, then every file's path, mode and
-// bytes, in sorted order. It mirrors the launcher package hash in src/trust/package.js, but takes
+// bytes, in sorted order. It mirrors the launcher package hash in src/trust/package.ts, but takes
 // regular files only. A link or a special file is refused, never followed.
 export async function hashTree(root: string): Promise<PluginTree> {
   const files: Entry[] = [];

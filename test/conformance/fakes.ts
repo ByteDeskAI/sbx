@@ -18,7 +18,7 @@ const mismatch = () => new RunError('OWNERSHIP_MISMATCH', 'The exact ID or the o
 const refused = (message: string) => Object.assign(new RunError('ENGINE_OPERATION', message), { refused: true });
 
 /**
- * An in-memory container engine that keeps the runtime contract in src/run/providers.js. Tests
+ * An in-memory container engine that keeps the runtime contract in src/run/providers.ts. Tests
  * read `objects`, `mutations`, `calls` and `executions`, and set `identity`, `offline`,
  * `lostReply` and `beforeCreate` to stage a fault.
  */
