@@ -1,15 +1,15 @@
 {
   "name": "sbx",
   "version": "0.1.0-alpha.3",
-  "description": "Discover runtime inputs, compile approved disposable sandbox plans, and run isolated local development instances across Docker, Podman, Kubernetes, and native processes.",
+  "description": "ByteDeskAI · sbx — Prepare a disposable development environment from a project’s runtime files.",
   "author": {
     "name": "ryanhelms"
   },
   "skills": "./skills/",
   "interface": {
-    "displayName": "sbx",
-    "shortDescription": "Disposable local development sandboxes from repo runtime files",
-    "developerName": "ryanhelms",
+    "displayName": "ByteDeskAI · sbx",
+    "shortDescription": "Prepare a disposable development environment from a project’s runtime files.",
+    "developerName": "ByteDeskAI",
     "defaultPrompt": [
       "Detect this repository's runtime inputs and draft a sandbox overlay",
       "Compile and explain the sbx sandbox plan for this checkout",
