@@ -1,3 +1,5 @@
+ByteDeskAI modified the plugin display metadata and project presentation. Package and runtime identifiers are unchanged.
+
 # License information
 
 sbx is licensed under the Apache License, Version 2.0. The full text is in
